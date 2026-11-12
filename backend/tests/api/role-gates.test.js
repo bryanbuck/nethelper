@@ -39,6 +39,7 @@ const RESTRICTED_READS = [
   'GET /backups/scopes/:scopeBackupId/diff/:otherId',
   'GET /settings/git-backup',
   'GET /settings/notification-channels',
+  'GET /automations/notification-channels',
   'GET /users/',
   'GET /system/',
   'GET /system/update',
@@ -81,6 +82,7 @@ const ADMIN_ONLY = [
   'GET /app-backups/',
   'PUT /app-backups/config',
   'POST /app-backups/run',
+  'POST /app-backups/remote/test',
   'GET /app-backups/:name/download',
   'DELETE /app-backups/:name',
 ];

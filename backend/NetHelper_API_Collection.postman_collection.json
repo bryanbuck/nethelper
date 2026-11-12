@@ -2517,6 +2517,24 @@
           "response": []
         },
         {
+          "name": "GET /automations/notification-channels",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/automations/notification-channels",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "automations",
+                "notification-channels"
+              ]
+            }
+          },
+          "response": []
+        },
+        {
           "name": "GET /automations/:id",
           "request": {
             "method": "GET",
@@ -3795,6 +3813,34 @@
               "path": [
                 "app-backups",
                 "run"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{}"
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "POST /app-backups/remote/test",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/app-backups/remote/test",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "app-backups",
+                "remote",
+                "test"
               ]
             },
             "body": {

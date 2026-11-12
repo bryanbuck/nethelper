@@ -27,7 +27,7 @@ Where environment settings live:
 | `DATABASE_URL` | `postgresql://user:password@host:5432/db?schema=public`. Use a URL-safe (hex) password. |
 | `JWT_SECRET` | Signs access tokens. At least 32 characters. |
 | `JWT_REFRESH_SECRET` | Signs refresh tokens. At least 32 characters, and different from `JWT_SECRET`. |
-| `ENCRYPTION_KEY` | Encrypts stored device, cloud, and Git credentials. At least 32 characters. **Back it up separately from the database**: without it the stored credentials can't be decrypted. To change it, see "Rotating the encryption key" in `deploy/README.md`. |
+| `ENCRYPTION_KEY` | Encrypts stored secrets: device, cloud and Git credentials, notification webhooks, the app backup passphrase and SFTP login, automation HTTP headers. At least 32 characters. **Back it up separately from the database**: without it the stored credentials can't be decrypted. To change it, see [Rotating the encryption key](OPERATIONS.md#rotating-the-encryption-key). |
 
 Generate secrets with `openssl rand -hex 32`.
 
@@ -145,7 +145,7 @@ Production writes JSON logs to stdout. Values under secret-looking keys (passwor
 | `BACKUP_GIT_REPO_PATH` | `backend/storage/config-repo` | Default Git mirror repository, used when the in-app setting is blank. |
 | `BACKUP_GIT_TIMEOUT_MS` | `60000` | Per git command. |
 | `BACKUP_GIT_KNOWN_HOSTS` | `git-known_hosts` next to `BACKUP_GIT_REPO_PATH` | Where the Git mirror's ssh remembers an SSH remote's host key (accepted on first use; pre-fill it to pin the key). `~/.ssh/known_hosts` is still read. Docker: `/data/git-known_hosts`. |
-| `APP_BACKUP_PATH` | `backend/storage/app-backups` | Application backups (Settings → App Backup). Docker: `/data/app-backups`. Bare metal: `/var/lib/nethelper/app-backups`. Prefer another disk or a mounted share; see `deploy/README.md` "Backup and restore". Needs `pg_dump` (`postgresql-client`, the server's major version or newer) and `tar`. |
+| `APP_BACKUP_PATH` | `backend/storage/app-backups` | Application backups (Settings → App Backup). Docker: `/data/app-backups`. Bare metal: `/var/lib/nethelper/app-backups`. Prefer another disk or a mounted share; see [`OPERATIONS.md`](OPERATIONS.md#backup-and-restore). Needs `pg_dump` (`postgresql-client`, the server's major version or newer) and `tar`. |
 | `APP_BACKUP_TIMEOUT_MS` | `1800000` | Limit for `pg_dump` in one application backup. |
 
 ### Optional integrations
@@ -153,7 +153,7 @@ Production writes JSON logs to stdout. Values under secret-looking keys (passwor
 | Variable | Notes |
 |---|---|
 | `SMTP_HOST`, `SMTP_PORT` (587), `SMTP_SECURE`, `SMTP_USER`, `SMTP_PASS`, `SMTP_FROM` (`nethelper@localhost`) | Email for alert notification channels (Settings → Notifications). Only `SMTP_HOST` is required: leave `SMTP_USER`/`SMTP_PASS` empty for a relay that accepts mail without a login. `SMTP_SECURE=true` for TLS from the first byte (port 465, the default there); otherwise STARTTLS is used when the server offers it. Read once at startup. Docker Compose passes these from `deploy/.env`. Webhook channels need none of this. |
-| `APP_BASE_URL` | The web UI's public address (e.g. `https://nethelper.example.com`), used for the link in notifications. Defaults to the first `CORS_ORIGINS` entry, then `FRONTEND_URL`; with none, notifications carry no link. |
+| `APP_BASE_URL` | The web UI's public address (e.g. `https://nethelper.example.com`), used for the link in notifications (alert channels and automation notification steps' `{{link}}`). Defaults to the first `CORS_ORIGINS` entry, then `FRONTEND_URL`; with none, notifications carry no link. |
 | `ARUBA_CENTRAL_BASE_URL`, `_CLIENT_ID`, `_CLIENT_SECRET`, `_WORKSPACE_ID` | **Legacy.** When no cloud integration exists and the first two are set, a single Central integration is built from these (a New Central cluster URL and a GreenLake API client; `_WORKSPACE_ID` only for a GreenLake-platform client). `_CUSTOMER_ID` is no longer used. Prefer Settings → Cloud Integrations. |
 
 ### Scripts and containers only
