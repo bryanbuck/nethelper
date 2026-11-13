@@ -8,9 +8,12 @@ const deviceEvents = require('./device-events.service');
 const { effectiveStatus } = require('../utils/device-status');
 const { createSweepPlan, GAP_MS } = require('./ping-sweep-plan');
 const sweepStats = require('./ping-sweep-stats');
+const runStats = require('./run-stats');
 
 // One subject for the monitor's own alerts (ping.sweep-overrun, ping.capacity).
 const MONITOR_SUBJECT = 'ping-monitor';
+// The sweep's name in run-stats.js (the "has it stopped?" check).
+const RUN_STATS_JOB = 'ping-sweep';
 const seconds = (ms) => `${(ms / 1000).toFixed(ms < 10000 ? 1 : 0)} s`;
 
 // Could be what answers its address: directly managed, or its cloud sees it.
@@ -303,6 +306,7 @@ class PingMonitorService {
       manual,
     };
     this.history.add(record);
+    runStats.record(RUN_STATS_JOB, { startedAt: startMs, durationMs: stats.durationMs, manual, items: stats.total });
     if (mode !== 'normal') this.lastFastAt = record.at;
     this.reportConditions(record);
     return record;
@@ -612,4 +616,5 @@ class PingMonitorService {
 }
 
 module.exports = new PingMonitorService();
+module.exports.RUN_STATS_JOB = RUN_STATS_JOB;
 module.exports.splitSharedAddresses = splitSharedAddresses;

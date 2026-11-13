@@ -12,9 +12,12 @@
 const { getPrisma } = require('../../config/database');
 const { getQueue } = require('../../config/bull');
 const portClientService = require('./port-client.service');
+const runStats = require('../run-stats');
 const logger = require('../../utils/logger');
 
 const SCHEDULE_JOB_ID = 'port-clients-recurring';
+// The collection's name in run-stats.js.
+const RUN_STATS_JOB = 'port-clients';
 const MIN_INTERVAL_MS = 5 * 60 * 1000;
 const MAX_INTERVAL_MS = 24 * 60 * 60 * 1000;
 
@@ -120,6 +123,7 @@ class PortClientConfigService {
       if (job.name === 'collect') await queue.removeRepeatableByKey(job.key).catch(() => {});
     }
     if (eff.enabled) {
+      runStats.expect(RUN_STATS_JOB, { label: 'Port client collection', intervalMs: eff.intervalMs });
       await queue.add('collect', {}, {
         repeat: { every: eff.intervalMs },
         jobId: SCHEDULE_JOB_ID,
@@ -129,6 +133,7 @@ class PortClientConfigService {
       });
       logger.info(`Port client collection scheduled every ${eff.intervalMs}ms`);
     } else {
+      runStats.forget(RUN_STATS_JOB);
       logger.info(`Port client collection is off (${eff.reason === 'server' ? 'PORT_CLIENTS_ENABLED' : 'Settings'})`);
     }
     return eff;
@@ -152,5 +157,6 @@ class PortClientConfigService {
 
 module.exports = new PortClientConfigService();
 module.exports.ConfigError = ConfigError;
+module.exports.RUN_STATS_JOB = RUN_STATS_JOB;
 module.exports.MIN_INTERVAL_MS = MIN_INTERVAL_MS;
 module.exports.MAX_INTERVAL_MS = MAX_INTERVAL_MS;

@@ -554,7 +554,8 @@ Replace an estimate with a measured value when one exists.
 | Network Map | a few hundred nodes per view | vue-flow + dagre render every node | the map's site filter |
 | Full-inventory pickers | ~5,000 devices | `devicesStore.ensureAllDevices()` loads every row; the device table itself is server-paginated | — |
 | Signed-in users | 100–200 is fine | Stateless JWTs; 1000 requests per 15 min per user | `RATE_LIMIT_MAX_REQUESTS` |
-| Database connections | Prisma's default pool (CPUs × 2 + 1) | Can contend under heavy job load | `connection_limit` in `DATABASE_URL` |
+| Database connections | Prisma's default pool (CPUs × 2 + 1) | Can contend under heavy job load; `system.db-connections` alerts at 85% of the server's `max_connections` (item 23) | `connection_limit` in `DATABASE_URL` |
+| Sessions on one device | **2 short-lived sessions at a time** per device, across backups, topology, port clients and polls (item 23) | A switch takes few logins (AOS-CX: 6 per user) | `DEVICE_SESSION_LIMIT` |
 
 ---
 
@@ -772,6 +773,33 @@ Ruled out (2026-11-13): SNMP, vendor APIs (firewalls, hypervisors), agents, and 
 - **Adaptive rules** (`services/ping-sweep-plan.js`): before every ping the sweep projects whether the devices left fit in 90% of the interval, from the share of first pings unanswered so far (seeded by the last sweep), and takes the mildest of normal / reduced (2 attempts, no gap) / fast (1 attempt, 1 s) / fast+ (up to `PING_MONITOR_MAX_CONCURRENCY`). Devices that answered last sweep go first. Tightens only within a sweep; the offline threshold is untouched. `PING_MONITOR_ADAPTIVE=false` is the old behavior.
 - **Alerts**: `ping.sweep-overrun` (3 sweeps in a row over the interval) and `ping.capacity` (6 h median ≥ 70% of the interval, or ≥ 50% of sweeps on loosened rules; clears under 60% and 25%). No alert for loosened rules themselves.
 - **Not done / open**: history is lost on restart (the capacity alert then waits 6 h); the ping variables are still read straight from the environment, not from `config/env.js` or Settings; how Bull spaces sweeps once one outlasts the interval is measured (`lateMs`) but not tested against a real queue; sub-second timeouts were not used because `ping -W` fractions depend on the iputils version.
+
+### 23. Scale guards: what else struggles as the fleet grows
+
+**Status**: batch 1 built 2026-11-13 on `feat/scale-guards` (cut from `feat/watched-devices`; not merged, not released). Batches 2 and 3 not started. Verified with unit tests, a Bull probe against the dev Redis, and a clean start of the dev backend; the new alerts have not fired on a real condition yet, and the System Status card has not been looked at in a browser.
+
+A code audit on 2026-11-13 (queues and fan-out, database, in-memory state) after the ping work (item 22). Before it, only the two ping rules and the three app-backup rules were about NetHelper's own health; everything else on System Status was display-only, and the slower half sampled only while an admin had the page open.
+
+**Batch 1 (built): protect and alert**
+- **Decrypt cache** (`utils/encryption.js`): every decrypt ran PBKDF2 (100,000 rounds) on the main thread, measured at about 125–150 ms per field on the dev VM, so a four-field credential blocked the event loop for about half a second per device per job. Derived keys are now cached per (master key, salt), 500 entries, least recently used dropped. No format change.
+- **Run timing and overlap guard** (`services/run-stats.js`): cloud sync, cloud status refresh, cloud alarm poll, topology, port client collection and each config backup schedule are timed against their interval (24 h in memory), and a scheduled run that would start while the last one of the same job is still going is skipped and counted. Measured on Bull 4 against the dev Redis: one repeatable job on a queue with three named processors ran three copies of itself at once, which is the shape of the `device-sync` and `config-backup` queues. Shown on System Status → Scheduled work (`subsystems.jobs`).
+- **Self-health watch** (`services/health-watch.service.js`): once a minute on an in-process timer, six rules: `job.overrun`, `job.stalled` (also covers the ping sweep), `system.disk-low` (config backups, application backups, Git mirror, logs; grouped by filesystem), `system.event-loop`, `system.db-connections`, `live.capacity`. `HEALTH_WATCH_ENABLED=false` turns it off. Thresholds are constants.
+- **Bounds on outbound work**: Aruba Central requests now time out (30 s; they had no timeout); its three open-ended paging loops stop at 1000 pages and **fail** the read instead of returning part of it (a cut inventory would make sync release the devices it left out); a 429 from Mist or Central is retried once after `Retry-After` (up to 60 s; 2 s when none is given); `POST /devices/poll` runs 4 devices at a time (was all at once); at most `DEVICE_SESSION_LIMIT` (2) short-lived sessions per device across every job (`utils/device-gate.js`, a guard that lets a caller through after `DEVICE_SESSION_MAX_WAIT_MS`); the scheduled config-backup job has one attempt and keeps 20 failed jobs (it kept every failed job in Redis and re-ran a thrown batch twice).
+- **Not covered by `job.stalled`**: config backup schedules (a cron's gaps are uneven) and automation schedules.
+
+**Batch 2 (not started): database.** From reading code only; run `EXPLAIN (ANALYZE)` on a database with history before adding any index.
+- `DeviceEvent` prune: a full scan with a `split_part` sort, an `id NOT IN (~2 × devices)` bind list, and one unbatched delete. `recordStateIfChanged` walks a device's events backwards past port events to find its last ping/cloud state; the `type` index may not serve `LIKE 'ping.%'` under the default collation.
+- `device-history.service.js` `availability()` (the watched devices list) appears to apply `distinct` in memory.
+- Sorts and filters with no index: `Execution.createdAt`, `ConfigBackup.createdAt` (fleet-wide), `Alert.firstSeenAt`/`resolvedAt`, `Device.ipAddress`/`type`, `DiscoveredDevice.ipAddress`. Port Identity's fleet search (`%LIKE%`, JSON `ILIKE`) and its prune sort the whole table.
+- Retention gaps: failed and pending `ConfigBackup`/`ScopeBackup` rows, `DiscoveryScan`/`DiscoveredDevice` (manual delete only), `Execution` rows stuck in pending/running. Config backups write a new file every run even when nothing changed.
+- No query timeout and no slow-query figure; `connection_limit` is undocumented beyond the new alert; the device-merge transaction uses Prisma's 5 s default.
+
+**Batch 3 (not started): bursts in a mass outage or recovery.**
+- Each `alert:new`/`alert:updated` runs a `summary()` groupBy first (1000 devices offline = 1000 groupBys); memoise it for about a second.
+- Every Always-monitored device at a recovered site reconnects in the same sweep (`retryNow`); stagger like the boot connects.
+- One notification job per alert per channel (no digest) and per-device global socket broadcasts: both change a contract, design separately (item 12, work item 5).
+
+**Looked at and left**: the ping sweep's one row write per device per sweep and the hourly sync rewriting every device (within Postgres's reach; watch with the slow-query figure once it exists); whole-fleet responses (`GET /devices` without `limit`, the topology graph) and synchronous VLAN/VXLAN analysis per graph request (a redesign).
 
 ## ✅ Completed Items
 

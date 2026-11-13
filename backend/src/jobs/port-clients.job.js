@@ -1,5 +1,6 @@
 const portClientService = require('../services/ports/port-client.service');
 const portClientConfig = require('../services/ports/port-client-config.service');
+const runStats = require('../services/run-stats');
 const logger = require('../utils/logger');
 
 module.exports = (queue) => {
@@ -12,7 +13,15 @@ module.exports = (queue) => {
     if (trigger === 'manual') {
       logger.info(`Port client collection triggered by user ${triggeredBy} for ${deviceIds?.length || 'all'} switch(es)`);
     }
-    const { results, ...summary } = await portClientService.collectAll({ deviceIds, trigger });
+    // Timed against the collection interval; a scheduled run that finds the
+    // last one still going is skipped (services/run-stats.js).
+    const outcome = await runStats.track(portClientConfig.RUN_STATS_JOB, { manual: trigger === 'manual', items: (r) => r.total },
+      () => portClientService.collectAll({ deviceIds, trigger }));
+    if (outcome.skipped === true) {
+      logger.warn(`Port client collection skipped: ${outcome.reason}`);
+      return outcome;
+    }
+    const { results, ...summary } = outcome;
     return { ...summary, failedDevices: results.filter((r) => r.status === 'failed').map((r) => r.name) };
   });
 

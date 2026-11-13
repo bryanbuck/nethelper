@@ -91,6 +91,8 @@ Production writes JSON logs to stdout. Values under secret-looking keys (passwor
 | `SSH_CONNECT_TIMEOUT` | `15000` | Milliseconds; SSH and NETCONF. |
 | `SSH_COMMAND_TIMEOUT` | `45000` | Milliseconds; SSH and NETCONF. |
 | `CX_REST_TIMEOUT` | `30000` | Milliseconds an AOS-CX REST request may take before it fails (login and logout at most 15000). |
+| `DEVICE_SESSION_LIMIT` | `2` | Short-lived sessions (AOS-CX REST, NETCONF, SSH) NetHelper holds on one device at the same time, across config backups, topology, port clients and polls (1–16). A further read waits its turn, so a switch with few login slots is not filled by NetHelper alone. The live monitor's standing session is not counted. |
+| `DEVICE_SESSION_MAX_WAIT_MS` | `120000` | Milliseconds a read waits for one of those slots before it goes ahead anyway (and logs a warning), so one session that never returns can't block every later read of that device. |
 
 ### Live port/PoE state
 
@@ -116,6 +118,7 @@ Production writes JSON logs to stdout. Values under secret-looking keys (passwor
 | Variable | Default | Notes |
 |---|---|---|
 | `SYSTEM_SAMPLE_INTERVAL_MS` | `5000` | Milliseconds between samples of process, request, socket and queue stats (minimum 1000). The last hour is kept in memory and lost on restart. Database, Redis, disk and usage figures are read at most once a minute, and only while an admin has the page open. |
+| `HEALTH_WATCH_ENABLED` | `true` | Once a minute NetHelper checks itself and raises alerts: scheduled work that keeps running longer than its interval or has stopped, low disk space where it writes backups and logs, a backend too busy to answer promptly, a database near its connection limit, and devices left unmonitored at `LIVE_MAX_CONNECTIONS`. The rules are listed (and can be turned off one by one) under **Settings → Alerts**. `false` turns all of these checks off. See [NetHelper's own alerts](OPERATIONS.md#nethelpers-own-alerts). |
 | `UPDATE_CHECK_ENABLED` | `true` | Once a day (and a minute after start) NetHelper reads this project's public release list on GitHub: one anonymous request to `api.github.com`, with nothing about your install in it. When a newer version is out, admins see it on the System Status page and on the version at the right of the status bar, with the command to run on the host. NetHelper never updates itself. A pre-release is offered only to an install that runs a pre-release. `false` turns the check off; a host without internet access just shows that it couldn't check. |
 
 ### Cloud sync and status

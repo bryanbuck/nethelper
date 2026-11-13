@@ -346,6 +346,53 @@
             </v-card>
           </v-col>
 
+          <!-- Scheduled work -->
+          <v-col cols="12" md="6" lg="4">
+            <v-card variant="outlined" class="h-100">
+              <v-card-title class="text-subtitle-1">Scheduled work</v-card-title>
+              <v-card-text>
+                <div v-if="!slow" class="text-medium-emphasis">Reading…</div>
+                <SectionError :value="subsystems" />
+                <template v-if="jobs">
+                  <div v-if="!jobs.length" class="text-medium-emphasis">Nothing is scheduled.</div>
+                  <div v-for="job in jobs" :key="job.name" class="mb-3">
+                    <div class="d-flex flex-wrap align-baseline ga-2">
+                      <span class="text-body-2 font-weight-medium">{{ job.label }}</span>
+                      <v-chip v-if="job.running" size="x-small" color="info" variant="tonal">
+                        Running since {{ shortTime(job.running.startedAt) }}
+                      </v-chip>
+                      <v-spacer />
+                      <span v-if="job.last" class="text-body-2 text-no-wrap">
+                        {{ formatSpan(job.last.durationMs) }}
+                        <span class="text-medium-emphasis">
+                          <template v-if="job.intervalMs">of {{ formatSpan(job.intervalMs) }}</template>
+                          · {{ ago(job.last.at) }}<template v-if="job.last.manual"> (manual)</template>
+                        </span>
+                      </span>
+                      <span v-else-if="job.intervalMs" class="text-body-2 text-medium-emphasis text-no-wrap">every {{ formatSpan(job.intervalMs) }}</span>
+                    </div>
+                    <v-progress-linear
+                      v-if="job.last && job.last.utilization != null && !job.last.manual"
+                      :model-value="Math.min(100, job.last.utilization * 100)"
+                      :color="shareColor(job.last.utilization)"
+                      height="4"
+                      rounded
+                      class="my-1"
+                      :aria-label="`The last ${job.label} run used ${formatShare(job.last.utilization)} of its interval`"
+                    />
+                    <div class="text-caption" :class="jobNote(job).tone ? `text-${jobNote(job).tone}` : 'text-medium-emphasis'">
+                      {{ jobNote(job).text }}
+                    </div>
+                  </div>
+                  <div class="text-caption text-medium-emphasis">
+                    How long each recurring job's last run took against the time between runs. A run that would overlap
+                    the one before is skipped. History is kept in memory and starts over when the server restarts.
+                  </div>
+                </template>
+              </v-card-text>
+            </v-card>
+          </v-col>
+
           <!-- Usage -->
           <v-col cols="12">
             <v-card variant="outlined">
@@ -401,7 +448,8 @@ import UpdateStatusCard from '@/components/system/UpdateStatusCard.vue'
 import {
   formatBytes, formatDuration, formatNumber, formatPercent, formatMs,
   perMinute, peakOf, share, queueLabel, STREAM_STATE_COLORS,
-  pingMode, formatSeconds, formatShare, shareColor, pingHeadroomText, pingTrendText
+  pingMode, formatSeconds, formatShare, shareColor, pingHeadroomText, pingTrendText,
+  formatSpan, jobNote
 } from '@/models/system'
 
 useWebSocket()
@@ -417,6 +465,8 @@ const usage = computed(() => slow.value?.usage)
 const subsystems = computed(() => slow.value?.subsystems)
 // The ping monitor's section, or the subsystems' error when the whole read failed.
 const ping = computed(() => (subsystems.value?.error ? subsystems.value : subsystems.value?.pingMonitor))
+// Recurring background work (run timing); absent on a backend older than this page.
+const jobs = computed(() => (subsystems.value?.error ? null : subsystems.value?.jobs || null))
 const pingModeNow = computed(() => ping.value?.running?.mode || ping.value?.last?.mode)
 
 // A section whose source failed shows why, in place of its numbers.

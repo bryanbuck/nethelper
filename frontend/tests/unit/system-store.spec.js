@@ -11,7 +11,8 @@ vi.mock('@/services/system.service', () => ({ default: { getStatus } }))
 const { appendSample, compactSample, useSystemStore } = await import('@/stores/system')
 const {
   formatBytes, formatDuration, perMinute, share, peakOf,
-  pingMode, formatSeconds, formatShare, shareColor, pingHeadroomText, pingTrendText
+  pingMode, formatSeconds, formatShare, shareColor, pingHeadroomText, pingTrendText,
+  formatSpan, jobNote
 } = await import('@/models/system')
 
 const sample = (at, extra = {}) => ({
@@ -153,5 +154,26 @@ describe('ping monitor display', () => {
     expect(pingTrendText({ days: 30, added: 15, addedWatched: 0, weeksToLimit: 40 })).toContain('in about 40 weeks')
     expect(pingTrendText({ days: 30, added: 15, addedWatched: 0, weeksToLimit: 260 })).toContain('in about 5 years')
     expect(pingTrendText({ days: 30, added: 15, addedWatched: 0, weeksToLimit: 0 })).toContain('already use most of the interval')
+  })
+})
+
+describe('scheduled work', () => {
+  it('formats a span in the unit that reads best', () => {
+    expect(formatSpan(4200)).toBe('4.2 s')
+    expect(formatSpan(42000)).toBe('42 s')
+    expect(formatSpan(300000)).toBe('5 min')
+    expect(formatSpan(21600000)).toBe('6.0 h')
+    expect(formatSpan(86400000)).toBe('24 h')
+    expect(formatSpan(null)).toBe('—')
+  })
+
+  it('says what stands out about a job first', () => {
+    const job = { label: 'Cloud sync', runs: 24, overruns: 0, skipped: 0, failed: 0, last: { ok: true } }
+    expect(jobNote(job)).toEqual({ text: '24 run(s) in the last 24 h, all in time', tone: null })
+    expect(jobNote({ ...job, overruns: 3, skipped: 2 })).toEqual({
+      text: '3 of 24 run(s) over the interval · 2 skipped (the run before was still going), last 24 h', tone: 'warning'
+    })
+    expect(jobNote({ ...job, last: { ok: false, error: 'cloud said no' } })).toEqual({ text: 'Last run failed: cloud said no', tone: 'error' })
+    expect(jobNote({ ...job, runs: 0, last: null }).text).toBe('No run has finished since the server started')
   })
 })

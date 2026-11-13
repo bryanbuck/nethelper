@@ -179,7 +179,7 @@ class MistProvider extends BaseCloudProvider {
 
   async request(method, endpoint, { params = {}, context = 'api_call' } = {}) {
     try {
-      const response = await axios({
+      const response = await this.sendRateLimited(() => axios({
         method,
         url: `${this.integration.baseUrl}${endpoint}`,
         headers: {
@@ -188,7 +188,7 @@ class MistProvider extends BaseCloudProvider {
         },
         params,
         timeout: 30000,
-      });
+      }));
       return response.data;
     } catch (error) {
       throw this.enhanceError(error, context);

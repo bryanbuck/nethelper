@@ -24,6 +24,7 @@ const { detectPlatform, isCxRestCapable } = require('../../utils/device-platform
 const { reconcileLinks } = require('./link-diff');
 const { buildGraph, buildResolver, discoveredSummary } = require('./graph');
 const logger = require('../../utils/logger');
+const { mapPool } = require('../../utils/pool');
 
 const num = (value, fallback) => {
   const n = parseInt(value, 10);
@@ -343,28 +344,23 @@ class TopologyService {
     const results = [];
     const run = newRun();
     let done = 0;
-    let next = 0;
     emit('topology:progress', { done: 0, total: devices.length, trigger });
 
-    const worker = async () => {
-      while (next < devices.length) {
-        const device = devices[next++];
-        let result;
-        try {
-          result = await this.collectDevice(device, run);
-        } catch (error) {
-          // Persisting failed (database), not the device read.
-          logger.error(`topology: could not record ${device.name}: ${error.message}`);
-          result = { deviceId: device.id, name: device.name, status: 'failed', reason: error.message };
-        }
-        results.push(result);
-        done++;
-        emit('topology:progress', {
-          done, total: devices.length, deviceId: device.id, status: result.status, trigger,
-        });
+    await mapPool(devices, this.concurrency, async (device) => {
+      let result;
+      try {
+        result = await this.collectDevice(device, run);
+      } catch (error) {
+        // Persisting failed (database), not the device read.
+        logger.error(`topology: could not record ${device.name}: ${error.message}`);
+        result = { deviceId: device.id, name: device.name, status: 'failed', reason: error.message };
       }
-    };
-    await Promise.all(Array.from({ length: Math.min(this.concurrency, devices.length) }, worker));
+      results.push(result);
+      done++;
+      emit('topology:progress', {
+        done, total: devices.length, deviceId: device.id, status: result.status, trigger,
+      });
+    });
 
     await this.prune().catch((error) => logger.warn(`topology: prune failed: ${error.message}`));
 

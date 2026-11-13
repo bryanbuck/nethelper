@@ -44,6 +44,42 @@ const ALERT_RULES = {
     severity: 'warning',
     settleSeconds: 0,
   },
+  'job.overrun': {
+    label: 'Scheduled work running long',
+    description: 'Three runs in a row of a recurring job (cloud sync, cloud status refresh, cloud alarm poll, topology or port client collection, a config backup schedule) took longer than the time between runs. Overlapping runs are skipped, so its data is older than the schedule says. Clears on the first run that finishes in time.',
+    severity: 'warning',
+    settleSeconds: 0,
+  },
+  'job.stalled': {
+    label: 'Scheduled work stopped',
+    description: 'A recurring job (the ping sweep, cloud sync, cloud status refresh, cloud alarm poll, topology or port client collection) has not finished a run for three of its intervals (at least 10 minutes): it stopped being scheduled, or a run never returned. Clears when a run finishes.',
+    severity: 'warning',
+    settleSeconds: 0,
+  },
+  'system.disk-low': {
+    label: 'Low disk space',
+    description: 'A volume NetHelper writes to (config backups, application backups, the Git mirror, logs) has under 10% free, or under 1 GB on a volume of 10 GB or more. Clears above 15% and 2 GB.',
+    severity: 'warning',
+    settleSeconds: 0,
+  },
+  'system.event-loop': {
+    label: 'NetHelper responding slowly',
+    description: 'For five minutes the backend has been too busy to answer promptly (event-loop delay of 250 ms or more), which delays requests, pings and scheduled work alike. Clears when it stays under 100 ms.',
+    severity: 'warning',
+    settleSeconds: 0,
+  },
+  'system.db-connections': {
+    label: 'Database near connection limit',
+    description: 'PostgreSQL has 85% or more of its max_connections in use. Clears under 70%.',
+    severity: 'warning',
+    settleSeconds: 0,
+  },
+  'live.capacity': {
+    label: 'Live monitoring at its limit',
+    description: 'Devices with Always monitor on are not monitored because the live monitor holds its maximum number of sessions (LIVE_MAX_CONNECTIONS).',
+    severity: 'warning',
+    settleSeconds: 0,
+  },
   'device.cloud-offline': {
     label: 'Device offline (cloud)',
     description: 'A cloud provider reports a device offline (at sync, or on the cloud status refresh).',

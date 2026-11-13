@@ -134,3 +134,29 @@ export function pingTrendText(trend) {
   const when = trend.weeksToLimit > 104 ? `${Math.round(trend.weeksToLimit / 52)} years` : `${trend.weeksToLimit} weeks`
   return `${added}. If the same share stays offline, offline devices fill most of the interval in about ${when}.`
 }
+
+/** A span of time in the unit that reads best: "42 s", "5 min", "6 h". */
+export function formatSpan(ms) {
+  if (ms == null || !Number.isFinite(ms)) return '—'
+  if (ms < 90 * 1000) return `${(ms / 1000).toFixed(ms < 10000 ? 1 : 0)} s`
+  if (ms < 90 * 60 * 1000) return `${Math.round(ms / 60000)} min`
+  return `${(ms / 3600000).toFixed(ms < 36000000 ? 1 : 0)} h`
+}
+
+/**
+ * One line on how a scheduled job (subsystems.jobs) has been doing: what
+ * stands out first, else that nothing does. `tone` colors it.
+ */
+export function jobNote(job) {
+  if (!job) return { text: '', tone: null }
+  if (job.last && job.last.ok === false) {
+    return { text: `Last run failed${job.last.error ? `: ${job.last.error}` : ''}`, tone: 'error' }
+  }
+  const parts = []
+  if (job.overruns) parts.push(`${job.overruns} of ${job.runs} run(s) over the interval`)
+  if (job.skipped) parts.push(`${job.skipped} skipped (the run before was still going)`)
+  if (job.failed) parts.push(`${job.failed} failed`)
+  if (parts.length) return { text: `${parts.join(' · ')}, last 24 h`, tone: 'warning' }
+  if (!job.last) return { text: 'No run has finished since the server started', tone: null }
+  return { text: `${job.runs} run(s) in the last 24 h, all in time`, tone: null }
+}

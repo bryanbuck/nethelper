@@ -1,5 +1,8 @@
 const topologyService = require('../services/topology/topology.service');
+const runStats = require('../services/run-stats');
 const logger = require('../utils/logger');
+
+const JOB = 'topology';
 
 module.exports = (queue) => {
   // Scheduled and on-demand neighbor collection (one job runs at a time).
@@ -9,7 +12,14 @@ module.exports = (queue) => {
     if (trigger === 'manual') {
       logger.info(`Topology collection triggered by user ${triggeredBy} for ${deviceIds?.length || 'all'} device(s)`);
     }
-    const { results, ...summary } = await topologyService.collectAll({ deviceIds, trigger });
+    // Timed against the collection interval; a scheduled run that finds the
+    // last one still going is skipped (services/run-stats.js).
+    const outcome = await runStats.track(JOB, { manual: trigger === 'manual', items: (r) => r.total }, () => topologyService.collectAll({ deviceIds, trigger }));
+    if (outcome.skipped === true) {
+      logger.warn(`Topology collection skipped: ${outcome.reason}`);
+      return outcome;
+    }
+    const { results, ...summary } = outcome;
     return { ...summary, failedDevices: results.filter((r) => r.status === 'failed').map((r) => r.name) };
   });
 
@@ -25,6 +35,7 @@ module.exports = (queue) => {
       }
     }
     if (enabled) {
+      runStats.expect(JOB, { label: 'Topology collection', intervalMs: interval });
       await queue.add('collect', {}, {
         repeat: { every: interval },
         jobId: 'topology-recurring',

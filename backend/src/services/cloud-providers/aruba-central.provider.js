@@ -28,6 +28,12 @@ const logger = debugLog.createLogger(Services.ARUBA_CENTRAL);
 // repeat what the cloud status refresh records, so they are left out.
 // The client list walk (address lookup, Port Identity): 20 pages x 1000.
 const CLIENT_MAX_PAGES = 20;
+// Without a timeout a request Central never answers holds its job for good.
+const REQUEST_TIMEOUT_MS = 30000;
+// A guard against a list that never ends (a cursor that keeps coming back),
+// far above any real tenant (100 items a page). Reaching it fails the read:
+// a cut inventory would make sync release the devices it left out.
+const LIST_MAX_PAGES = 1000;
 const ALERTS_ENDPOINT = '/network-notifications/v1/alerts';
 const ALERT_PAGE_LIMIT = 100; // the API's maximum
 const ALERT_MAX_PAGES = 10;
@@ -188,6 +194,7 @@ class ArubaCentralProvider extends BaseCloudProvider {
 
       const response = await axios.post(url, params, {
         headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+        timeout: REQUEST_TIMEOUT_MS,
       });
 
       const { access_token: accessToken, expires_in: expiresIn } = response.data;
@@ -203,7 +210,7 @@ class ArubaCentralProvider extends BaseCloudProvider {
   async makeRequest(method, endpoint, { params = {}, data = null, context = 'api_call', exactScopeIds = false } = {}) {
     try {
       const accessToken = await this.getAccessToken();
-      const response = await axios({
+      const response = await this.sendRateLimited(() => axios({
         method,
         url: `${this.integration.baseUrl}${endpoint}`,
         headers: {
@@ -213,7 +220,8 @@ class ArubaCentralProvider extends BaseCloudProvider {
         params,
         ...(data ? { data } : {}),
         ...(exactScopeIds ? { transformResponse: [parseKeepingScopeIds] } : {}),
-      });
+        timeout: REQUEST_TIMEOUT_MS,
+      }));
       return response.data;
     } catch (error) {
       throw this.enhanceError(error, context);
@@ -262,7 +270,10 @@ class ArubaCentralProvider extends BaseCloudProvider {
   async listInventory() {
     const devices = [];
     let next;
+    let pages = 0;
     do {
+      pages += 1;
+      if (pages > LIST_MAX_PAGES) throw new Error(`${this.label}: the device list did not end after ${LIST_MAX_PAGES} pages`);
       const params = { limit: 100 };
       if (next) params.next = next;
       const page = await this.makeRequest('GET', '/network-monitoring/v1alpha1/devices', {
@@ -329,7 +340,8 @@ class ArubaCentralProvider extends BaseCloudProvider {
    */
   async listAllMonitoringItems(endpoint, context) {
     const items = [];
-    for (;;) {
+    for (let pages = 1; ; pages += 1) {
+      if (pages > LIST_MAX_PAGES) throw new Error(`${this.label}: ${endpoint} did not end after ${LIST_MAX_PAGES} pages`);
       const page = await this.makeRequest('GET', endpoint, {
         ...(items.length && { params: { limit: 100, offset: items.length } }),
         context,
@@ -588,7 +600,8 @@ class ArubaCentralProvider extends BaseCloudProvider {
   /** Every item of a paged scope list (`limit`/`offset`; the reply's own offset is unreliable). */
   async listAllScopeItems(endpoint) {
     const items = [];
-    for (;;) {
+    for (let pages = 1; ; pages += 1) {
+      if (pages > LIST_MAX_PAGES) throw new Error(`${this.label}: ${endpoint} did not end after ${LIST_MAX_PAGES} pages`);
       const page = await this.makeRequest('GET', `${CONFIG_API}/${endpoint}`, {
         params: { limit: 100, offset: items.length },
         context: 'scope_list',

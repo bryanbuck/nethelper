@@ -82,6 +82,12 @@ const schema = Joi.object({
   EXECUTION_RETENTION_DAYS: Joi.number().integer().min(1).default(90),
   // System Status page sample interval (milliseconds; the last hour is kept in memory).
   SYSTEM_SAMPLE_INTERVAL_MS: Joi.number().integer().min(1000).default(5000),
+  // NetHelper's own conditions as alerts: stalled or slow jobs, disk, load (services/health-watch.service.js).
+  HEALTH_WATCH_ENABLED: Joi.string().valid('true', 'false').default('true'),
+  // Short-lived sessions (REST, NETCONF, SSH) open on one device at a time, and how
+  // long one waits for a slot before going ahead anyway (utils/device-gate.js).
+  DEVICE_SESSION_LIMIT: Joi.number().integer().min(1).max(16).default(2),
+  DEVICE_SESSION_MAX_WAIT_MS: Joi.number().integer().min(1000).default(120000),
   // Daily anonymous check of the public release list (services/update-check.service.js).
   UPDATE_CHECK_ENABLED: Joi.string().valid('true', 'false').default('true'),
 

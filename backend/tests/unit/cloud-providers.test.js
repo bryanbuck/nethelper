@@ -707,3 +707,73 @@ describe('findByAddress', () => {
     expect(holders).toEqual([expect.objectContaining({ kind: 'client', status: 'connected' })]);
   });
 });
+
+describe('bounds on cloud API calls', () => {
+  const { retryDelayMs } = require('../../src/services/cloud-providers/base-cloud-provider');
+  const rateLimited = (headers = {}) => Object.assign(new Error('Too Many Requests'), { response: { status: 429, headers, data: {} } });
+  const mist = () => {
+    const provider = new MistProvider({
+      id: 'int-2', provider: 'juniper_mist', name: 'Mist', baseUrl: 'https://api.mist.com', credentials: { apiToken: 'token', orgId: 'org-1' },
+    });
+    provider.sleep = jest.fn(async () => {});
+    return provider;
+  };
+  const central = () => {
+    const provider = new ArubaCentralProvider({
+      id: 'int-1', provider: 'aruba_central', name: 'Central', baseUrl: 'https://us4.api.central.arubanetworks.com', credentials: { clientId: 'id', clientSecret: 'secret' },
+    });
+    provider.sleep = jest.fn(async () => {});
+    provider.getAccessToken = jest.fn(async () => 'tok');
+    return provider;
+  };
+
+  beforeEach(() => axios.mockReset());
+
+  test('the wait before a retry comes from Retry-After', () => {
+    const now = Date.parse('2026-11-13T12:00:00Z');
+    expect(retryDelayMs(rateLimited({ 'retry-after': '7' }))).toBe(7000);
+    expect(retryDelayMs(rateLimited({ 'retry-after': 'Fri, 13 Nov 2026 12:00:20 GMT' }), now)).toBe(20000);
+    expect(retryDelayMs(rateLimited())).toBe(2000);
+    // An hour's wait is the next run's job, not this request's.
+    expect(retryDelayMs(rateLimited({ 'retry-after': '3600' }))).toBeNull();
+    expect(retryDelayMs(Object.assign(new Error('boom'), { response: { status: 500 } }))).toBeNull();
+    expect(retryDelayMs(new Error('socket hang up'))).toBeNull();
+  });
+
+  test('a rate-limited request waits as asked and is sent once more', async () => {
+    const provider = mist();
+    axios.mockRejectedValueOnce(rateLimited({ 'retry-after': '3' })).mockResolvedValueOnce({ data: { ok: true } });
+    await expect(provider.request('GET', '/api/v1/self')).resolves.toEqual({ ok: true });
+    expect(provider.sleep).toHaveBeenCalledWith(3000);
+    expect(axios).toHaveBeenCalledTimes(2);
+  });
+
+  test('a second 429 is the error, not another retry', async () => {
+    const provider = mist();
+    axios.mockRejectedValue(rateLimited({ 'retry-after': '1' }));
+    await expect(provider.request('GET', '/api/v1/self')).rejects.toThrow(/rate limit/i);
+    expect(axios).toHaveBeenCalledTimes(2);
+  });
+
+  test('other failures are not retried', async () => {
+    const provider = central();
+    axios.mockRejectedValue(Object.assign(new Error('boom'), { response: { status: 500, data: {} } }));
+    await expect(provider.makeRequest('GET', '/x')).rejects.toBeTruthy();
+    expect(axios).toHaveBeenCalledTimes(1);
+    expect(provider.sleep).not.toHaveBeenCalled();
+  });
+
+  test('Central requests carry a timeout', async () => {
+    const provider = central();
+    axios.mockResolvedValue({ data: { items: [] } });
+    await provider.makeRequest('GET', '/x');
+    expect(axios.mock.calls[0][0].timeout).toBe(30000);
+  });
+
+  test('a Central device list that never ends fails the read instead of returning part of it', async () => {
+    const provider = central();
+    axios.mockResolvedValue({ data: { items: [], next: 'again' } });
+    await expect(provider.listInventory()).rejects.toThrow(/did not end after 1000 pages/);
+    expect(axios).toHaveBeenCalledTimes(1000);
+  });
+});

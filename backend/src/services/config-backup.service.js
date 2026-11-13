@@ -19,6 +19,7 @@ const { ARTIFACT_KINDS, describeFormat, kindForFormat, junosDeniedHierarchies } 
 const { unifiedDiff } = require('../utils/config-diff');
 const gitBackupService = require('./git-backup.service');
 const alertService = require('./alert.service');
+const runStats = require('./run-stats');
 const scopeBackupService = require('./scope-backup.service');
 const { getQueue } = require('../config/bull');
 const { getIO } = require('../websocket/socket.handler');
@@ -62,6 +63,39 @@ class ConfigBackupService {
 
   scheduleJobId(scheduleId) {
     return `backup-schedule-${scheduleId}`;
+  }
+
+  /** A schedule's name in run-stats.js. */
+  runStatsJob(scheduleId) {
+    return `config-backup:${scheduleId}`;
+  }
+
+  /**
+   * What a scheduled run is timed against: the gap between the schedule's
+   * next two firings (a cron has no single interval). Null when the
+   * expression doesn't parse.
+   */
+  scheduleIntervalMs(schedule) {
+    try {
+      const cron = this.parseCron(schedule.cronExpression, schedule.timezone);
+      const first = cron.next().toDate().getTime();
+      return cron.next().toDate().getTime() - first;
+    } catch {
+      return null;
+    }
+  }
+
+  /**
+   * Declare the schedule to run-stats.js: its runs are timed and can raise
+   * `job.overrun`. Not `job.stalled`: a cron's gaps are uneven (weekdays
+   * only), so "three intervals without a run" would misfire.
+   */
+  expectSchedule(schedule) {
+    runStats.expect(this.runStatsJob(schedule.id), {
+      label: `Config backup schedule "${schedule.name}"`,
+      intervalMs: this.scheduleIntervalMs(schedule),
+      stallAlert: false,
+    });
   }
 
   parseCron(cronExpression, timezone) {
@@ -817,10 +851,14 @@ class ConfigBackupService {
       {
         repeat: { cron: schedule.cronExpression, tz: schedule.timezone },
         jobId: this.scheduleJobId(schedule.id),
+        // One attempt: a run that throws partway would otherwise back up the
+        // whole selection again, twice. The next firing is the retry.
+        attempts: 1,
         removeOnComplete: true,
-        removeOnFail: false,
+        removeOnFail: 20,
       }
     );
+    this.expectSchedule(schedule);
     logger.info(`Registered backup schedule "${schedule.name}" (${schedule.cronExpression} ${schedule.timezone})`);
   }
 
@@ -831,6 +869,7 @@ class ConfigBackupService {
       tz: schedule.timezone,
       jobId: this.scheduleJobId(schedule.id),
     }).catch(() => {});
+    runStats.forget(this.runStatsJob(schedule.id));
   }
 
   /**

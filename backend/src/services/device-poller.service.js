@@ -10,6 +10,11 @@ const { cxFirmwareImages, runningVersion } = require('../utils/firmware-images')
 const { debugLog, Services } = require('../utils/debug-logger');
 const { parseShowVersion } = require('../utils/ios-cli');
 const { normalizeMac, normalizeSerial } = require('../utils/device-key');
+const deviceGate = require('../utils/device-gate');
+const { mapPool } = require('../utils/pool');
+
+// Devices polled at once by one POST /devices/poll.
+const POLL_CONCURRENCY = 4;
 
 // Create service-specific logger
 const logger = debugLog.createLogger(Services.DEVICE);
@@ -64,10 +69,9 @@ class DevicePollerService {
 
       logger.progress(`Polling ${deviceIds.length} device(s) with ${pollerName} poller`);
 
-      // Poll all devices in parallel
-      const results = await Promise.allSettled(
-        deviceIds.map(deviceId => this.pollDevice(poller, deviceId))
-      );
+      // A few devices at a time: every poll is a login to a switch plus
+      // database reads, and the request may name the whole fleet.
+      const results = await mapPool(deviceIds, POLL_CONCURRENCY, (deviceId) => this.pollDevice(poller, deviceId));
 
       // Transform results
       const pollResults = results.map((result, index) => {
@@ -148,13 +152,16 @@ class DevicePollerService {
    * @param {Function} fn - async (api: CXSwitchAPI) => result
    */
   async withCxSession(device, credentials, fn) {
-    const api = new CXSwitchAPI(device, credentials);
-    try {
-      await api.login();
-      return await fn(api);
-    } finally {
-      await api.logout().catch(() => {});
-    }
+    // One of the device's few session slots (utils/device-gate.js).
+    return deviceGate.run(device, async () => {
+      const api = new CXSwitchAPI(device, credentials);
+      try {
+        await api.login();
+        return await fn(api);
+      } finally {
+        await api.logout().catch(() => {});
+      }
+    });
   }
 
   /**
