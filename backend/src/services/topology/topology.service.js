@@ -9,6 +9,7 @@
  * CDP on Cisco) is on by default.
  */
 
+const { WATCHED_TYPE } = require('../../constants/watched-devices');
 const { Prisma } = require('@prisma/client');
 const { getPrisma } = require('../../config/database');
 const settingsService = require('../settings.service');
@@ -335,8 +336,9 @@ class TopologyService {
    */
   async collectAll({ deviceIds = null, trigger = 'scheduled' } = {}) {
     const prisma = getPrisma();
+    // Network gear only: a watched device (type endpoint) has no neighbor table to read.
     const devices = await prisma.device.findMany({
-      where: deviceIds?.length ? { id: { in: deviceIds } } : {},
+      where: { type: { not: WATCHED_TYPE }, ...(deviceIds?.length && { id: { in: deviceIds } }) },
     });
     const results = [];
     const run = newRun();

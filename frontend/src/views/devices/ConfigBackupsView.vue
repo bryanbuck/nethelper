@@ -1095,9 +1095,10 @@ const showRunDialog = ref(false)
 const deviceSearch = ref('')
 const selectedDeviceIds = ref([])
 
-const filteredDevices = computed(() => devicesStore.devices)
+// Network gear only: a watched device has no configuration to back up
+const filteredDevices = computed(() => devicesStore.networkDevices)
 const deviceSelectItems = computed(() =>
-  devicesStore.devices.map(d => ({ title: d.serial ? `${d.name} (${d.serial})` : d.name, value: d.id }))
+  devicesStore.networkDevices.map(d => ({ title: d.serial ? `${d.name} (${d.serial})` : d.name, value: d.id }))
 )
 
 async function openRunDialog() {

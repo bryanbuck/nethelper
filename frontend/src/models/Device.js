@@ -9,8 +9,17 @@ export const DeviceType = {
   SWITCH: 'switch',
   GATEWAY: 'gateway',
   CONTROLLER: 'controller',
-  OTHER: 'other'
+  OTHER: 'other',
+  // A watched device (printer, IoT, server...): ping only (models/watched-devices.js)
+  ENDPOINT: 'endpoint'
 }
+
+/**
+ * Is this row network gear rather than a watched device? Anything that reads,
+ * backs up, maps or links credentials to "every device" must leave watched
+ * devices out. Mirrors backend utils/device-platform.js isNetworkGear.
+ */
+export const isNetworkGear = (device) => device?.type !== DeviceType.ENDPOINT
 
 // Device status enumeration
 export const DeviceStatus = {
@@ -55,8 +64,18 @@ export const DeviceTypeInfo = {
   }
 }
 
+// Watched devices are a class of their own, not one of the network types
+// (DeviceTypeInfo feeds the network type pickers and filters).
+export const WatchedTypeInfo = {
+  label: 'Watched device',
+  icon: 'mdi-eye-outline',
+  description: 'A device NetHelper only pings (printer, IoT device, server...)',
+  color: 'teal'
+}
+
 /** Label, icon and color for a DeviceType value (unknown types get a generic entry). */
 export function deviceTypeInfo(type) {
+  if (type === DeviceType.ENDPOINT) return WatchedTypeInfo
   return DeviceTypeInfo[type] || { label: type || 'Unknown', icon: 'mdi-help-circle', description: '', color: 'grey' }
 }
 

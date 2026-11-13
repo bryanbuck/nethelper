@@ -11,7 +11,9 @@ const devicePollerService = require('./device-poller.service');
 const sshDeviceService = require('./ssh-device.service');
 const JunosAPI = require('./device-api/junos-api');
 const NetconfClient = require('./device-api/netconf-client');
-const { isCxRestCapable, detectPlatform } = require('../utils/device-platform');
+const { isCxRestCapable, detectPlatform, isNetworkGear } = require('../utils/device-platform');
+const { WATCHED_TYPE } = require('../constants/watched-devices');
+const { CapabilityError } = require('./cloud-providers/errors');
 const { resolveTransport } = require('../utils/transport-router');
 const { ARTIFACT_KINDS, describeFormat, kindForFormat, junosDeniedHierarchies } = require('../utils/config-format');
 const { unifiedDiff } = require('../utils/config-diff');
@@ -83,9 +85,13 @@ class ConfigBackupService {
   async resolveDevices(deviceSelection) {
     const prisma = getPrisma();
     const selection = deviceSelection || { mode: 'all' };
+    // "All" means all network gear: a watched device (type endpoint) has no
+    // config. One picked by id is reported as unsupported by pullConfig.
     const where = {};
-    if (selection.mode === 'types') {
-      where.type = { in: selection.types || [] };
+    if (selection.mode === 'all' || !selection.mode) {
+      where.type = { not: WATCHED_TYPE };
+    } else if (selection.mode === 'types') {
+      where.type = { in: (selection.types || []).filter((t) => t !== WATCHED_TYPE) };
     } else if (selection.mode === 'devices') {
       where.id = { in: selection.deviceIds || [] };
     }
@@ -370,6 +376,9 @@ class ConfigBackupService {
     const prisma = getPrisma();
     const device = await prisma.device.findUnique({ where: { id: deviceStub.id } });
     if (!device) throw new Error(`Device ${deviceStub.id} not found`);
+    if (!isNetworkGear(device)) {
+      throw new CapabilityError('A watched device has no configuration to back up', { capability: 'config' });
+    }
 
     const credentials = await settingsService.getDeviceCredentialsForUse(device.id);
     const transports = resolveTransport(device, 'config');

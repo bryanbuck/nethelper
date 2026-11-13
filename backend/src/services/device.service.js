@@ -2,10 +2,14 @@ const { getPrisma } = require('../config/database');
 const { normalizeSerial, normalizeMac } = require('../utils/device-key');
 const { effectiveStatus, statusWhere } = require('../utils/device-status');
 const { localPollAvailability, imagePollAvailability } = require('../utils/transport-router');
+const { isNetworkGear } = require('../utils/device-platform');
+const { WATCHED_TYPE, WATCHED_CATEGORIES, WATCHED_OFFLINE_RULE } = require('../constants/watched-devices');
 const CloudProviderFactory = require('./cloud-providers/cloud-provider-factory');
 const { ENV_ARUBA_INTEGRATION_ID } = require('./cloud-providers/cloud-provider-factory');
 const alertService = require('./alert.service');
 const deviceEvents = require('./device-events.service');
+const watchedDevices = require('./watched-device.service');
+const deviceHistory = require('./device-history.service');
 const { debugLog, Services } = require('../utils/debug-logger');
 
 // Create service-specific logger
@@ -17,12 +21,38 @@ const logger = debugLog.createLogger(Services.DEVICE);
 const EDITABLE_FIELDS = [
   'name', 'type', 'vendor', 'platform', 'model', 'ipAddress', 'macAddress', 'location',
   'serial', 'managementMode', 'cloudIntegrationId', 'apiCredentialId',
+  'category', 'alertWhenOffline',
 ];
+
+/** The Devices list `class` filter as a where clause: network gear, or watched devices. */
+function classWhere(deviceClass) {
+  if (deviceClass === 'watched') return { type: WATCHED_TYPE };
+  if (deviceClass === 'network') return { type: { not: WATCHED_TYPE } };
+  return {};
+}
+
+/**
+ * The columns a watched device (type endpoint) must and must not carry,
+ * whatever the caller sent: it is only pinged, so no vendor/platform (a model
+ * string must never be read as a switch family), no credential, no cloud. For
+ * network gear, the watched-only columns are cleared instead.
+ */
+function applyDeviceClass(data, type) {
+  if (type === WATCHED_TYPE) {
+    Object.assign(data, {
+      vendor: 'other', platform: null, managementMode: 'direct', cloudIntegrationId: null, apiCredentialId: null,
+    });
+    if ('category' in data && !WATCHED_CATEGORIES.includes(data.category)) data.category = 'other';
+  } else if (type) {
+    Object.assign(data, { category: null, alertWhenOffline: false });
+  }
+  return data;
+}
 /** The listed keys of obj whose values are defined. */
 const pickDefined = (obj, keys) => Object.fromEntries(keys.filter((k) => obj[k] !== undefined).map((k) => [k, obj[k]]));
 
 // Optional columns where a blank form field means "none".
-const BLANK_AS_NULL = ['ipAddress', 'macAddress', 'location', 'platform', 'cloudIntegrationId', 'apiCredentialId'];
+const BLANK_AS_NULL = ['ipAddress', 'macAddress', 'location', 'platform', 'cloudIntegrationId', 'apiCredentialId', 'category'];
 
 const isPlainObject = (value) => Boolean(value) && typeof value === 'object' && !Array.isArray(value);
 
@@ -68,17 +98,21 @@ class DeviceService {
   /**
    * List devices. Without options.limit, returns every matching row (an
    * array). With it, returns one page: { devices, total, summary }, where
-   * total counts the matching rows and summary counts the whole fleet by
-   * effective status.
+   * total counts the matching rows and summary counts the fleet by effective
+   * status. filters.class ('network' | 'watched') keeps network gear or
+   * watched devices only; the summary then counts that class.
    */
   async getDevices(filters = {}, options = {}) {
     try {
       const prisma = getPrisma();
-      const { type, status, location, search, platform, credential, group } = filters;
+      const { type, status, location, search, platform, credential, group, category } = filters;
 
-      const where = {};
+      const where = { ...classWhere(filters.class) };
 
-      if (type) where.type = type;
+      // Within a class the type filter is ANDed, so it narrows and can't widen it
+      if (type && where.type) where.AND = [{ type }];
+      else if (type) where.type = type;
+      if (category) where.category = category;
       if (platform) where.platform = platform;
       // credential: 'none' | 'any' | an ApiCredential id
       if (credential === 'none') where.apiCredentialId = null;
@@ -104,6 +138,7 @@ class DeviceService {
         if (where.OR) {
           // If we already have OR conditions from status filter, combine with AND
           where.AND = [
+            ...(where.AND || []),
             { OR: where.OR },
             { OR: searchConditions }
           ];
@@ -157,17 +192,40 @@ class DeviceService {
         pingStatus: device.pingStatus,
         cloudStatus: device.cloudStatus,
       }));
+      if (filters.class === 'watched') await this.withWatchedContext(rows);
       if (!paged) return rows;
 
       const [total, summary] = await Promise.all([
         prisma.device.count({ where }),
-        this.getStatusSummary(),
+        this.getStatusSummary(filters.class),
       ]);
       return { devices: rows, total, summary };
     } catch (error) {
       logger.error('Get devices error', { error: error.message, stack: error.stack });
       throw error;
     }
+  }
+
+  /**
+   * Watched-device rows with what the table shows beside them: `connectedTo`
+   * (the switch port Port Identity last saw the MAC on) and `availability`
+   * for the last 7 days. Best effort: the list still loads without them.
+   */
+  async withWatchedContext(rows) {
+    if (!rows.length) return rows;
+    try {
+      const [connections, availability] = await Promise.all([
+        watchedDevices.connections(rows),
+        deviceHistory.availability(rows.map((d) => d.id), ['7d']),
+      ]);
+      for (const row of rows) {
+        row.connectedTo = connections.get(row.id) || null;
+        row.availability = availability.get(row.id) || null;
+      }
+    } catch (error) {
+      logger.warn(`Could not read watched-device context: ${error.message}`);
+    }
+    return rows;
   }
 
   /**
@@ -197,15 +255,19 @@ class DeviceService {
     });
   }
 
-  /** Fleet-wide device counts by effective status (utils/device-status.js). */
-  async getStatusSummary() {
+  /**
+   * Device counts by effective status (utils/device-status.js): the whole
+   * fleet, or one class ('network' | 'watched').
+   */
+  async getStatusSummary(deviceClass) {
     const prisma = getPrisma();
-    const [total, online, offline, warning] = await Promise.all([
-      prisma.device.count(),
-      prisma.device.count({ where: statusWhere('online') }),
-      prisma.device.count({ where: statusWhere('offline') }),
-      prisma.device.count({ where: statusWhere('warning') }),
-    ]);
+    const scope = classWhere(deviceClass);
+    const whereOf = (status) => {
+      if (!deviceClass || !Object.keys(scope).length) return status ? statusWhere(status) : undefined;
+      return status ? { AND: [scope, statusWhere(status)] } : scope;
+    };
+    const count = (status) => (whereOf(status) ? prisma.device.count({ where: whereOf(status) }) : prisma.device.count());
+    const [total, online, offline, warning] = await Promise.all([count(), count('online'), count('offline'), count('warning')]);
     return { total, online, offline, warning };
   }
 
@@ -256,8 +318,14 @@ class DeviceService {
       // systemPoll tells the device page whether polling the device can work,
       // imagePoll whether a poll can read its boot images.
       const [checked] = await this.withCloudChecks([device]);
+      // A watched device: where Port Identity last saw it, and its ping availability.
+      const watched = isNetworkGear(device) ? {} : {
+        connectedTo: await watchedDevices.connectedTo(device).catch(() => null),
+        availability: (await deviceHistory.availability([device.id]).catch(() => new Map())).get(device.id) || null,
+      };
       return {
         ...checked,
+        ...watched,
         status: effectiveStatus(device),
         systemPoll: localPollAvailability(device),
         imagePoll: imagePollAvailability(device),
@@ -311,15 +379,18 @@ class DeviceService {
     try {
       const prisma = getPrisma();
 
+      deviceData = applyDeviceClass({ ...deviceData }, deviceData.type);
+      const watched = deviceData.type === WATCHED_TYPE;
       const device = await prisma.device.create({
         data: {
-          serial: normalizeSerial(deviceData.serial) ?? null,
+          serial: watched ? null : normalizeSerial(deviceData.serial) ?? null,
           name: deviceData.name,
           type: deviceData.type,
           vendor: deviceData.vendor || 'aruba',
           platform: deviceData.platform || null,
-          // Required column; the API treats it as optional (same default as a discovery import).
-          model: deviceData.model || 'Unknown',
+          // Required column; the API treats it as optional (same default as a
+          // discovery import). A watched device's model is free text, blank when unknown.
+          model: deviceData.model || (watched ? '' : 'Unknown'),
           ipAddress: deviceData.ipAddress,
           macAddress: deviceData.macAddress,
           location: deviceData.location,
@@ -329,6 +400,7 @@ class DeviceService {
           firmwareVersion: deviceData.firmwareVersion,
           apiCredentialId: deviceData.apiCredentialId || null,
           metadata: deviceData.metadata || {},
+          ...(watched && { category: deviceData.category || 'other', alertWhenOffline: deviceData.alertWhenOffline === true }),
           // From cloud sync only (the routes pass editableFields()), which
           // reports these for a new device as it does for a known one.
           ...(deviceData.lastSeen && { lastSeen: deviceData.lastSeen }),
@@ -362,6 +434,22 @@ class DeviceService {
         }
       }
 
+      // A watched device stays ping-only whatever the edit carries; changing
+      // the type moves the row to the other class and drops what that class
+      // doesn't have.
+      const before = await prisma.device.findUnique({ where: { id: deviceId }, select: { type: true, alertWhenOffline: true } });
+      const type = data.type || before?.type;
+      const becameWatched = type === WATCHED_TYPE && before?.type !== WATCHED_TYPE;
+      if (type === WATCHED_TYPE) {
+        applyDeviceClass(data, type);
+        if (becameWatched && !data.category) data.category = 'other';
+      } else if (before?.type === WATCHED_TYPE) {
+        applyDeviceClass(data, type);
+      } else {
+        delete data.category;
+        delete data.alertWhenOffline;
+      }
+
       const device = await prisma.device.update({
         where: { id: deviceId },
         data: {
@@ -369,6 +457,7 @@ class DeviceService {
           updatedAt: new Date(),
         },
       });
+      this.syncOfflineAlert(before, device);
 
       logger.success('Device updated', { deviceId, changes: Object.keys(updateData) });
       // A watched device may have a new IP, platform, or credential.
@@ -380,6 +469,39 @@ class DeviceService {
       logger.error('Update device error', { error: error.message, stack: error.stack });
       throw error;
     }
+  }
+
+  /**
+   * Keep the offline alerts in step with an edit: turning a watched device's
+   * "alert when offline" off resolves its open alert, and a row that changed
+   * class gives up the other class's ping alert (the ping monitor raises the
+   * right one on its next sweep).
+   */
+  syncOfflineAlert(before, device) {
+    if (!before) return;
+    const watched = !isNetworkGear(device);
+    if (watched && before.type !== WATCHED_TYPE) alertService.clear('device.offline', { subjectKey: device.id, deviceId: device.id });
+    if (!watched && before.type === WATCHED_TYPE) alertService.clear(WATCHED_OFFLINE_RULE, { subjectKey: device.id, deviceId: device.id });
+    if (watched && before.alertWhenOffline && !device.alertWhenOffline) {
+      alertService.clear(WATCHED_OFFLINE_RULE, { subjectKey: device.id, deviceId: device.id });
+    }
+  }
+
+  /**
+   * Turn "alert when offline" on or off for many watched devices at once
+   * (rows of another class are left alone). Returns { updated }.
+   */
+  async setOfflineAlerts(ids, enabled) {
+    const prisma = getPrisma();
+    const rows = await prisma.device.findMany({
+      where: { id: { in: ids }, type: WATCHED_TYPE, alertWhenOffline: !enabled },
+      select: { id: true },
+    });
+    if (!rows.length) return { updated: 0 };
+    const changed = rows.map((r) => r.id);
+    await prisma.device.updateMany({ where: { id: { in: changed } }, data: { alertWhenOffline: enabled } });
+    if (!enabled) for (const id of changed) alertService.clear(WATCHED_OFFLINE_RULE, { subjectKey: id, deviceId: id });
+    return { updated: changed.length };
   }
 
   async deleteDevice(deviceId) {

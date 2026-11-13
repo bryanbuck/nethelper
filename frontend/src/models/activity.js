@@ -14,10 +14,11 @@ export const ACTIVITY_CATEGORIES = [
   { value: 'config', title: 'Config changes', icon: 'mdi-file-compare', hint: 'Backups that found a changed config' },
   { value: 'alert', title: 'Alerts', icon: 'mdi-bell-outline', hint: 'Device alerts opened and cleared' },
   { value: 'cloud-alarm', title: 'Cloud alarms', icon: 'mdi-cloud-alert-outline', hint: 'Alarms raised by Mist and Aruba Central' },
+  { value: 'watched', title: 'Watched devices', icon: 'mdi-eye-outline', hint: 'Status and address changes of watched devices' },
   { value: 'port', title: 'Ports', icon: 'mdi-ethernet', hint: 'Port link, PoE, and live-monitor changes (chatty)' },
 ]
 
-export const DEFAULT_ACTIVITY_CATEGORIES = ['status', 'restart', 'config', 'alert', 'cloud-alarm']
+export const DEFAULT_ACTIVITY_CATEGORIES = ['status', 'restart', 'config', 'alert', 'cloud-alarm', 'watched']
 
 const BACKUP_TRIGGERS = { manual: 'manual backup', scheduled: 'scheduled backup', automation: 'automation backup' }
 
@@ -84,7 +85,7 @@ export function activityInfo(item) {
   const details = []
   if (item.count > 1) {
     details.push(`${item.count} changes in ${durationLabel(new Date(item.at) - new Date(item.since))}, now ${info.label}`)
-  } else if (item.data?.previous && item.category === 'status') {
+  } else if (item.data?.previous && (item.category === 'status' || item.category === 'watched')) {
     details.push(`was ${item.data.previous}`)
   }
   return {
@@ -136,6 +137,7 @@ function cloudAlarmInfo(item, deviceLink) {
 
 function familyLabel(type) {
   if (type.startsWith('ping.')) return 'ping status'
+  if (type.startsWith('address.')) return 'address'
   if (type.startsWith('cloud.')) return 'cloud status'
   if (type.startsWith('monitor.')) return 'live monitor'
   return 'status'

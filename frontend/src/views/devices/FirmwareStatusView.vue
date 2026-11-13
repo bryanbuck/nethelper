@@ -283,7 +283,7 @@ const recordedHeaders = [
   { title: 'Model', key: 'model', sortable: true },
   { title: 'Firmware', key: 'firmware', sortable: true }
 ]
-const recordedRows = computed(() => (devicesStore.devicesComplete ? devicesStore.devices : []).map((d) => ({
+const recordedRows = computed(() => (devicesStore.devicesComplete ? devicesStore.networkDevices : []).map((d) => ({
   id: d.id,
   name: d.name,
   platformLabel: PlatformInfo[d.platform]?.label || d.platform || '',

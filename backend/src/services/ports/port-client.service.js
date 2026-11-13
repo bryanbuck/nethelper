@@ -474,6 +474,8 @@ class PortClientService {
       completedAt: new Date().toISOString(),
     };
     emit('ports:collected', summary);
+    // A watched device whose MAC now has another IP follows it (best effort, never throws)
+    await require('../watched-device.service').followFromPortClients();
     logger.info(`port-clients: read ${summary.ok}/${summary.total} switch(es), ${summary.clients} client(s), ${summary.changed} change(s), ${moved} moved`);
     return { ...summary, results };
   }

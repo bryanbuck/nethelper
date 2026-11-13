@@ -19,6 +19,7 @@ enum DeviceType {
   gateway
   controller
   other
+  endpoint // a watched non-network device (printer, IoT, server...): ping only, see constants/watched-devices.js
 }
 
 // Device manufacturer. Coarse and stable on purpose — OS/platform families
@@ -164,6 +165,11 @@ model Device {
   ipAddress  String?
   macAddress String?
   location   String?
+  // Watched devices only (type endpoint): what kind of thing it is
+  // (constants/watched-devices.js WATCHED_CATEGORIES), and whether going
+  // offline raises the device.watched-offline alert (off = History only).
+  category         String?
+  alertWhenOffline Boolean @default(false)
 
   // ICMP Ping Monitoring Fields
   pingStatus          DeviceStatus? // Real-time ping-based status (primary status)

@@ -1,0 +1,78 @@
+import { describe, it, expect } from 'vitest'
+import { createRequire } from 'node:module'
+import {
+  WATCHED_TYPE, WATCHED_CATEGORIES, DEVICE_CLASSES, WATCHED_OFFLINE_RULE, WATCHED_CATEGORY_INFO,
+  categoryInfo, guessCategory, uptimeInfo, isWatched, connectedText
+} from '@/models/watched-devices'
+import { isNetworkGear, deviceTypeInfo, DeviceType, DeviceTypeInfo } from '@/models/Device'
+import { ALERT_RULE_LABELS } from '@/models/alerts'
+import { eventInfo } from '@/models/device-events'
+import { activityInfo } from '@/models/activity'
+
+const require = createRequire(import.meta.url)
+const backend = require('../../../backend/src/constants/watched-devices.js')
+
+describe('watched devices: parity with the backend', () => {
+  it('has the same type, categories, classes and alert rule', () => {
+    expect(WATCHED_TYPE).toBe(backend.WATCHED_TYPE)
+    expect(WATCHED_CATEGORIES).toEqual(backend.WATCHED_CATEGORIES)
+    expect(DEVICE_CLASSES).toEqual(backend.DEVICE_CLASSES)
+    expect(WATCHED_OFFLINE_RULE).toBe(backend.WATCHED_OFFLINE_RULE)
+    expect(DeviceType.ENDPOINT).toBe(backend.WATCHED_TYPE)
+  })
+
+  it('labels every category and the alert rule', () => {
+    for (const c of WATCHED_CATEGORIES) expect(WATCHED_CATEGORY_INFO[c].label).toBeTruthy()
+    expect(categoryInfo('nope')).toBe(WATCHED_CATEGORY_INFO.other)
+    expect(ALERT_RULE_LABELS[WATCHED_OFFLINE_RULE]).toBeTruthy()
+  })
+})
+
+describe('watched devices: the class', () => {
+  it('a watched device is not network gear, and is not offered as a network type', () => {
+    expect(isWatched({ type: 'endpoint' })).toBe(true)
+    expect(isNetworkGear({ type: 'endpoint' })).toBe(false)
+    expect(isNetworkGear({ type: 'other' })).toBe(true)
+    expect(Object.keys(DeviceTypeInfo)).not.toContain('endpoint')
+    expect(deviceTypeInfo('endpoint').label).toBe('Watched device')
+  })
+})
+
+describe('guessCategory', () => {
+  it('reads a MAC vendor, hostname or cloud profile; other when nothing says', () => {
+    expect(guessCategory({ vendor: 'Brother Industries' })).toBe('printer')
+    expect(guessCategory({ hostname: 'cam-lobby', vendor: 'Axis Communications' })).toBe('camera')
+    expect(guessCategory({ profile: { category: 'VoIP Phone' } })).toBe('phone')
+    expect(guessCategory({ vendor: 'Synology' })).toBe('server')
+    expect(guessCategory({ vendor: 'Acme', hostname: 'thing' })).toBe('other')
+    expect(guessCategory()).toBe('other')
+  })
+})
+
+describe('uptimeInfo', () => {
+  it('no data is said, never shown as 100%', () => {
+    expect(uptimeInfo(null).text).toBe('No data')
+    expect(uptimeInfo({ uptimePct: null, outages: 0 }).text).toBe('No data')
+  })
+  it('colors by availability and counts outages', () => {
+    expect(uptimeInfo({ uptimePct: 100, outages: 0 })).toMatchObject({ text: '100%', color: 'success', detail: 'No outages' })
+    expect(uptimeInfo({ uptimePct: 97.2, outages: 2 })).toMatchObject({ text: '97.2%', color: 'warning', detail: '2 outages' })
+    expect(uptimeInfo({ uptimePct: 80, outages: 1 })).toMatchObject({ color: 'error', detail: '1 outage' })
+  })
+  it('a rounded 100% with an outage is not shown as 100%', () => {
+    expect(uptimeInfo({ uptimePct: 100, outages: 1 }).text).toBe('99.9%')
+  })
+})
+
+describe('display', () => {
+  it('names the switch and port a device is connected to', () => {
+    expect(connectedText({ deviceName: 'sw-1', port: '1/1/5', portLabel: '1/1/5' })).toBe('sw-1 · 1/1/5')
+    expect(connectedText(null)).toBe('')
+  })
+  it('an address change reads with the new address, in Activity too', () => {
+    const e = { type: 'address.changed', data: { previous: '10.0.0.5', address: '10.0.0.9' } }
+    expect(eventInfo(e).label).toBe('Address changed to 10.0.0.9')
+    const item = { kind: 'event', category: 'watched', at: new Date().toISOString(), device: { id: 'd1', name: 'Printer' }, ...e }
+    expect(activityInfo(item)).toMatchObject({ label: 'Address changed to 10.0.0.9', detail: 'was 10.0.0.5' })
+  })
+})

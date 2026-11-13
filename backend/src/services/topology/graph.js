@@ -21,6 +21,7 @@
  * overlay is on.
  */
 
+const { isNetworkGear } = require('../../utils/device-platform');
 const { normalizeMac } = require('../../utils/device-key');
 const { normalizePortName } = require('./neighbor');
 const { applyVlanOverlay } = require('./vlan-analysis');
@@ -196,7 +197,9 @@ function buildGraph({ devices, links, states = [], discovered = [], site = null,
 
   const nodes = new Map();
   for (const d of devices) {
-    if (inScope(d)) nodes.set(`device:${d.id}`, deviceNode(d, stateById.get(d.id)));
+    // A watched device (printer, IoT...) is not part of the map; it appears
+    // only when a switch names it as an LLDP/CDP neighbor (below).
+    if (inScope(d) && isNetworkGear(d)) nodes.set(`device:${d.id}`, deviceNode(d, stateById.get(d.id)));
   }
 
   const edges = new Map(); // edge id -> edge
@@ -214,7 +217,9 @@ function buildGraph({ devices, links, states = [], discovered = [], site = null,
     if (remoteId) {
       target = `device:${remoteId}`;
       if (!nodes.has(target)) {
-        nodes.set(target, deviceNode(deviceById.get(remoteId), stateById.get(remoteId), { outOfScope: true }));
+        const remote = deviceById.get(remoteId);
+        const extra = isNetworkGear(remote) ? { outOfScope: true } : { watched: true, ...(!inScope(remote) && { outOfScope: true }) };
+        nodes.set(target, deviceNode(remote, stateById.get(remoteId), extra));
       }
     } else {
       target = ghostKey(link);
@@ -290,7 +295,7 @@ function buildGraph({ devices, links, states = [], discovered = [], site = null,
 
   const nodeList = [...nodes.values()];
   const sites = [...new Set(devices.map((d) => d.location).filter(Boolean))].sort();
-  const inScopeDevices = nodeList.filter((n) => n.kind === 'device' && !n.data.outOfScope);
+  const inScopeDevices = nodeList.filter((n) => n.kind === 'device' && !n.data.outOfScope && !n.data.watched);
   return {
     nodes: nodeList,
     edges: edgeList,

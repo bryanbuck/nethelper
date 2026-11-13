@@ -28,6 +28,7 @@ Hands-on checks that need real equipment, a real host, or a browser login, which
 - [x] **Live tab VLAN/description push on hardware** (item 3 below, done 2026-11-09): description, access VLAN, access → trunk, allowed-list-only and LAG VLAN changes made from Central all reached the Live tab within seconds (`docs/hardware/AOS_CX_NOTES.md`). Not tried: adding a port to a LAG (the automatic resubscribe).
 - [ ] **First. Application backup on a real Docker host** (item 16 below, added 2026-11-04): build the backend image (it now installs `postgresql-client-17` from the PGDG apt repo) and check `pg_dump --version` in it; Run now from Settings → App Backup against the Compose `postgres:15`; then restore that archive into a fresh stack with `docker compose run --rm backend node scripts/app-restore.js`. Bare metal was tested on the dev host (pg_dump 15) only.
 - [ ] **Junos SSH CLI fallback on hardware** (Phase 7 below): connection test, polls and a backup with NETCONF disabled.
+- [ ] **Watched devices on a real network** (item 21 below, added 2026-11-13): run a Discovery scan and **Watch** a few hosts together (a printer, a camera); watch a client from a switch's **Ports** tab and from **Where is…**; check its **Connected to** card against the switch. Unplug one with "Alert when offline" on and one with it off (History shows both; only the first alerts, after 5 minutes). Move a DHCP device to another address and check the watched address follows it after the next Port Identity read or scan (an `Address changed` entry in Activity). Check the Network counts on the Devices page and dashboard did not change.
 - [ ] **Port Identity on a Cisco IOS switch** (item 19 below, added 2026-11-12): the IOS reader was built from Cisco's documented output because the 3560E could not be reached. With the switch back: link its credential, **Read now** on its Ports tab, and compare with `show mac address-table` and `show interfaces status` on the switch (ports, VLANs, the uplink left out, descriptions). The list of things to look at is in `docs/hardware/IOS_NOTES.md`.
 - [ ] **Port Identity settings and the new readers in the UI** (item 19 below, added 2026-11-12): Settings → Data collection: turn collection off (the Ports tab says so, Read now is gone), on with another interval, and **Delete collected devices** (sightings go, notes stay, the next read refills). On a directly managed AOS-S or Junos switch with a powered device, check the PoE chip against the switch.
 - [ ] **Port Identity on real data** (item 19 below, added 2026-11-12): over a few days, check the aging on the Ports tab: a quiet client goes unconfirmed and comes back, a cable pulled ends its sighting at once, and a device moved by hand to another port shows as moved. As an operator, save, edit and clear a note and check its history; as a viewer, check the note opens read-only and **Read now** is hidden. Try **Where is…** with a MAC fragment, an IP prefix and a hostname.
@@ -55,7 +56,7 @@ Deferred past 0.9.0 (decided 2026-11-09):
 **Major-feature targets** (decided 2026-11-12; the version is the earliest, not a promise):
 | Version | Feature | Where |
 |---|---|---|
-| 0.9.2 | Not chosen yet (candidate: Meraki going live once a tester has an org). Port Identity for Junos/AOS-S/IOS with its Settings toggle was built 2026-11-12 for the next beta | item 19 |
+| 0.9.2 | Not chosen yet (candidate: Meraki going live once a tester has an org). Port Identity for Junos/AOS-S/IOS with its Settings toggle was built 2026-11-12 for the next beta; watched devices (ping-only non-network devices) built 2026-11-13 | items 19, 21 |
 | 0.9.3 or later | **Config restore & rollback** (direct AOS-CX, Junos first) | item 20 |
 | 0.9.4 or later | **Compliance & drift engine** | item 10 |
 | 1.0.0 or later | **Scale-out** (multiple backend instances) | item 12 |
@@ -539,7 +540,7 @@ Replace an estimate with a measured value when one exists.
 | Area | Practical limit today | Why | Tunable |
 |---|---|---|---|
 | Backend instances | **1** | In-memory state (item 1) | — |
-| Ping monitoring (60 s cycle) | **~600 devices** if every one is offline (20 at a time × 2 s); several thousand when most answer. A device that has just stopped answering costs about 8 s of one slot for its first three sweeps | Pool of 20; one `ping` process per check | `PING_MONITOR_BATCH_SIZE`, `PING_MONITOR_TIMEOUT`, `PING_MONITOR_INTERVAL` |
+| Ping monitoring (60 s cycle; network gear and watched devices share the sweep) | **~600 devices** if every one is offline (20 at a time × 2 s); several thousand when most answer. A device that has just stopped answering costs about 8 s of one slot for its first three sweeps | Pool of 20; one `ping` process per check | `PING_MONITOR_BATCH_SIZE`, `PING_MONITOR_TIMEOUT`, `PING_MONITOR_INTERVAL` |
 | Config backup run | **~1,000–2,000 devices** in a 6 h window, at ~10–20 s per device | One device at a time | none yet (item 4) |
 | Live monitoring | **200 devices** | Hard cap; one WebSocket per device, one process | `LIVE_MAX_CONNECTIONS` |
 | Topology collection | thousands per 6 h cycle | 4 devices in parallel; cloud neighbors read in bulk per integration | `TOPOLOGY_CONCURRENCY` (max 32), `TOPOLOGY_INTERVAL` |
@@ -735,6 +736,30 @@ Makes backups actionable: put a stored config back on a device, safely. Scope fo
 **Cloud writes** (Central profiles, Mist templates) stay **deferred**, not rejected (decided 2026-11-12): revisit only once restore has run on devices without incident and there are guardrails of equal strength (preview, backup of the cloud object, scope limits, audit, an undo). They are a separate feature from restoring a device backup.
 
 **Testing**: destructive tests on the maintainer's lab devices of every type (AOS-CX 6200F/6300F, Junos lab gear, the Catalyst 3560E), including: a restore that succeeds, one that loses the management path and must roll back by itself, one interrupted mid-apply, and a refused cloud-managed device. First contact with hardware is expected to change response shapes, so each phase records findings in `docs/hardware/`.
+
+### 21. Watched devices (non-network devices, ping only)
+**Priority**: Medium
+**Status**: Phase 1 built 2026-11-13 on `feat/watched-devices` (not yet merged or run against a real network; see "Waiting on the maintainer").
+
+Keeps an eye on things that are not network gear (printers, cameras, IoT devices, servers, firewalls) without turning NetHelper into a monitoring platform: availability over time from the ping monitor, nothing else. Decisions (2026-11-13, with the maintainer):
+
+- **A watched device is a `Device` row** of type `endpoint` with a `category` (`constants/watched-devices.js`: printer, camera, phone, iot, server, firewall, ups, other), not a separate table, so ping, `DeviceEvent`s, the History tab, alerts, groups, Activity, notifications and automation triggers work unchanged.
+- **The gate**: `isNetworkGear(device)` (`utils/device-platform.js`). A watched row is forced to vendor `other`, no platform, no credential, no cloud; `resolveTransport` returns nothing for it for every operation, and the model-string platform guess is skipped (a "Lexmark CX725" must never be read as an AOS-CX switch). Left out by type: scheduled backups of "all", topology collection and the map's counts, the same-IP duplicate check, bulk credential assignment, the Firmware Status and backup pickers. A watched device picked by id for a backup is reported as unsupported (`CapabilityError`), not as a failure.
+- **UI**: the Devices page's **Network / Watched** switch (`?class=watched`; `GET /devices?class=network|watched`, the summary counts that class). The Watched list is its own simpler table (`WatchedDevicesPanel.vue`: search, status, category, groups, offline alerts). Saved filters and the remembered view stay with the Network table.
+- **Entry points** (`WatchDeviceDialog.vue`): Discovery (per host, or many at once, `POST /discovery/watch`), a client on a switch's Ports tab, a Where is… result, or by hand.
+- **Port Identity tie-in** (`services/watched-device.service.js`, by MAC, nothing stored): `connectedTo` on `GET /devices/:id` and on the Watched list; `watched` on Ports-view and search client rows.
+- **The address follows the MAC**: after each Port Identity collection (present sightings with an IP) and each discovery scan. Only when the MAC has exactly one IP, it differs, and no other device holds it. Event `address.changed`.
+- **Alerts**: rule `device.watched-offline` (warning, settle 300 s), raised only for devices with `alertWhenOffline` (off by default; `POST /devices/watch-alerts` in bulk). A watched device never raises `device.offline`.
+- **Availability**: `device-history.service.js` `availability()` from the stored `ping.*` events (24h/7d/30d: share of known time online, outages, time offline). Time without ping data counts for neither side. No new storage.
+- **Same ping sweep** as network gear, no separate setting.
+
+Later, if wanted (not started):
+- A **TCP port check** as the "alive" probe for a device that drops ICMP (one chosen port per device). The first step toward service checks, so a deliberate decision.
+- More **passive enrichment** on the device page: the cloud's client profile and 802.1X user from the sighting, LLDP identity.
+- Watched devices on the Network Map as leaves of their switch port; a category filter in Activity; saved filters for the Watched list; an alert when a watched device moves to another port.
+- Bulk category edit; import from a CSV.
+
+Ruled out (2026-11-13): SNMP, vendor APIs (firewalls, hypervisors), agents, and latency or other metric graphs. Those are where this becomes a monitoring platform.
 
 ---
 

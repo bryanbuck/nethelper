@@ -31,7 +31,7 @@ beforeEach(() => {
 
 describe('parseOptions', () => {
   test('defaults leave port changes out', () => {
-    expect(parseOptions({}).categories).toEqual(['status', 'restart', 'config', 'alert', 'cloud-alarm']);
+    expect(parseOptions({}).categories).toEqual(['status', 'restart', 'config', 'alert', 'cloud-alarm', 'watched']);
   });
   test('bad input is refused', () => {
     expect(() => parseOptions({ categories: ['nope'] })).toThrow(/Unknown categories/);
@@ -116,7 +116,7 @@ describe('list', () => {
   test('ping/cloud offline alerts and merge resolutions are left out', async () => {
     await list({ categories: ['alert'] });
     const [opened, resolved] = mockPrisma.alert.findMany.mock.calls.map((c) => c[0].where);
-    expect(opened.rule).toEqual({ notIn: ['device.offline', 'device.cloud-offline'] });
+    expect(opened.rule).toEqual({ notIn: ['device.offline', 'device.cloud-offline', 'device.watched-offline'] });
     expect(resolved.resolvedBy).toEqual({ not: 'merge' });
   });
 

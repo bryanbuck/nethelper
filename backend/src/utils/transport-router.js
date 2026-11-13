@@ -16,7 +16,7 @@
  */
 
 const { TRANSPORT_MATRIX, TRANSPORT_FALLBACKS } = require('../constants/vendors');
-const { detectPlatform, detectVendor, isCxRestCapable } = require('./device-platform');
+const { detectPlatform, detectVendor, isCxRestCapable, isNetworkGear } = require('./device-platform');
 
 const OPERATIONS = ['config', 'test', 'poll', 'live', 'topology', 'clients'];
 
@@ -29,6 +29,10 @@ function resolveTransport(device, operation) {
   if (!OPERATIONS.includes(operation)) {
     throw new Error(`Unknown transport operation "${operation}" (expected ${OPERATIONS.join('|')})`);
   }
+
+  // A watched device (printer, IoT, server...) is only pinged: no transport,
+  // whatever its other columns say.
+  if (!isNetworkGear(device)) return [...(TRANSPORT_FALLBACKS.endpoint[operation] || [])];
 
   // Cloud-managed devices route through their cloud provider. Exception,
   // preserved from the original pullConfig(): a directly-reachable AOS-CX
@@ -75,11 +79,13 @@ function resolveTransport(device, operation) {
  * Whether a firmware/system poll can read this device itself, judged from the
  * row alone (nothing is contacted): { available, reason }. reason is null when
  * available, else 'cloud-only' (only its cloud reaches it), 'no-transport' (no
- * local reader for its platform), 'no-ip' or 'no-credential'. Mirrors the
+ * local reader for its platform), 'no-ip', 'no-credential', or 'unsupported'
+ * (a watched device: nothing ever reads it). Mirrors the
  * readers in device-poller.service.js readVersion(): device REST means AOS-CX
  * REST or Junos NETCONF.
  */
 function localPollAvailability(device) {
+  if (!isNetworkGear(device)) return { available: false, reason: 'unsupported' };
   const readable = resolveTransport(device, 'poll').some((t) =>
     t === 'ssh' || (t === 'device-rest' && (isCxRestCapable(device) || detectPlatform(device) === 'junos')));
   if (!readable) {

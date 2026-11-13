@@ -8,6 +8,7 @@ const logger = require('../utils/logger');
 const { normalizeMac, normalizeSerial } = require('../utils/device-key');
 const { VENDORS } = require('../constants/vendors');
 const { lookup: ouiLookup } = require('../utils/oui');
+const { WATCHED_TYPE } = require('../constants/watched-devices');
 
 const execFileAsync = promisify(execFile);
 
@@ -284,6 +285,9 @@ class DiscoveryService {
         await prisma.discoveredDevice.createMany({ data: records });
       }
 
+      // A watched device whose MAC answered on another address follows it
+      await require('./watched-device.service').followFromScan(hosts.values());
+
       const completed = await prisma.discoveryScan.update({
         where: { id: scanId },
         data: {
@@ -549,6 +553,7 @@ class DiscoveryService {
     // made a later cloud sync, which knows the real serial, add a duplicate.
     const serial = normalizeSerial(overrides.serial) || normalizeSerial(discovered.centralSerial) || null;
     const type = overrides.type || discovered.suggestedType;
+    if (type === WATCHED_TYPE) return this.watchDiscovered(discovered, overrides, userId);
     if (!type) {
       const error = new Error('A device type is required to import this device (none detected)');
       error.statusCode = 400;
@@ -582,6 +587,53 @@ class DiscoveryService {
       data: { status: 'imported' },
     });
     return { device, merged: false };
+  }
+
+  /**
+   * Add a discovered host as a watched device (Device.type 'endpoint': ping
+   * only). Needs no detected type; what the scan saw (MAC vendor, hostname,
+   * open ports) is kept in metadata.
+   */
+  async watchDiscovered(discovered, overrides = {}, userId) {
+    const device = await require('./device.service').createDevice({
+      name: overrides.name || discovered.hostname || discovered.suggestedName || discovered.ipAddress,
+      type: WATCHED_TYPE,
+      category: overrides.category || 'other',
+      alertWhenOffline: overrides.alertWhenOffline === true,
+      model: overrides.model || '',
+      ipAddress: discovered.ipAddress,
+      macAddress: discovered.macAddress,
+      location: overrides.location || null,
+      metadata: {
+        discoveredByScan: discovered.scanId,
+        importedBy: userId || null,
+        openPorts: discovered.openPorts,
+        ...(discovered.vendor && { macVendor: discovered.vendor }),
+        ...(discovered.hostname && { hostname: discovered.hostname }),
+      },
+    });
+    await getPrisma().discoveredDevice.update({ where: { id: discovered.id }, data: { status: 'imported' } });
+    return { device, merged: false };
+  }
+
+  /**
+   * Watch several discovered hosts at once. A host that can't be added (it is
+   * already in the inventory, already imported, gone) is reported, not fatal.
+   * @returns {Promise<{ watched: object[], failed: Array<{ id, ipAddress, error }> }>}
+   */
+  async watchDevices(ids, { category, alertWhenOffline, location } = {}, userId) {
+    const watched = [];
+    const failed = [];
+    for (const id of ids) {
+      try {
+        const { device } = await this.importDevice(id, { type: WATCHED_TYPE, category, alertWhenOffline, location }, userId);
+        watched.push({ id: device.id, name: device.name, ipAddress: device.ipAddress });
+      } catch (error) {
+        if (!error.statusCode) logger.error(`Could not watch discovered device ${id}:`, error);
+        failed.push({ id, error: error.statusCode === 409 ? 'Already in the inventory' : error.message });
+      }
+    }
+    return { watched, failed };
   }
 
   async ignoreDevice(discoveredId) {

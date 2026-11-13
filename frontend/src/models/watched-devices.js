@@ -1,0 +1,74 @@
+/**
+ * Watched devices: things on the network that are not network gear (printers,
+ * cameras, IoT devices, servers...) and that NetHelper only keeps an eye on
+ * with ping. A watched device is a Device with type WATCHED_TYPE and a
+ * category. The value lists mirror backend/src/constants/watched-devices.js
+ * (parity-tested).
+ */
+export const WATCHED_TYPE = 'endpoint'
+
+export const WATCHED_CATEGORIES = ['printer', 'camera', 'phone', 'iot', 'server', 'firewall', 'ups', 'other']
+
+// Values of the Devices list `class` filter (and the page's ?class=)
+export const DEVICE_CLASSES = ['network', 'watched']
+
+export const WATCHED_OFFLINE_RULE = 'device.watched-offline'
+
+export const WATCHED_CATEGORY_INFO = {
+  printer: { label: 'Printer', icon: 'mdi-printer' },
+  camera: { label: 'Camera', icon: 'mdi-cctv' },
+  phone: { label: 'Phone', icon: 'mdi-phone-classic' },
+  iot: { label: 'IoT device', icon: 'mdi-chip' },
+  server: { label: 'Server', icon: 'mdi-server' },
+  firewall: { label: 'Firewall', icon: 'mdi-wall-fire' },
+  ups: { label: 'UPS / power', icon: 'mdi-battery-charging' },
+  other: { label: 'Other', icon: 'mdi-devices' }
+}
+
+export const categoryInfo = (category) => WATCHED_CATEGORY_INFO[category] || WATCHED_CATEGORY_INFO.other
+
+export const categoryOptions = () =>
+  WATCHED_CATEGORIES.map((value) => ({ value, title: WATCHED_CATEGORY_INFO[value].label, icon: WATCHED_CATEGORY_INFO[value].icon }))
+
+/** Is this device a watched device (ping only), not network gear? */
+export const isWatched = (device) => device?.type === WATCHED_TYPE
+
+/**
+ * A best guess at the category from what a scan or a switch saw (a MAC
+ * vendor name, a hostname, a cloud's client profile). Only a starting value
+ * for the Watch dialog; 'other' when nothing says.
+ */
+export function guessCategory({ vendor = '', hostname = '', profile = null } = {}) {
+  const text = [vendor, hostname, profile?.category, profile?.function, profile?.os].filter(Boolean).join(' ').toLowerCase()
+  if (/print|laserjet|officejet|lexmark|brother|epson|kyocera|ricoh|xerox|zebra/.test(text)) return 'printer'
+  if (/camera|cctv|axis|hikvision|dahua|amcrest|reolink/.test(text)) return 'camera'
+  if (/phone|voip|polycom|yealink|\bsep[0-9a-f]{6}/.test(text)) return 'phone'
+  if (/\bups\b|\bapc\b|eaton|tripp/.test(text)) return 'ups'
+  if (/firewall|fortinet|fortigate|palo alto|sonicwall|pfsense|opnsense/.test(text)) return 'firewall'
+  if (/server|esxi|vmware|proxmox|synology|qnap|supermicro|idrac|\bilo\b/.test(text)) return 'server'
+  if (/iot|sensor|thermostat|espressif|raspberry|shelly|sonos|tuya|nest/.test(text)) return 'iot'
+  return 'other'
+}
+
+/**
+ * Availability as the table and the device page show it:
+ * { text, color, detail } from { uptimePct, outages, downMs, knownMs }.
+ * No data reads "No data", never 100%.
+ */
+export function uptimeInfo(a) {
+  if (!a || a.uptimePct === null || a.uptimePct === undefined) {
+    return { text: 'No data', color: 'medium-emphasis', detail: 'No ping history in this period yet' }
+  }
+  const pct = a.uptimePct
+  // 99.95 would round to "100%": say so only when it never went down
+  const text = pct === 100 && a.outages > 0 ? '99.9%' : `${pct}%`
+  const color = pct >= 99 ? 'success' : pct >= 95 ? 'warning' : 'error'
+  const detail = a.outages === 0 ? 'No outages' : `${a.outages} outage${a.outages === 1 ? '' : 's'}`
+  return { text, color, detail }
+}
+
+/** "sw-1 · 1/1/5" for a connectedTo, with what state the sighting is in. */
+export function connectedText(c) {
+  if (!c) return ''
+  return `${c.deviceName} · ${c.portLabel || c.port}`
+}

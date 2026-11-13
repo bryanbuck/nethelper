@@ -28,7 +28,8 @@ const { CLOUD_PROVIDERS } = require('../constants/vendors');
 const {
   ACTIVITY_CATEGORIES: CATEGORIES, DEFAULT_ACTIVITY_CATEGORIES: DEFAULT_CATEGORIES,
 } = require('../constants/activity');
-const FEED_EXCLUDED_ALERT_RULES = ['device.offline', 'device.cloud-offline'];
+const { WATCHED_TYPE, WATCHED_OFFLINE_RULE } = require('../constants/watched-devices');
+const FEED_EXCLUDED_ALERT_RULES = ['device.offline', 'device.cloud-offline', WATCHED_OFFLINE_RULE];
 const FLAP_WINDOW_MS = 10 * 60 * 1000;
 const DEFAULT_LIMIT = 50;
 const MAX_LIMIT = 200;
@@ -47,15 +48,26 @@ const STATUS_WHERE = {
   ],
 };
 
+// A watched device's ping changes and address changes are their own category.
+const WATCHED_WHERE = {
+  AND: [
+    { device: { type: WATCHED_TYPE } },
+    { OR: [{ type: { startsWith: 'ping.' } }, { type: 'address.changed' }] },
+    { NOT: { data: { path: ['previous'], equals: Prisma.AnyNull } } },
+  ],
+};
+
 const EVENT_WHERE = {
-  status: STATUS_WHERE,
+  status: { AND: [STATUS_WHERE, { device: { type: { not: WATCHED_TYPE } } }] },
+  watched: WATCHED_WHERE,
   restart: { type: 'device.restarted' },
   port: { OR: [{ type: { startsWith: 'port.' } }, { type: { startsWith: 'monitor.' } }] },
 };
 
-function categoryOf(type) {
+function categoryOf(type, deviceType) {
   if (type === 'device.restarted') return 'restart';
-  if (type.startsWith('ping.') || type.startsWith('cloud.')) return 'status';
+  if (type === 'address.changed') return 'watched';
+  if (type.startsWith('ping.') || type.startsWith('cloud.')) return deviceType === WATCHED_TYPE ? 'watched' : 'status';
   return 'port';
 }
 
@@ -134,14 +146,17 @@ async function eventItems(prisma, opts, deviceWhere, timeWhere) {
     },
     orderBy: { occurredAt: 'desc' },
     take: opts.limit,
-    select: { id: true, deviceId: true, type: true, port: true, data: true, source: true, occurredAt: true },
+    select: {
+      id: true, deviceId: true, type: true, port: true, data: true, source: true, occurredAt: true,
+      device: { select: { type: true } },
+    },
   });
   return {
     full: rows.length === opts.limit,
     rows: rows.map((e) => ({
       id: `event:${e.id}`,
       kind: 'event',
-      category: categoryOf(e.type),
+      category: categoryOf(e.type, e.device?.type),
       type: e.type,
       at: e.occurredAt,
       deviceId: e.deviceId,

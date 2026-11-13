@@ -1,0 +1,247 @@
+<template>
+  <!-- Overview of a watched device (ping only): what it is, how available it
+       has been, and where Port Identity last saw it. Loads its own context
+       (GET /devices/:id), like the page's other context cards. -->
+  <div>
+    <v-row>
+      <v-col cols="6" md="3">
+        <v-card>
+          <v-card-text>
+            <div class="text-overline text-medium-emphasis">Category</div>
+            <div class="text-h6 stat-value">{{ category.label }}</div>
+            <v-icon class="mt-1" :icon="category.icon" />
+          </v-card-text>
+        </v-card>
+      </v-col>
+      <v-col cols="6" md="3">
+        <v-card>
+          <v-card-text>
+            <div class="text-overline text-medium-emphasis">IP Address</div>
+            <div class="text-h6 stat-value">{{ device.ipAddress || 'N/A' }}</div>
+            <div class="text-caption text-medium-emphasis mt-1">{{ device.macAddress || 'MAC not known' }}</div>
+          </v-card-text>
+        </v-card>
+      </v-col>
+      <v-col cols="6" md="3">
+        <v-card>
+          <v-card-text>
+            <div class="text-overline text-medium-emphasis">Location</div>
+            <div class="text-h6 stat-value">{{ device.location || 'N/A' }}</div>
+            <v-icon size="small" class="text-medium-emphasis mt-1">mdi-map-marker</v-icon>
+          </v-card-text>
+        </v-card>
+      </v-col>
+      <v-col cols="6" md="3">
+        <v-card>
+          <v-card-text>
+            <div class="text-overline text-medium-emphasis">Last Ping Reply</div>
+            <div class="text-h6 stat-value">{{ lastReply ? timeAgo(lastReply) : 'Never' }}</div>
+            <div class="text-caption text-medium-emphasis mt-1">
+              <template v-if="device.pingStatus === 'online' && device.pingResponseTime != null">{{ device.pingResponseTime }} ms</template>
+              <template v-else-if="!device.pingStatus">Not checked yet</template>
+              <template v-else>{{ device.pingStatus }}</template>
+            </div>
+          </v-card-text>
+        </v-card>
+      </v-col>
+    </v-row>
+
+    <v-row class="mt-4">
+      <v-col cols="12" md="6">
+        <v-card class="h-100">
+          <v-card-title class="d-flex flex-wrap align-center ga-2">
+            <v-icon>mdi-chart-timeline-variant</v-icon>
+            Availability
+            <v-spacer />
+            <v-btn variant="text" size="small" :to="{ query: { tab: 'history' } }">History</v-btn>
+          </v-card-title>
+          <v-card-text>
+            <v-table density="compact" class="table-stack">
+              <thead>
+                <tr>
+                  <th>Period</th>
+                  <th>Answered ping</th>
+                  <th>Outages</th>
+                  <th>Time offline</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr v-for="w in windows" :key="w.key">
+                  <td>{{ w.label }}</td>
+                  <td data-label="Answered ping" :class="`text-${w.info.color} font-weight-medium`">{{ w.info.text }}</td>
+                  <td data-label="Outages">{{ w.data?.knownMs ? w.data.outages : '—' }}</td>
+                  <td data-label="Time offline">{{ w.data?.downMs ? durationLabel(w.data.downMs) : '—' }}</td>
+                </tr>
+              </tbody>
+            </v-table>
+            <p class="text-caption text-medium-emphasis mt-2 mb-0">
+              From NetHelper's ping checks. Time with no ping data is left out, never counted as up.
+            </p>
+          </v-card-text>
+        </v-card>
+      </v-col>
+
+      <v-col cols="12" md="6">
+        <v-card class="h-100">
+          <v-card-title class="d-flex align-center ga-2">
+            <v-icon>mdi-ethernet</v-icon>
+            Connected To
+          </v-card-title>
+          <v-card-text v-if="connectedTo">
+            <div class="text-body-1">
+              <router-link :to="portLink" class="text-primary text-decoration-none font-weight-medium">
+                {{ connectedTo.deviceName }} · port {{ connectedTo.portLabel || connectedTo.port }}
+              </router-link>
+              <v-chip size="x-small" variant="tonal" class="ml-2" :color="connectedTo.state === 'gone' ? 'grey' : 'success'">
+                {{ connectedTo.state === 'gone' ? 'not there now' : connectedTo.state === 'unconfirmed' ? 'unconfirmed' : 'here' }}
+              </v-chip>
+            </div>
+            <v-list density="compact" class="wrap-lines pa-0 mt-2">
+              <v-list-item v-if="connectedTo.noteLabel" class="px-0" title="Port label" :subtitle="connectedTo.noteLabel" />
+              <v-list-item v-if="connectedTo.description" class="px-0" title="Port description" :subtitle="connectedTo.description" />
+              <v-list-item v-if="connectedTo.vlan != null" class="px-0" title="VLAN" :subtitle="String(connectedTo.vlan)" />
+              <v-list-item v-if="poe" class="px-0" title="PoE" :subtitle="poe.label" />
+              <v-list-item
+                class="px-0"
+                :title="connectedTo.state === 'gone' ? 'Left' : 'Last seen on the port'"
+                :subtitle="timeAgo(connectedTo.state === 'gone' ? connectedTo.goneAt || connectedTo.lastSeen : connectedTo.lastSeen)"
+              />
+              <v-list-item v-if="connectedTo.hostname" class="px-0" title="Hostname seen" :subtitle="connectedTo.hostname" />
+            </v-list>
+          </v-card-text>
+          <v-card-text v-else class="text-body-2 text-medium-emphasis">
+            <template v-if="!device.macAddress">
+              Add this device's MAC address to see the switch port it is plugged into.
+            </template>
+            <template v-else>
+              No switch NetHelper reads has seen this MAC on a port. It may be on Wi-Fi, behind an unmanaged switch,
+              or on a switch without a linked credential.
+            </template>
+          </v-card-text>
+        </v-card>
+      </v-col>
+    </v-row>
+
+    <v-row class="mt-4">
+      <v-col cols="12" md="6">
+        <v-card class="h-100">
+          <v-card-title class="d-flex align-center ga-2">
+            <v-icon>mdi-bell-outline</v-icon>
+            Alerting
+          </v-card-title>
+          <v-card-text>
+            <v-switch
+              :model-value="device.alertWhenOffline === true"
+              color="primary"
+              label="Alert when offline"
+              hide-details
+              :disabled="!canEdit || savingAlert"
+              :loading="savingAlert"
+              @update:model-value="setAlert"
+            />
+            <div class="text-caption text-medium-emphasis">
+              {{ device.alertWhenOffline
+                ? 'An alert opens when this device stays offline (rule "Watched device offline").'
+                : 'Outages are recorded in the History tab only.' }}
+            </div>
+          </v-card-text>
+        </v-card>
+      </v-col>
+      <v-col cols="12" md="6">
+        <v-card class="h-100">
+          <v-card-title class="d-flex align-center ga-2">
+            <v-icon>mdi-information-outline</v-icon>
+            Details
+          </v-card-title>
+          <v-card-text>
+            <v-list density="compact" class="wrap-lines pa-0">
+              <v-list-item class="px-0" title="Model" :subtitle="device.model || 'Not set'" />
+              <v-list-item v-if="meta.macVendor" class="px-0" title="MAC vendor" :subtitle="meta.macVendor" />
+              <v-list-item v-if="meta.hostname" class="px-0" title="Hostname (discovery)" :subtitle="meta.hostname" />
+              <v-list-item v-if="meta.openPorts?.length" class="px-0" title="Open ports (discovery scan)" :subtitle="meta.openPorts.join(', ')" />
+              <v-list-item v-if="device.deviceGroups?.length" class="px-0" title="Groups" :subtitle="device.deviceGroups.map((g) => g.name).join(', ')" />
+              <v-list-item class="px-0" title="Watched since" :subtitle="device.createdAt ? new Date(device.createdAt).toLocaleDateString() : '—'" />
+            </v-list>
+          </v-card-text>
+        </v-card>
+      </v-col>
+    </v-row>
+  </div>
+</template>
+
+<script setup>
+import { ref, computed, watch, onUnmounted } from 'vue'
+import deviceService from '@/services/device.service'
+import { useNotificationsStore } from '@/stores/notifications'
+import { useWebSocket } from '@/composables/useWebSocket'
+import { timeAgo, durationLabel } from '@/models/activity'
+import { categoryInfo, uptimeInfo } from '@/models/watched-devices'
+import { poeChip } from '@/models/port-clients'
+
+const props = defineProps({
+  device: { type: Object, required: true },
+  canEdit: { type: Boolean, default: false }
+})
+const emit = defineEmits(['patch'])
+const notifications = useNotificationsStore()
+
+// connectedTo and availability come with GET /devices/:id, not with a list row
+const context = ref({ connectedTo: null, availability: null })
+let seq = 0
+async function load() {
+  const mine = ++seq
+  try {
+    const response = await deviceService.getDevice(props.device.id)
+    if (mine !== seq) return
+    const row = response.data || {}
+    context.value = { connectedTo: row.connectedTo || null, availability: row.availability || null }
+    // The address may have followed the MAC since the page's row was loaded
+    if (row.ipAddress && row.ipAddress !== props.device.ipAddress) emit('patch', { ipAddress: row.ipAddress })
+  } catch {
+    // The cards say "no data"; the page itself reports a failed load
+  }
+}
+watch(() => props.device.id, load, { immediate: true })
+
+const { on, off } = useWebSocket()
+const onEvent = (e) => {
+  if (e?.deviceId === props.device.id && (e.type?.startsWith('ping.') || e.type === 'address.changed')) load()
+}
+const onPorts = (e) => {
+  if (!e?.deviceId || e.deviceId === context.value.connectedTo?.deviceId || !context.value.connectedTo) load()
+}
+on('device:event', onEvent)
+on('ports:updated', onPorts)
+onUnmounted(() => {
+  off('device:event', onEvent)
+  off('ports:updated', onPorts)
+})
+
+const category = computed(() => categoryInfo(props.device.category))
+const meta = computed(() => props.device.metadata || {})
+const lastReply = computed(() => props.device.pingLastSeen || null)
+const connectedTo = computed(() => context.value.connectedTo)
+const poe = computed(() => poeChip(connectedTo.value?.poe))
+const portLink = computed(() => ({
+  path: `/devices/${connectedTo.value.deviceId}`,
+  query: { tab: 'ports', port: connectedTo.value.portLabel || connectedTo.value.port }
+}))
+const windows = computed(() => [['24h', 'Last 24 hours'], ['7d', 'Last 7 days'], ['30d', 'Last 30 days']].map(([key, label]) => {
+  const data = context.value.availability?.[key] || null
+  return { key, label, data, info: uptimeInfo(data) }
+}))
+
+const savingAlert = ref(false)
+async function setAlert(enabled) {
+  savingAlert.value = true
+  try {
+    await deviceService.setOfflineAlerts([props.device.id], enabled)
+    emit('patch', { alertWhenOffline: enabled })
+    notifications.showSuccess(`Offline alerts ${enabled ? 'on' : 'off'}`)
+  } catch (e) {
+    notifications.showError(e.userMessage || 'Could not change offline alerts')
+  } finally {
+    savingAlert.value = false
+  }
+}
+</script>

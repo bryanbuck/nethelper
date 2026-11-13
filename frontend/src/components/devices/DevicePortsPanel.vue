@@ -160,11 +160,14 @@
       <template #expanded-row="{ columns, item }">
         <tr>
           <td :colspan="columns.length" class="expanded-port">
-            <PortDetails :port="item" :can-edit="canEdit" @edit="openNote(item)" />
+            <PortDetails :port="item" :can-edit="canEdit" @edit="openNote(item)" @watch="watchClient" />
           </td>
         </tr>
       </template>
     </v-data-table>
+
+    <!-- Watch a client seen on a port (ping only), prefilled from the sighting -->
+    <WatchDeviceDialog v-model="watchOpen" :seed="watchSeed" @watched="load" />
 
     <PortNoteDialog
       v-model="noteOpen"
@@ -190,6 +193,7 @@ import { PlatformInfo } from '@/models/vendors'
 import ActionButton from '@/components/common/ActionButton.vue'
 import PortNoteDialog from '@/components/devices/PortNoteDialog.vue'
 import PortDetails from '@/components/devices/PortDetails.vue'
+import WatchDeviceDialog from '@/components/devices/WatchDeviceDialog.vue'
 import ClientLine from '@/components/devices/PortClientLine.vue'
 
 const props = defineProps({
@@ -197,6 +201,16 @@ const props = defineProps({
 })
 
 const route = useRoute()
+
+const watchOpen = ref(false)
+const watchSeed = ref(null)
+const watchClient = (client) => {
+  watchSeed.value = {
+    name: client.hostname || client.lldp?.sysName || '', hostname: client.hostname, ipAddress: client.ip,
+    macAddress: client.mac, vendor: client.vendor, profile: client.profile
+  }
+  watchOpen.value = true
+}
 const authStore = useAuthStore()
 const notifications = useNotificationsStore()
 const canEdit = computed(() => ['admin', 'operator'].includes(authStore.userRole))

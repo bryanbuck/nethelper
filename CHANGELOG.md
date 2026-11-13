@@ -5,10 +5,18 @@ All notable changes to NetHelper. Versions follow [Semantic Versioning](https://
 ## [Unreleased]
 
 ### Added
+- **Watched devices: keep an eye on things that aren't network gear.** Printers, cameras, IoT devices, servers and the like can now be added as *watched devices*. NetHelper only pings them: nothing signs in to them and they need no credential. Each gets a status, a History tab and an availability summary (share of time answering ping and number of outages over 24 hours, 7 days and 30 days), computed from the ping history NetHelper already keeps. The Devices page has a **Network / Watched** switch; fleet counts, backups, firmware, the Network Map and credentials keep meaning network gear.
+  - **Watch from where the device was found**: a Discovery scan (one host, or select many and watch them together), a connected device on a switch's **Ports** tab, a **Where is…** result, or by hand with a name and an address.
+  - **Connected to**: a watched device with a known MAC shows the switch port Port Identity last saw it on (with VLAN, PoE and your port label), and the Ports tab marks that client as watched with its status.
+  - **The address follows the device**: when a switch's tables or a discovery scan show a watched MAC on another IP, NetHelper pings the new address and records the change, so a DHCP device that moved doesn't just read offline. Only when the MAC has exactly one address and no other device holds it.
+  - **Alerts are opt-in per device** ("Alert when offline", off by default; also a bulk action), under a new rule, **Watched device offline** (warning, after 5 minutes offline; adjustable under Settings → Alerts). Watched devices have their own category in the Activity feed.
 - **Port Identity reads Junos, AOS-S and Cisco IOS switches.** The Ports tab now lists connected devices on directly managed AOS-S and Cisco IOS/IOS-XE switches (over SSH) and on Junos switches (over NETCONF, also when Mist manages them; over SSH when NETCONF is off), not only AOS-CX and the clouds. Each read is one sign-in per switch: MAC table, ARP, port names and link state, LAG members. Run against a 2930F and an EX4000; the Cisco IOS reader follows Cisco's documented output and has not met a switch yet. A cloud-managed AOS-S switch is still read only through Central.
 - **PoE on the Ports tab**: a port that is powering its device shows the draw and class, and a PoE fault is flagged (AOS-CX, AOS-S, Junos, Cisco IOS).
 - **IP addresses from DHCP snooping**: where a switch has DHCP snooping on, its bindings give connected devices an IP even when the router that holds the ARP table isn't managed by NetHelper.
 - **Settings → Data collection** (admins): turn Port Identity's collection on or off and set how often switches are read (5 minutes to 24 hours), without editing the server's environment. `PORT_CLIENTS_ENABLED=false` still turns it off for good and the page says so. While collection is off the Ports tab keeps what it has and says collection is off; labels and notes keep working. **Delete collected devices** removes every stored sighting and keeps the notes.
+
+### Changed
+- A scheduled backup of "all devices", topology collection and the duplicate-device check by shared IP address leave watched devices out.
 
 ### Fixed
 - A cloud read error stayed on a switch's Ports tab after the cloud answered again, when the switch's own tables were the source.

@@ -1,0 +1,346 @@
+<template>
+  <!-- The Devices page's Watched list: non-network devices (printers, IoT,
+       servers...) NetHelper only pings. Its own, simpler table; the data comes
+       straight from the service so the store's network-gear page is untouched. -->
+  <div>
+    <v-row class="mb-4">
+      <v-col v-for="card in statCards" :key="card.key" cols="6" md="3">
+        <v-card
+          :variant="status === card.status && card.status ? 'flat' : 'tonal'"
+          :color="card.color"
+          link
+          :aria-pressed="status === card.status && Boolean(card.status)"
+          @click="selectStatus(card.status)"
+        >
+          <v-card-text class="d-flex align-center">
+            <div class="flex-grow-1">
+              <div class="text-h5 font-weight-bold">{{ summary[card.key] }}</div>
+              <div class="text-body-2">{{ card.label }}</div>
+            </div>
+            <v-icon size="32">{{ status === card.status && card.status ? 'mdi-filter' : card.icon }}</v-icon>
+          </v-card-text>
+        </v-card>
+      </v-col>
+    </v-row>
+
+    <v-card elevation="2">
+      <v-card-title class="d-flex flex-wrap align-center justify-space-between ga-2">
+        <div class="d-flex align-center">
+          <v-icon class="mr-2" color="primary">mdi-eye-outline</v-icon>
+          Watched Devices
+          <v-chip v-if="total > 0" class="ml-2" size="small" variant="outlined">{{ total }} devices</v-chip>
+        </div>
+        <div class="d-flex flex-wrap flex-sm-nowrap align-center ga-2">
+          <v-text-field
+            v-model="searchInput"
+            density="compact"
+            variant="outlined"
+            hide-details
+            clearable
+            placeholder="Search watched devices..."
+            prepend-inner-icon="mdi-magnify"
+            class="watched-search"
+            @update:model-value="onSearch"
+          />
+          <v-select
+            v-model="category"
+            :items="categories"
+            density="compact"
+            variant="outlined"
+            hide-details
+            clearable
+            label="Category"
+            class="watched-category"
+          />
+          <ActionButton variant="outlined" icon="mdi-refresh" label="Refresh" :loading="loading" @click="load" />
+        </div>
+      </v-card-title>
+
+      <v-slide-y-transition>
+        <v-card-actions v-if="selected.length" class="px-4">
+          <div class="d-flex flex-wrap align-center justify-space-between ga-2 w-100">
+            <span class="font-weight-medium">{{ selected.length }} selected</span>
+            <div v-if="canEdit" class="d-flex flex-wrap align-center ga-2">
+              <v-btn variant="outlined" size="small" prepend-icon="mdi-bell-outline" :loading="alertsBusy" @click="setAlerts(selected, true)">
+                Alerts on
+              </v-btn>
+              <v-btn variant="outlined" size="small" prepend-icon="mdi-bell-off-outline" :loading="alertsBusy" @click="setAlerts(selected, false)">
+                Alerts off
+              </v-btn>
+              <v-btn variant="outlined" size="small" prepend-icon="mdi-folder-plus-outline" @click="groupDialog = true">Group</v-btn>
+            </div>
+          </div>
+        </v-card-actions>
+      </v-slide-y-transition>
+
+      <v-alert v-if="error" type="error" variant="tonal" density="compact" class="mx-4 mb-2">{{ error }}</v-alert>
+
+      <v-data-table-server
+        v-model="selected"
+        v-model:page="page"
+        v-model:items-per-page="itemsPerPage"
+        v-model:sort-by="sortBy"
+        :headers="shownHeaders"
+        :items="rows"
+        :items-length="total"
+        :loading="loading"
+        item-value="id"
+        :show-select="canEdit"
+        @update:options="load"
+      >
+        <template #[`item.name`]="{ item }">
+          <router-link :to="`/devices/${item.id}`" class="text-primary font-weight-medium text-decoration-none">
+            {{ item.name }}
+          </router-link>
+          <div v-if="item.model" class="text-caption text-medium-emphasis">{{ item.model }}</div>
+        </template>
+        <template #[`item.category`]="{ item }">
+          <span class="d-inline-flex align-center ga-1">
+            <v-icon size="18" :icon="categoryInfo(item.category).icon" />
+            {{ categoryInfo(item.category).label }}
+          </span>
+        </template>
+        <template #[`item.status`]="{ item }">
+          <v-chip size="small" variant="tonal" :color="statusInfo(item.status).color" :prepend-icon="statusInfo(item.status).icon">
+            {{ statusInfo(item.status).label }}
+          </v-chip>
+        </template>
+        <template #[`item.ipAddress`]="{ item }">
+          {{ item.ipAddress || '—' }}
+          <div v-if="item.metadata?.macVendor" class="text-caption text-medium-emphasis">{{ item.metadata.macVendor }}</div>
+        </template>
+        <template #[`item.connectedTo`]="{ item }">
+          <router-link
+            v-if="item.connectedTo"
+            :to="{ path: `/devices/${item.connectedTo.deviceId}`, query: { tab: 'ports', port: item.connectedTo.portLabel || item.connectedTo.port } }"
+            class="text-primary text-decoration-none"
+            :class="{ 'text-medium-emphasis': item.connectedTo.state === 'gone' }"
+            :title="item.connectedTo.state === 'gone' ? 'Last seen here; not on this port now' : 'Seen on this switch port'"
+          >
+            {{ connectedText(item.connectedTo) }}
+          </router-link>
+          <span v-else class="text-medium-emphasis">—</span>
+        </template>
+        <template #[`item.uptime`]="{ item }">
+          <span :class="`text-${uptime(item).color}`" :title="uptime(item).detail">{{ uptime(item).text }}</span>
+        </template>
+        <template #[`item.lastSeen`]="{ item }">
+          {{ item.pingLastSeen || item.lastSeen ? timeAgo(item.pingLastSeen || item.lastSeen) : 'Never' }}
+        </template>
+        <template #[`item.alertWhenOffline`]="{ item }">
+          <v-btn
+            :icon="item.alertWhenOffline ? 'mdi-bell' : 'mdi-bell-off-outline'"
+            :color="item.alertWhenOffline ? 'primary' : undefined"
+            variant="text"
+            size="small"
+            :disabled="!canEdit"
+            :title="item.alertWhenOffline ? 'Alerts when offline (click to turn off)' : 'No alert when offline (click to turn on)'"
+            :aria-label="item.alertWhenOffline ? 'Turn offline alerts off' : 'Turn offline alerts on'"
+            @click="setAlerts([item.id], !item.alertWhenOffline)"
+          />
+        </template>
+        <template #[`item.actions`]="{ item }">
+          <v-btn v-if="canEdit" icon="mdi-pencil" variant="text" size="small" aria-label="Edit" title="Edit" @click="edit(item)" />
+          <v-btn v-if="isAdmin" icon="mdi-delete" variant="text" size="small" color="error" aria-label="Stop watching" title="Stop watching" @click="toDelete = item" />
+        </template>
+        <template #no-data>
+          <div class="pa-6 text-center text-medium-emphasis">
+            <template v-if="status || category || search">No watched devices match.</template>
+            <template v-else>
+              Nothing is watched yet. Watch a printer, a camera or any other device from a Discovery scan,
+              from a switch's Ports tab, or with Watch a Device above.
+            </template>
+          </div>
+        </template>
+      </v-data-table-server>
+    </v-card>
+
+    <WatchDeviceDialog v-model="editOpen" :device="editing" @saved="load" />
+    <DeviceGroupMembershipDialog v-model="groupDialog" :device-ids="selected" @changed="load" />
+
+    <v-dialog :model-value="Boolean(toDelete)" max-width="440" @update:model-value="toDelete = null">
+      <v-card v-if="toDelete">
+        <v-card-title>Stop watching {{ toDelete.name }}?</v-card-title>
+        <v-card-text>The device and its history are removed from NetHelper.</v-card-text>
+        <v-card-actions>
+          <v-spacer />
+          <v-btn variant="text" @click="toDelete = null">Cancel</v-btn>
+          <v-btn color="error" variant="flat" :loading="deleting" @click="remove">Stop watching</v-btn>
+        </v-card-actions>
+      </v-card>
+    </v-dialog>
+  </div>
+</template>
+
+<script setup>
+import { ref, computed, watch, onUnmounted } from 'vue'
+import { debounce } from 'lodash-es'
+import deviceService from '@/services/device.service'
+import { useAuthStore } from '@/stores/auth'
+import { useNotificationsStore } from '@/stores/notifications'
+import { useWebSocket } from '@/composables/useWebSocket'
+import { usePhoneColumns } from '@/composables/usePhoneColumns'
+import { DeviceStatusInfo } from '@/models/Device'
+import { timeAgo } from '@/models/activity'
+import { categoryInfo, categoryOptions, uptimeInfo, connectedText } from '@/models/watched-devices'
+import ActionButton from '@/components/common/ActionButton.vue'
+import WatchDeviceDialog from './WatchDeviceDialog.vue'
+import DeviceGroupMembershipDialog from './DeviceGroupMembershipDialog.vue'
+
+const authStore = useAuthStore()
+const notifications = useNotificationsStore()
+const canEdit = computed(() => ['admin', 'operator'].includes(authStore.userRole))
+const isAdmin = computed(() => authStore.userRole === 'admin')
+
+const rows = ref([])
+const total = ref(0)
+const summary = ref({ total: 0, online: 0, offline: 0, warning: 0 })
+const loading = ref(false)
+const error = ref('')
+const selected = ref([])
+
+const page = ref(1)
+const itemsPerPage = ref(25)
+const sortBy = ref([])
+const search = ref('')
+const searchInput = ref('')
+const status = ref(null)
+const category = ref(null)
+const categories = categoryOptions()
+
+const statCards = [
+  { key: 'online', status: 'online', label: 'Online', color: 'success', icon: 'mdi-check-circle' },
+  { key: 'offline', status: 'offline', label: 'Offline', color: 'error', icon: 'mdi-close-circle' },
+  { key: 'warning', status: 'warning', label: 'Warning', color: 'warning', icon: 'mdi-alert-circle' },
+  { key: 'total', status: null, label: 'Watched', color: 'primary', icon: 'mdi-eye-outline' }
+]
+
+const headers = [
+  { title: 'Name', key: 'name', sortable: true },
+  { title: 'Category', key: 'category', sortable: false, cellProps: { class: 'text-no-wrap' } },
+  { title: 'Status', key: 'status', sortable: true, cellProps: { class: 'text-no-wrap' } },
+  { title: 'IP Address', key: 'ipAddress', sortable: true, cellProps: { class: 'text-no-wrap' } },
+  { title: 'Connected To', key: 'connectedTo', sortable: false },
+  { title: 'Uptime (7 d)', key: 'uptime', sortable: false, cellProps: { class: 'text-no-wrap' } },
+  { title: 'Last Seen', key: 'lastSeen', sortable: true, cellProps: { class: 'text-no-wrap' } },
+  { title: 'Alerts', key: 'alertWhenOffline', sortable: false, cellProps: { class: 'text-no-wrap' } },
+  { title: 'Actions', key: 'actions', sortable: false, cellProps: { class: 'text-no-wrap' } }
+]
+const shownHeaders = usePhoneColumns(computed(() => headers), ['name', 'status', 'uptime', 'actions'])
+
+const statusInfo = (value) => DeviceStatusInfo[value] || { label: value || 'Unknown', color: 'grey', icon: 'mdi-help-circle' }
+const uptime = (item) => uptimeInfo(item.availability?.['7d'])
+
+let seq = 0
+async function load() {
+  const mine = ++seq
+  loading.value = true
+  try {
+    const response = await deviceService.getDevicesWithPagination({
+      page: page.value,
+      itemsPerPage: itemsPerPage.value,
+      sortBy: sortBy.value,
+      search: search.value,
+      filters: {
+        class: 'watched',
+        ...(status.value && { status: status.value }),
+        ...(category.value && { category: category.value })
+      }
+    })
+    if (mine !== seq) return
+    rows.value = response.data || []
+    total.value = response.pagination?.total ?? rows.value.length
+    if (response.summary) summary.value = response.summary
+    selected.value = selected.value.filter((id) => rows.value.some((r) => r.id === id))
+    error.value = ''
+  } catch (e) {
+    if (mine === seq) error.value = e.userMessage || 'Could not load the watched devices'
+  } finally {
+    if (mine === seq) loading.value = false
+  }
+}
+
+const onSearch = debounce(() => {
+  search.value = (searchInput.value || '').trim()
+  page.value = 1
+  load()
+}, 400)
+const selectStatus = (value) => {
+  status.value = value && status.value !== value ? value : null
+}
+watch([status, category], () => {
+  page.value = 1
+  load()
+})
+
+// A watched device changed state, moved port or changed address: reload (quietly, at most every few seconds)
+const { on, off } = useWebSocket()
+const reloadSoon = debounce(load, 3000, { maxWait: 10000 })
+const onStatus = (e) => {
+  if (rows.value.some((r) => r.id === e?.deviceId)) reloadSoon()
+}
+on('device:status:update', onStatus)
+on('ports:updated', reloadSoon)
+onUnmounted(() => {
+  off('device:status:update', onStatus)
+  off('ports:updated', reloadSoon)
+  reloadSoon.cancel()
+  onSearch.cancel()
+})
+
+const alertsBusy = ref(false)
+async function setAlerts(ids, enabled) {
+  alertsBusy.value = true
+  try {
+    const { updated } = await deviceService.setOfflineAlerts(ids, enabled)
+    for (const row of rows.value) if (ids.includes(row.id)) row.alertWhenOffline = enabled
+    notifications.showSuccess(`Offline alerts ${enabled ? 'on' : 'off'} for ${updated} device${updated === 1 ? '' : 's'}`)
+  } catch (e) {
+    notifications.showError(e.userMessage || 'Could not change offline alerts')
+  } finally {
+    alertsBusy.value = false
+  }
+}
+
+const editOpen = ref(false)
+const editing = ref(null)
+const edit = (item) => {
+  editing.value = item
+  editOpen.value = true
+}
+const groupDialog = ref(false)
+
+const toDelete = ref(null)
+const deleting = ref(false)
+async function remove() {
+  deleting.value = true
+  try {
+    await deviceService.deleteDevice(toDelete.value.id)
+    notifications.showSuccess(`Stopped watching ${toDelete.value.name}`)
+    toDelete.value = null
+    load()
+  } catch (e) {
+    notifications.showError(e.userMessage || 'Could not remove the device')
+  } finally {
+    deleting.value = false
+  }
+}
+
+defineExpose({ load })
+</script>
+
+<style scoped>
+.watched-search {
+  min-width: 220px;
+}
+.watched-category {
+  min-width: 170px;
+}
+@media (max-width: 599.98px) {
+  .watched-search,
+  .watched-category {
+    min-width: 140px;
+    flex: 1 1 140px;
+  }
+}
+</style>

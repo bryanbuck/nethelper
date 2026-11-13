@@ -17,6 +17,7 @@ const { findPort } = require('../topology/vlan-membership');
 const aging = require('./client-aging');
 const portClientService = require('./port-client.service');
 const { clientSourcePlan } = require('./client-sources');
+const watchedDevices = require('../watched-device.service');
 const logger = require('../../utils/logger');
 
 const RECENT_GONE_MS = 7 * 24 * 60 * 60 * 1000;
@@ -152,6 +153,9 @@ class PortViewService {
       : [];
     const byMac = new Map(known.map((d) => [normalizeMac(d.macAddress), { id: d.id, name: d.name }]));
 
+    // Clients that are watched devices link to them (and show their status)
+    const watched = await watchedDevices.watchedByMac(clients.map((c) => c.mac)).catch(() => new Map());
+
     const keys = new Set([...summaries.keys(), ...clients.map((c) => c.port), ...notes.map((n) => n.port), ...links.map((l) => normalizePortName(l.localPort))]);
     if (only) for (const k of [...keys]) if (k !== only) keys.delete(k);
     if (only) keys.add(only);
@@ -180,7 +184,7 @@ class PortViewService {
         kind: aging.derivePortKind({ note, summary, clients: rows, observingSince, now }),
         note: noteView(note),
         expected: expectedMac ? { mac: expectedMac, present: live.some((c) => c.mac === expectedMac) } : null,
-        clients: [...live.sort(sortClients), ...shownGone].map((c) => clientView(c, freshnessOpts)),
+        clients: [...live.sort(sortClients), ...shownGone].map((c) => ({ ...clientView(c, freshnessOpts), watched: watched.get(c.mac) || null })),
         goneCount: gone.length,
         neighbors: portLinks.map((l) => ({
           sysName: l.remoteSysName,
@@ -366,8 +370,11 @@ class PortViewService {
         take: limit,
       }),
     ]);
+    const found = clients.sort(sortClients).slice(0, limit);
+    const watched = await watchedDevices.watchedByMac(found.map((c) => c.mac)).catch(() => new Map());
     return {
-      clients: clients.sort(sortClients).slice(0, limit).map((c) => ({
+      clients: found.map((c) => ({
+        watched: watched.get(c.mac) || null,
         device: c.device, port: c.port, portLabel: c.portLabel, mac: c.mac, ip: c.ip, hostname: c.hostname, username: c.username,
         vendor: c.vendor, profile: c.profile, state: c.state, lastSeen: c.lastSeen, goneAt: c.goneAt, goneReason: c.goneReason,
       })),

@@ -19,6 +19,7 @@
  * choose (identityFrom: the row whose serial and MAC are right).
  */
 
+const { isNetworkGear } = require('../utils/device-platform');
 const { getPrisma } = require('../config/database');
 const deviceIdentity = require('./device-identity.service');
 const alertService = require('./alert.service');
@@ -121,7 +122,13 @@ function groupDuplicates(devices) {
     () => true,
     { allowSerialConflict: true },
   );
-  collect('ip', (d) => (d.ipAddress ? d.ipAddress.trim() : null), (members) => members.some((d) => !d.serial));
+  // Watched devices never have a serial and often change address (DHCP), so a
+  // shared IP alone says nothing about them; the MAC and name+IP groups still apply.
+  collect(
+    'ip',
+    (d) => (d.ipAddress && isNetworkGear(d) ? d.ipAddress.trim() : null),
+    (members) => members.some((d) => !d.serial),
+  );
   return groups;
 }
 

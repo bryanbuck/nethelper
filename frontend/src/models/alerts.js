@@ -16,6 +16,7 @@ export const ALERT_STATUSES = [
 // Rule key -> short label for the table and the rule filter
 export const ALERT_RULE_LABELS = {
   'device.offline': 'Offline (ping)',
+  'device.watched-offline': 'Watched device offline',
   'device.cloud-offline': 'Offline (cloud)',
   'device.cloud-config': 'Config out of sync (cloud)',
   'live.poe-fault': 'PoE fault',

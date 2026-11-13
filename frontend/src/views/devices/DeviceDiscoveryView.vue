@@ -181,15 +181,28 @@
               clearable
               class="results-search"
             />
+            <!-- Hosts that aren't network gear (printers, cameras...) can be watched: ping only -->
+            <v-btn
+              v-if="canEdit && watchSelection.length"
+              color="primary"
+              variant="tonal"
+              prepend-icon="mdi-eye-plus-outline"
+              @click="openWatchDialog(selectedHosts)"
+            >
+              Watch {{ watchSelection.length }} selected
+            </v-btn>
           </div>
         </v-card-text>
 
         <v-data-table
+          v-model="watchSelection"
           :headers="shownResultHeaders"
           :items="filteredResults"
           :loading="discoveryStore.activeScanLoading"
           :search="resultsSearch"
           item-value="id"
+          :show-select="canEdit"
+          :item-selectable="canWatch"
           density="comfortable"
           :items-per-page="25"
           no-data-text="No devices found in this scan"
@@ -279,6 +292,16 @@
                 Import
               </v-btn>
               <v-btn
+                v-if="canWatch(item)"
+                size="small"
+                variant="tonal"
+                class="mr-2"
+                title="Add as a watched device: NetHelper only pings it"
+                @click="openWatchDialog([item])"
+              >
+                Watch
+              </v-btn>
+              <v-btn
                 size="small"
                 variant="text"
                 :loading="ignoringId === item.id"
@@ -364,6 +387,9 @@
       </v-card>
     </v-dialog>
 
+    <!-- Watch discovered hosts (ping only) -->
+    <WatchDeviceDialog v-model="showWatchDialog" :discovered="watchTargets" @watched="onWatched" />
+
     <!-- Import Device Dialog -->
     <ImportDiscoveredDialog
       v-model="showImportDialog"
@@ -433,6 +459,7 @@ import { useAuthStore } from '@/stores/auth'
 import { useDiscoveryStore } from '@/stores/discovery'
 import { useWebSocket } from '@/composables/useWebSocket'
 import ImportDiscoveredDialog from '@/components/discovery/ImportDiscoveredDialog.vue'
+import WatchDeviceDialog from '@/components/devices/WatchDeviceDialog.vue'
 import ActionButton from '@/components/common/ActionButton.vue'
 import { cloudProviderLabel } from '@/models/vendors'
 import { usePhoneColumns } from '@/composables/usePhoneColumns'
@@ -494,7 +521,7 @@ const resultHeaders = [
   { title: 'Cloud Match', key: 'centralMatch', sortable: false },
   { title: 'Conflict', key: 'conflictType' },
   { title: 'Status', key: 'status' },
-  { title: 'Actions', key: 'actions', sortable: false, align: 'end' }
+  { title: 'Actions', key: 'actions', sortable: false, align: 'end', cellProps: { class: 'text-no-wrap' } }
 ]
 const shownResultHeaders = usePhoneColumns(resultHeaders, ['ipAddress', 'vendor', 'hostname', 'centralMatch', 'status', 'actions'])
 
@@ -655,6 +682,28 @@ const deleteScan = async () => {
   } finally {
     deleting.value = false
   }
+}
+
+// Watch: add hosts that aren't network gear as watched devices (ping only).
+// Only hosts not yet in the inventory can be picked.
+const watchSelection = ref([])
+const showWatchDialog = ref(false)
+const watchTargets = ref([])
+const canWatch = (item) => item.status === 'new' && !item.existingDeviceId
+const selectedHosts = computed(() =>
+  discoveryStore.discoveredDevices.filter((d) => watchSelection.value.includes(d.id) && canWatch(d))
+)
+const openWatchDialog = (hosts) => {
+  watchTargets.value = hosts
+  showWatchDialog.value = true
+}
+const onWatched = ({ failed = [] }) => {
+  const failedIds = new Set(failed.map((f) => f.id))
+  for (const host of watchTargets.value) {
+    if (!failedIds.has(host.id)) discoveryStore.markDeviceStatus(host.id, 'imported')
+  }
+  watchSelection.value = []
+  watchTargets.value = []
 }
 
 const openImportDialog = (device) => {

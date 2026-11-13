@@ -84,6 +84,20 @@
         </v-col>
       </v-row>
 
+      <!-- Watched devices (printers, IoT...) are counted apart from the network gear above -->
+      <div v-if="devicesStore.watchedStats.total > 0" class="mt-3">
+        <v-chip
+          to="/devices?class=watched"
+          variant="tonal"
+          prepend-icon="mdi-eye-outline"
+          :color="devicesStore.watchedStats.offline ? 'warning' : undefined"
+        >
+          {{ devicesStore.watchedStats.total }} watched device{{ devicesStore.watchedStats.total === 1 ? '' : 's' }}
+          <template v-if="devicesStore.watchedStats.offline"> · {{ devicesStore.watchedStats.offline }} offline</template>
+          <template v-else> · all answering</template>
+        </v-chip>
+      </div>
+
       <v-row class="mt-4">
         <v-col cols="12" lg="8">
           <DeviceStatusChart />

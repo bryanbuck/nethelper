@@ -30,8 +30,11 @@
               >
                 {{ device.status }}
               </v-chip>
+              <v-chip v-if="watched" size="small" variant="tonal" class="ml-2" prepend-icon="mdi-eye-outline">
+                Watched
+              </v-chip>
               <v-chip
-                v-if="device"
+                v-else-if="device"
                 :color="managementChip.color"
                 size="small"
                 :variant="managementChip.variant"
@@ -50,7 +53,7 @@
           <div class="d-flex flex-column align-start align-sm-end gap-2">
             <div class="d-flex flex-wrap justify-sm-end gap-2">
               <ActionButton
-                v-if="device && canEdit && (device.managementMode === 'direct' || device.apiCredentialId)"
+                v-if="device && !watched && canEdit && (device.managementMode === 'direct' || device.apiCredentialId)"
                 color="info"
                 variant="outlined"
                 icon="mdi-connection"
@@ -68,7 +71,7 @@
                 @click="refreshSystemInfo"
               />
               <ActionButton
-                v-if="device && canEdit"
+                v-if="device && !watched && canEdit"
                 color="primary"
                 variant="outlined"
                 icon="mdi-backup-restore"
@@ -181,7 +184,7 @@
           <v-icon v-if="!xs" start icon="mdi-information-outline" />
           Overview
         </v-tab>
-        <v-tab value="live">
+        <v-tab v-if="!watched" value="live">
           <v-icon v-if="!xs" start icon="mdi-access-point" />
           Live
         </v-tab>
@@ -189,7 +192,7 @@
           <v-icon v-if="!xs" start icon="mdi-ethernet" />
           Ports
         </v-tab>
-        <v-tab value="neighbors">
+        <v-tab v-if="!watched" value="neighbors">
           <v-icon v-if="!xs" start icon="mdi-lan" />
           Neighbors
         </v-tab>
@@ -259,6 +262,9 @@
 
     <!-- Ping/cloud status timelines with backup and restart markers -->
     <DeviceHistoryPanel v-else-if="device && tab === 'history'" :device="device" />
+
+    <!-- A watched device (ping only): its own overview -->
+    <WatchedDeviceOverview v-else-if="device && watched" :device="device" :can-edit="canEdit" @patch="applyDevicePatch" />
 
     <!-- Device Content -->
     <template v-else-if="device">
@@ -708,7 +714,9 @@
       </v-card>
     </v-dialog>
 
+    <WatchDeviceDialog v-if="watched" v-model="editDialog" :device="device" @saved="onWatchedEdited" />
     <DeviceEditDialog
+      v-else
       v-model="editDialog"
       :device="device"
       @saved="onEdited"
@@ -745,6 +753,9 @@ import { imagesCardShown, runningVersion } from '@/models/firmware-images'
 import { lastSeenSummary } from '@/models/device-seen'
 import DeviceMergeDialog from '@/components/devices/DeviceMergeDialog.vue'
 import DeviceEditDialog from '@/components/devices/DeviceEditDialog.vue'
+import WatchDeviceDialog from '@/components/devices/WatchDeviceDialog.vue'
+import WatchedDeviceOverview from '@/components/devices/WatchedDeviceOverview.vue'
+import { isWatched } from '@/models/watched-devices'
 import ActionButton from '@/components/common/ActionButton.vue'
 import { useBackupsStore } from '@/stores/backups'
 import { useWebSocket } from '@/composables/useWebSocket'
@@ -788,9 +799,20 @@ const lastTest = ref(null)
 
 // Selected tab, kept in the URL (?tab=live) so a live view can be linked.
 const TABS = ['live', 'ports', 'neighbors', 'history']
-const tab = computed({
+// A watched device (printer, IoT...) is only pinged: it has an overview and a history.
+const watched = computed(() => isWatched(device.value))
+const tabAllowed = (value) => {
+  if (!TABS.includes(value)) return false
+  if (watched.value) return value === 'history'
   // Ports exist for switches only; a ports link to anything else opens the overview.
-  get: () => (TABS.includes(route.query.tab) && (route.query.tab !== 'ports' || device.value?.type === 'switch') ? route.query.tab : 'overview'),
+  return value !== 'ports' || device.value?.type === 'switch'
+}
+// The watched-device form saved: patch the row the page shows
+const onWatchedEdited = (saved) => {
+  if (saved) applyDevicePatch(saved)
+}
+const tab = computed({
+  get: () => (tabAllowed(route.query.tab) ? route.query.tab : 'overview'),
   set: (value) => router.replace({ query: { ...route.query, tab: TABS.includes(value) ? value : undefined } }),
 })
 

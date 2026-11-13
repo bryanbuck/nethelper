@@ -2,6 +2,8 @@ const ping = require('ping');
 const { getPrisma } = require('../config/database');
 const logger = require('../utils/logger');
 const alertService = require('./alert.service');
+const { isNetworkGear } = require('../utils/device-platform');
+const { WATCHED_OFFLINE_RULE } = require('../constants/watched-devices');
 const deviceEvents = require('./device-events.service');
 const { effectiveStatus } = require('../utils/device-status');
 
@@ -142,6 +144,9 @@ class PingMonitorService {
           managementMode: true,
           cloudStatus: true,
           cloudIntegration: { select: { name: true } },
+          // A watched device (type endpoint) alerts under its own rule, and only when asked to
+          type: true,
+          alertWhenOffline: true,
         },
       });
 
@@ -210,12 +215,18 @@ class PingMonitorService {
    * @param {number|null} responseTime - Response time in ms
    * @param {number} currentFailures - Current consecutive failures count
    * @param {string|null} currentStatus - Current ping status
-   * @param {Object} [cloud] - { managementMode, cloudStatus, cloudIntegration: { name } }
+   * @param {Object} [cloud] - the device row: { managementMode, cloudStatus,
+   *   cloudIntegration: { name }, type, alertWhenOffline }
    */
   async updateDeviceStatus(deviceId, deviceName, alive, responseTime, currentFailures, currentStatus, cloud = {}) {
     const prisma = getPrisma();
 
     try {
+      // A watched device (printer, IoT...) has its own offline rule, raised
+      // only when the device asks for alerts; its history is recorded either way.
+      const watched = !isNetworkGear(cloud);
+      const offlineRule = watched ? WATCHED_OFFLINE_RULE : 'device.offline';
+
       // Calculate new consecutive failures count
       const newConsecutiveFailures = alive ? 0 : currentFailures + 1;
 
@@ -261,7 +272,7 @@ class PingMonitorService {
         // Emit WebSocket event for real-time UI updates
         this.emitStatusUpdate(deviceId, deviceName, newStatus, responseTime, cloud, updateData.pingLastSeen);
 
-        if (newStatus === 'online') alertService.clear('device.offline', { subjectKey: deviceId, deviceId });
+        if (newStatus === 'online') alertService.clear(offlineRule, { subjectKey: deviceId, deviceId });
         if (newStatus !== 'warning') this.tellLiveMonitor(deviceId, newStatus === 'online');
       }
       await this.recordPingState(deviceId, deviceName, newStatus, currentStatus !== newStatus, device.pingLastSeen);
@@ -269,7 +280,17 @@ class PingMonitorService {
       // Every offline check, not only the transition, so a device that was
       // already offline when alerting started still gets an alert. Repeats
       // of an open one are no-ops.
-      if (newStatus === 'offline') {
+      if (newStatus === 'offline' && watched) {
+        if (cloud.alertWhenOffline) {
+          alertService.raise(WATCHED_OFFLINE_RULE, {
+            subjectKey: deviceId,
+            deviceId,
+            title: `${deviceName} is offline`,
+            message: `Stopped answering ping (${this.config.failureThreshold} or more missed checks in a row).`,
+            data: { consecutiveFailures: newConsecutiveFailures },
+          }, { bump: currentStatus !== 'offline' });
+        }
+      } else if (newStatus === 'offline') {
         // Its cloud still hearing from it means the device is up and
         // NetHelper can't reach it (no route, ICMP filtered): say so.
         const cloudUp = effectiveStatus({ ...cloud, pingStatus: newStatus }) === 'warning';

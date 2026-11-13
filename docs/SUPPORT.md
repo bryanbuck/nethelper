@@ -55,6 +55,12 @@ A mock follows the spec, but real equipment is where response-shape surprises sh
 - **Device groups** are managed on the Devices page (**Groups**, and **Group** on a table selection). Automation triggers use them to pick devices.
 - **Status history** is on each device page's **History** tab (ping and cloud status over the last day, week or month, with config backups and restarts marked). The dashboard shows current status.
 
+### Watched devices (printers, cameras, servers and other non-network devices)
+
+Anything with an IP address can be added as a **watched device** from a Discovery scan, a switch's Ports tab, **Where is…**, or by hand (Devices → Watched). NetHelper only pings it: it never signs in, and no credential, platform or cloud is involved. You get its status, a History tab, an availability summary (24 hours, 7 days, 30 days), and, when its MAC is known and a switch NetHelper reads sees it, the switch port it is plugged into. Alerts are off until you turn on **Alert when offline** for the device.
+
+Not for watched devices: configuration backup, connection tests, the Live and Neighbors tabs, firmware, SNMP or any other reading of the device itself. A device that drops ICMP reads offline.
+
 ## Not supported yet
 
 - **Cisco Meraki.** It appears as "coming soon" and can't be configured. A Meraki device marked "direct" reports "no transport".

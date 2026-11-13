@@ -873,6 +873,19 @@ omitted). The Ports tab also showed **description drift on real gear**: AP
 ports described "AP01/AP11/AP21" heard AP11/AP21/AP01 over LLDP, because the
 APs were moved and the descriptions weren't updated (phase 2's case).
 
+## 8h. Watched devices: a second device class (2026-11-13)
+
+A `Device` row is either **network gear** (a switch, AP, gateway or controller that NetHelper reads, backs up and maps) or a **watched device** (`type: endpoint`: a printer, a camera, a server; `constants/watched-devices.js`). A watched device is only pinged. It reuses the row, and so the ping monitor, `DeviceEvent`s, the History tab, alerts, groups and Activity, but none of the vendor abstraction applies to it:
+
+- `isNetworkGear(device)` (`utils/device-platform.js`) is the one test. `detectPlatform` returns `unknown` and `detectVendor` `other` for a watched row before looking at any column, so the legacy Aruba model regexes can never classify a printer as a switch.
+- `resolveTransport` returns the `endpoint` fallback row (every operation empty) first, whatever `managementMode`, `platform` or `vendor` say. Nothing signs in to a watched device; it has no credential and `usesDeviceCredential` is false.
+- `device.service.js` forces the columns on every create and update (`applyDeviceClass`): vendor `other`, platform null, direct, no cloud integration, no credential, no serial. A row that changes class drops what the other class owns.
+- **A consumer of "every device" must decide.** Network operations filter by type in the query (backup schedules, topology collection) or refuse by capability (`CapabilityError` for a watched device picked by id). New code that loops over devices should start from `isNetworkGear`.
+- Its alert is its own rule (`device.watched-offline`), opt-in per device (`Device.alertWhenOffline`).
+- What is known about it beyond ping is read from other features' data by MAC, never collected for it: the Port Identity sighting (`watched-device.service.js` `connectedTo`), and its address, which follows the MAC when a switch or a scan shows it elsewhere (`followAddresses`).
+
+Roadmap item 21 in `ROADMAP_AND_TODO.md` has the decisions, the later phases and what was ruled out (SNMP, vendor APIs, agents, metric graphs).
+
 ## 9. Risks & open questions
 
 1. **Meraki backup semantics** — biggest product-level risk: settings snapshot ≠ running-config. Needs UI honesty and a decision on which settings objects constitute the snapshot. (Partly addressed 2026-09-14: `format` is now persisted per backup and drives the filename in the Git mirror — see §8b — so the distinction is recorded. The UI labelling decision remains open.)

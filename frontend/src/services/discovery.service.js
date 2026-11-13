@@ -82,6 +82,21 @@ class DiscoveryService {
    * @param {Object} data - { name?, type?, serial?, model?, location?, updateExisting? }
    * @returns {Promise<Object>} { success, data: device, merged, message }
    */
+  /**
+   * Add discovered hosts as watched devices (ping only).
+   * @returns {Promise<{ watched: object[], failed: Array<{ id, error }> }>}
+   */
+  async watchDevices(ids, { category, alertWhenOffline = false, location } = {}) {
+    try {
+      const response = await api.post('/discovery/watch', {
+        ids, category, alertWhenOffline, ...(location && { location })
+      })
+      return response.data.data
+    } catch (error) {
+      throw handleApiError(error, 'watching discovered devices')
+    }
+  }
+
   async importDevice(discoveredId, data = {}) {
     try {
       const response = await api.post(`/discovery/devices/${discoveredId}/import`, data)

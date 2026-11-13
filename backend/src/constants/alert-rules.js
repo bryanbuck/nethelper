@@ -25,6 +25,13 @@ const ALERT_RULES = {
     severity: 'critical',
     settleSeconds: 0,
   },
+  'device.watched-offline': {
+    label: 'Watched device offline',
+    description: 'A watched device (a printer, an IoT device, a server...) with "Alert when offline" on stopped answering ping.',
+    severity: 'warning',
+    // Small devices sleep and reboot; a short outage is in the History tab, not an alert.
+    settleSeconds: 300,
+  },
   'device.cloud-offline': {
     label: 'Device offline (cloud)',
     description: 'A cloud provider reports a device offline (at sync, or on the cloud status refresh).',
