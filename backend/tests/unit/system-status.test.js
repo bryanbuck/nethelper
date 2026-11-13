@@ -51,6 +51,8 @@ jest.mock('../../src/services/alert.service', () => ({
 jest.mock('../../src/services/config-backup.service', () => ({ storageDir: '/nonexistent/nethelper-test' }));
 jest.mock('../../src/services/live/state-monitor.service', () => ({ stats: () => ({ monitors: 1, connected: 1, always: 1, limit: 200 }) }));
 jest.mock('../../src/services/live/live-view.service', () => ({ stats: () => ({ devices: 0, viewers: 0 }) }));
+const mockPingStats = jest.fn(async () => ({ enabled: true, overruns: 0 }));
+jest.mock('../../src/services/ping-monitor.service', () => ({ stats: () => mockPingStats() }));
 jest.mock('../../src/services/cloud/cloud-stream.service', () => ({ stats: () => ({ enabled: true, streams: [] }) }));
 
 const { SystemStatusService, parseRedisInfo, SYSTEM_STATUS_ROOM } = require('../../src/services/system-status.service');
@@ -115,6 +117,14 @@ test('a slow sample reads every source; a Redis failure leaves the others intact
   expect(slow.usage.last24h).toEqual({ executions: { success: 7 }, backups: {}, deviceEvents: 12 });
   expect(slow.schedules[1]).toEqual({ name: 'ping-monitor', repeatable: 2, nextRunAt: new Date(1900000000000).toISOString() });
   expect(slow.subsystems.alertSettles).toBe(2);
+  expect(slow.subsystems.pingMonitor).toEqual({ enabled: true, overruns: 0 });
+});
+
+test('a ping monitor that cannot report leaves the other subsystems intact', async () => {
+  mockPingStats.mockRejectedValueOnce(new Error('db down'));
+  const { subsystems } = await new SystemStatusService().sampleSlow();
+  expect(subsystems.pingMonitor).toEqual({ error: 'db down' });
+  expect(subsystems.liveMonitor).toMatchObject({ monitors: 1 });
 });
 
 test('redis INFO maps to the page fields', async () => {

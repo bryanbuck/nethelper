@@ -394,8 +394,9 @@ class SystemStatusService {
     }));
   }
 
-  subsystemStats() {
+  async subsystemStats() {
     return {
+      pingMonitor: await read('ping monitor', () => require('./ping-monitor.service').stats()),
       liveMonitor: require('./live/state-monitor.service').stats(),
       liveView: require('./live/live-view.service').stats(),
       cloudStreams: require('./cloud/cloud-stream.service').stats(),

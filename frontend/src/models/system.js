@@ -86,3 +86,51 @@ export const STREAM_STATE_COLORS = {
   idle: 'grey',
   stopped: 'grey',
 }
+
+/**
+ * The ping monitor card. The sweep's rule levels come from the backend
+ * (services/ping-sweep-plan.js): anything but `normal` means the sweep
+ * loosened its rules to finish inside its interval.
+ */
+export const PING_MODES = {
+  normal: { label: 'Normal rules', color: 'success' },
+  reduced: { label: 'Fewer retries', color: 'warning' },
+  fast: { label: 'Fast: one ping, short timeout', color: 'warning' },
+  'fast+': { label: 'Fast, more at once', color: 'warning' },
+}
+export const pingMode = (mode) => PING_MODES[mode] || { label: mode || '—', color: 'grey' }
+
+/** Milliseconds as seconds: "4.2 s", "48 s". */
+export function formatSeconds(ms) {
+  if (ms == null || !Number.isFinite(ms)) return '—'
+  return `${(ms / 1000).toFixed(ms < 10000 ? 1 : 0)} s`
+}
+
+/** A share of the interval (0.42) as "42%", and its color. */
+export const formatShare = (value) => (value == null || !Number.isFinite(value) ? '—' : `${Math.round(value * 100)}%`)
+export function shareColor(value) {
+  if (value == null) return 'grey'
+  if (value >= 1) return 'error'
+  return value >= 0.7 ? 'warning' : 'success'
+}
+
+/** How large an outage the sweep keeps up with, in a sentence. */
+export function pingHeadroomText(headroom, total) {
+  if (!headroom) return ''
+  const normal = `Up to ${formatNumber(headroom.outageNormal)} devices can go silent at once at the normal rules`
+  if (headroom.outageFast == null) return `${normal}; more than that and sweeps run past the interval.`
+  const covered = total != null && total <= headroom.outageFast ? ' (more than this fleet has)' : ''
+  return `${normal}; the fast rules keep up to ${formatNumber(headroom.outageFast)}${covered}.`
+}
+
+/** Where the device count is heading. An estimate, and worded as one. */
+export function pingTrendText(trend) {
+  if (!trend) return ''
+  if (!trend.added) return `No pinged devices added in the last ${trend.days} days.`
+  const watched = trend.addedWatched ? ` (${formatNumber(trend.addedWatched)} watched)` : ''
+  const added = `${formatNumber(trend.added)} added in the last ${trend.days} days${watched}`
+  if (trend.weeksToLimit === 0) return `${added}. Offline devices alone already use most of the interval.`
+  if (trend.weeksToLimit == null) return `${added}. At this rate, no limit in sight.`
+  const when = trend.weeksToLimit > 104 ? `${Math.round(trend.weeksToLimit / 52)} years` : `${trend.weeksToLimit} weeks`
+  return `${added}. If the same share stays offline, offline devices fill most of the interval in about ${when}.`
+}

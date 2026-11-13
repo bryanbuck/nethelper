@@ -239,6 +239,113 @@
             </v-card>
           </v-col>
 
+          <!-- Ping monitor -->
+          <v-col cols="12" md="6" lg="4">
+            <v-card variant="outlined" class="h-100">
+              <v-card-title class="text-subtitle-1 d-flex flex-wrap align-center ga-2">
+                Ping monitor
+                <v-spacer />
+                <v-chip v-if="ping && ping.enabled && pingModeNow" :color="pingMode(pingModeNow).color" size="small" variant="tonal">
+                  {{ pingMode(pingModeNow).label }}
+                </v-chip>
+              </v-card-title>
+              <v-card-text>
+                <div v-if="!slow" class="text-medium-emphasis">Reading…</div>
+                <SectionError :value="ping" />
+                <div v-if="ping && ping.enabled === false" class="text-medium-emphasis">Disabled (PING_MONITOR_ENABLED)</div>
+                <template v-if="ping && ping.enabled">
+                  <div v-if="!ping.last" class="text-medium-emphasis mb-2">No sweep has finished since the server started.</div>
+                  <template v-else>
+                    <div class="d-flex flex-wrap align-end ga-3 mb-1">
+                      <div>
+                        <div class="text-overline">Last sweep</div>
+                        <div class="text-h6">
+                          {{ formatSeconds(ping.last.durationMs) }}
+                          <span class="text-body-2 text-medium-emphasis">
+                            of {{ formatSeconds(ping.config.intervalMs) }} · {{ ago(ping.last.at) }}
+                          </span>
+                        </div>
+                      </div>
+                      <v-spacer />
+                      <LiveSparkline
+                        :points="ping.hour"
+                        value-key="durationMs"
+                        :format="formatSeconds"
+                        label="Sweep duration, last hour"
+                        :width="140"
+                      />
+                    </div>
+                    <v-progress-linear
+                      :model-value="Math.min(100, ping.last.utilization * 100)"
+                      :color="shareColor(ping.last.utilization)"
+                      height="6"
+                      rounded
+                      class="mb-3"
+                      :aria-label="`Last sweep used ${formatShare(ping.last.utilization)} of its interval`"
+                    />
+                  </template>
+                  <dl class="facts">
+                    <template v-if="ping.running">
+                      <dt>Running now</dt>
+                      <dd>{{ formatNumber(ping.running.done) }} of {{ formatNumber(ping.running.total) }} devices</dd>
+                    </template>
+                    <template v-if="ping.last">
+                      <dt>Result</dt>
+                      <dd>
+                        {{ formatNumber(ping.last.answered) }} answered · {{ formatNumber(ping.last.missed) }} silent
+                        <span class="text-medium-emphasis">({{ formatNumber(ping.last.knownOffline) }} already offline)</span>
+                      </dd>
+                    </template>
+                    <dt>Interval used</dt>
+                    <dd>
+                      typically {{ formatShare(ping.utilization.hour.median) }}, worst {{ formatShare(ping.utilization.hour.p95) }} (1 h)
+                      <template v-if="ping.utilization.day.sweeps > ping.utilization.hour.sweeps">
+                        · {{ formatShare(ping.utilization.day.median) }}, {{ formatShare(ping.utilization.day.p95) }} (24 h)
+                      </template>
+                    </dd>
+                    <dt>Last 24 h</dt>
+                    <dd>
+                      <span :class="{ 'text-error': ping.overruns }">{{ ping.overruns }} over the interval</span>
+                      · {{ ping.late }} late start(s)
+                      · {{ ping.tightened }} on loosened rules<template v-if="ping.lastTightenedAt"> (last {{ shortTime(ping.lastTightenedAt) }})</template>
+                    </dd>
+                    <dt>Devices</dt>
+                    <dd>
+                      {{ formatNumber(ping.devices.total) }} with an address: {{ formatNumber(ping.devices.online) }} answering
+                      · {{ formatNumber(ping.devices.offline) }} offline
+                      <template v-if="ping.devices.watched">
+                        <span class="text-medium-emphasis">
+                          ({{ formatNumber(ping.devices.watched) }} watched, {{ formatNumber(ping.devices.watchedOffline) }} offline)
+                        </span>
+                      </template>
+                    </dd>
+                    <dt>Offline devices cost</dt>
+                    <dd>
+                      {{ formatSeconds(ping.standingOfflineMs) }} of every sweep
+                      <span class="text-medium-emphasis">(room for {{ formatNumber(ping.headroom.standingOffline) }})</span>
+                    </dd>
+                    <dt>Rules</dt>
+                    <dd>
+                      {{ ping.config.attempts }} attempt(s), {{ ping.config.timeoutSec }} s timeout, {{ ping.config.slots }} at once;
+                      offline after {{ ping.config.failureThreshold }} missed sweeps
+                      <template v-if="!ping.config.adaptive">· fast rules off (PING_MONITOR_ADAPTIVE)</template>
+                    </dd>
+                  </dl>
+                  <div class="text-overline mt-2">Capacity</div>
+                  <div class="text-body-2">{{ pingHeadroomText(ping.headroom, ping.devices.total) }}</div>
+                  <div class="text-body-2">{{ pingTrendText(ping.trend) }}</div>
+                  <div class="text-caption text-medium-emphasis mt-1">
+                    <template v-if="ping.capacity.ready">
+                      The near-capacity alert looks at the last 6 hours: typically {{ formatShare(ping.capacity.median) }} of the interval
+                      (alerts at {{ formatShare(ping.capacity.threshold) }}).
+                    </template>
+                    <template v-else>The near-capacity alert needs 6 hours of sweeps before it judges. History is kept in memory.</template>
+                  </div>
+                </template>
+              </v-card-text>
+            </v-card>
+          </v-col>
+
           <!-- Usage -->
           <v-col cols="12">
             <v-card variant="outlined">
@@ -293,7 +400,8 @@ import LiveSparkline from '@/components/devices/LiveSparkline.vue'
 import UpdateStatusCard from '@/components/system/UpdateStatusCard.vue'
 import {
   formatBytes, formatDuration, formatNumber, formatPercent, formatMs,
-  perMinute, peakOf, share, queueLabel, STREAM_STATE_COLORS
+  perMinute, peakOf, share, queueLabel, STREAM_STATE_COLORS,
+  pingMode, formatSeconds, formatShare, shareColor, pingHeadroomText, pingTrendText
 } from '@/models/system'
 
 useWebSocket()
@@ -307,6 +415,9 @@ const redis = computed(() => slow.value?.redis)
 const storage = computed(() => slow.value?.storage)
 const usage = computed(() => slow.value?.usage)
 const subsystems = computed(() => slow.value?.subsystems)
+// The ping monitor's section, or the subsystems' error when the whole read failed.
+const ping = computed(() => (subsystems.value?.error ? subsystems.value : subsystems.value?.pingMonitor))
+const pingModeNow = computed(() => ping.value?.running?.mode || ping.value?.last?.mode)
 
 // A section whose source failed shows why, in place of its numbers.
 const SectionError = (props) => props.value?.error

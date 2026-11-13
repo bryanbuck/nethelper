@@ -200,6 +200,28 @@ journalctl -u nethelper-backend -f
 
 On bare metal the same entries are also in `/var/log/nethelper/*.log` (rotated at 10 MB, 5 kept).
 
+## Ping monitor capacity
+
+Every device with an IP address, network gear and watched devices alike, is pinged in one sweep per `PING_MONITOR_INTERVAL` (60 s). A device that answers costs milliseconds; one that doesn't costs its whole allowance. With the defaults (20 at once, 2 s timeout, 3 attempts):
+
+| Device | Cost when silent | How many fill a 60 s sweep |
+|---|---|---|
+| Was answering, now silent | 3 pings and two 1 s gaps: 8 s | 150 |
+| Already offline | 1 ping: 2 s | 600 |
+
+**System Status → Ping monitor** (admins) shows how long the last sweep took against the interval, the last hour of sweeps, how much of every sweep goes to devices that are already offline, how large an outage the settings keep up with, and how fast the device count is growing. The history is kept in memory and starts over when the server restarts.
+
+**When a sweep can't finish in time**, it changes its own rules instead of running late. Devices that answered last time are pinged first, so what is still up is known within seconds. Then, for the devices left, it steps through: two attempts instead of three; one attempt with a 1 s timeout; and finally up to `PING_MONITOR_MAX_CONCURRENCY` (40) at once. A device already being pinged gives up at the new rules too. A device is still marked offline only after 3 missed sweeps in a row, so the faster rules cannot take a device offline on one lost packet; they keep those 3 sweeps at about 3 minutes. Once the silent devices are marked offline they cost one ping each and the sweep returns to the normal rules by itself. Each change is in the log, and the card shows the rules in use. A device more than a second away (a slow WAN link) can read as silent while the 1 s timeout is in use. `PING_MONITOR_ADAPTIVE=false` turns all of this off.
+
+Two alerts cover the monitor itself (Settings → Alerts):
+
+- **Ping sweeps running long**: three sweeps in a row took longer than the interval even on the loosest rules. Offline devices are being noticed late. Clears on the first sweep that finishes in time.
+- **Ping monitor near capacity**: over the last 6 hours a typical sweep used 70% or more of the interval, or half the sweeps only finished in time on loosened rules. A short outage does not raise it; a standing load does, most often many devices that never answer. It needs 6 hours of sweeps after a restart before it judges.
+
+Loosened rules during an outage raise no alert of their own: the devices' own offline alerts already say what happened.
+
+What to do about a standing load: delete watched devices that are gone for good, raise `PING_MONITOR_BATCH_SIZE` (each slot is one short-lived `ping` process), or lengthen `PING_MONITOR_INTERVAL` (offline is then noticed later: three intervals).
+
 ## Health probes
 
 For a load balancer or monitoring: `/health` (liveness) and `/health/ready` (database and Redis; 503 when either is down), without authentication. Docker Compose: `http://<host>:8080/health`, passed through the bundled nginx to the backend. Bare metal: `127.0.0.1:3000/health` on the host, or through your nginx site.

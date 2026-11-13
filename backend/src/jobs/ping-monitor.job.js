@@ -13,7 +13,7 @@ module.exports = (queue) => {
         logger.debug('Scheduled device ping check started');
       }
 
-      await pingMonitorService.checkAllDevices();
+      await pingMonitorService.checkAllDevices({ manual: Boolean(manual) });
 
       const stats = pingMonitorService.getStats();
       logger.debug('Device ping check completed', {

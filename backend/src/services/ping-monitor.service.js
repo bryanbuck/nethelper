@@ -6,6 +6,12 @@ const { isNetworkGear } = require('../utils/device-platform');
 const { WATCHED_OFFLINE_RULE } = require('../constants/watched-devices');
 const deviceEvents = require('./device-events.service');
 const { effectiveStatus } = require('../utils/device-status');
+const { createSweepPlan, GAP_MS } = require('./ping-sweep-plan');
+const sweepStats = require('./ping-sweep-stats');
+
+// One subject for the monitor's own alerts (ping.sweep-overrun, ping.capacity).
+const MONITOR_SUBJECT = 'ping-monitor';
+const seconds = (ms) => `${(ms / 1000).toFixed(ms < 10000 ? 1 : 0)} s`;
 
 // Could be what answers its address: directly managed, or its cloud sees it.
 const canAnswer = (d) => d.managementMode !== 'cloud' || d.cloudStatus === 'online';
@@ -54,7 +60,21 @@ class PingMonitorService {
       // Devices pinged at once (the name is from when sweeps ran in batches).
       concurrency: parseInt(process.env.PING_MONITOR_BATCH_SIZE) || 20,
       failureThreshold: parseInt(process.env.PING_MONITOR_FAILURE_THRESHOLD) || 3, // consecutive failures before marking offline
+      // A sweep that can't finish inside its interval loosens its own rules
+      // (fewer attempts, a shorter timeout, then more pings at once up to
+      // maxConcurrency): ping-sweep-plan.js.
+      adaptive: process.env.PING_MONITOR_ADAPTIVE !== 'false',
     };
+    this.config.maxConcurrency = Math.max(
+      this.config.concurrency,
+      parseInt(process.env.PING_MONITOR_MAX_CONCURRENCY) || this.config.concurrency * 2,
+    );
+    // One record per sweep, 24 hours, in memory (single instance).
+    this.history = new sweepStats.SweepHistory();
+    this.running = null;
+    this.lastMissRate = 0;
+    this.lastScheduledStart = null;
+    this.lastFastAt = null;
     // Sweeps are scheduled only by the Bull repeatable job (jobs/ping-monitor.job.js).
     // A second scheduler here once pinged every device twice a minute, with the
     // two sweeps sharing these stats and both counting consecutive failures.
@@ -69,12 +89,13 @@ class PingMonitorService {
   /**
    * Ping a single device
    * @param {string} ipAddress - Device IP address
+   * @param {number} [timeout] - seconds to wait for the reply (default: the configured timeout)
    * @returns {Promise<{alive: boolean, time: number|null}>}
    */
-  async pingDevice(ipAddress) {
+  async pingDevice(ipAddress, timeout = this.config.timeout) {
     try {
       const config = {
-        timeout: this.config.timeout,
+        timeout,
         extra: ['-c', '1'], // Send only 1 packet
       };
 
@@ -98,22 +119,28 @@ class PingMonitorService {
    * @param {string} ipAddress - Device IP address
    * @param {Object} [options]
    * @param {number} [options.attempts] - pings to send before giving up (default: 1 + retries)
+   * @param {() => { attempts: number, gapMs: number, timeout: number }} [options.rules] -
+   *   the sweep's rules right now, asked again before every ping, so a device
+   *   already being pinged gives up sooner once the sweep tightens them.
+   *   `attempts` stays the most this device gets.
+   * @param {(alive: boolean) => void} [options.onFirst] - told the first ping's result
    * @returns {Promise<{alive: boolean, time: number|null}>}
    */
-  async pingDeviceWithRetries(ipAddress, { attempts = this.config.retries + 1 } = {}) {
+  async pingDeviceWithRetries(ipAddress, { attempts = this.config.retries + 1, rules, onFirst } = {}) {
+    const current = () => (rules ? rules() : { attempts, gapMs: GAP_MS, timeout: this.config.timeout });
     let lastResult = { alive: false, time: null };
 
-    for (let attempt = 1; attempt <= attempts; attempt++) {
-      lastResult = await this.pingDevice(ipAddress);
+    for (let attempt = 1; ; attempt++) {
+      lastResult = await this.pingDevice(ipAddress, current().timeout);
+      if (attempt === 1 && onFirst) onFirst(lastResult.alive);
 
       if (lastResult.alive) {
         return lastResult;
       }
 
-      // Wait 1 second between retries
-      if (attempt < attempts) {
-        await new Promise(resolve => setTimeout(resolve, 1000));
-      }
+      const now = current();
+      if (attempt >= Math.min(attempts, now.attempts)) break;
+      if (now.gapMs) await new Promise(resolve => setTimeout(resolve, now.gapMs));
     }
 
     return lastResult;
@@ -121,9 +148,12 @@ class PingMonitorService {
 
   /**
    * Check all devices that need monitoring
+   * @param {Object} [options]
+   * @param {boolean} [options.manual] - started by a user, not the schedule
+   *   (its start time says nothing about the schedule running late)
    * @returns {Promise<void>}
    */
-  async checkAllDevices() {
+  async checkAllDevices({ manual = false } = {}) {
     const prisma = getPrisma();
 
     try {
@@ -165,25 +195,47 @@ class PingMonitorService {
       logger.info(`Starting ping check for ${toPing.length} devices${stepAside.length ? ` (${stepAside.length} not pinged: another device holds their address)` : ''}`);
 
       // Reset stats
+      const startedAt = new Date();
       this.lastCheckStats = {
         total: toPing.length,
         successful: 0,
         failed: 0,
         notPinged: stepAside.length,
-        timestamp: new Date(),
+        timestamp: startedAt,
+      };
+
+      // The rules for this sweep, tightened while it runs if the devices left
+      // won't fit in the time left (ping-sweep-plan.js).
+      const plan = createSweepPlan({ config: this.config, devices: toPing, priorMissRate: this.lastMissRate });
+      const queue = plan.order;
+      const knownOffline = queue.filter((d) => d.pingStatus === 'offline').length;
+      this.running = { startedAt: startedAt.toISOString(), total: queue.length, done: 0, mode: plan.mode() };
+      let logged = 0;
+      const rules = () => {
+        const level = plan.level();
+        for (const change of plan.changes().slice(logged)) {
+          logger.warn(`Ping sweep switched to the ${change.level} rules after ${seconds(change.afterMs)}: ${change.remaining} of ${queue.length} devices left, ${Math.round(change.missRate * 100)}% not answering`);
+        }
+        logged = plan.changes().length;
+        this.running.mode = level.name;
+        return level;
       };
 
       // A pool, not batches: each worker takes the next device as soon as its
       // own finishes, so one that doesn't answer holds up one slot, not 20.
       let next = 0;
+      const workers = [];
       const worker = async () => {
-        while (next < toPing.length) {
-          const device = toPing[next];
+        while (next < queue.length) {
+          const device = queue[next];
           next += 1;
           try {
             const result = await this.pingDeviceWithRetries(device.ipAddress, {
               attempts: device.pingStatus === 'offline' ? 1 : this.config.retries + 1,
+              rules,
+              onFirst: (alive) => plan.firstResult(device, alive),
             });
+            plan.finished(device);
             await this.updateDeviceStatus(device.id, device.name, result.alive, result.time, device.consecutiveFailures, device.pingStatus, device);
 
             if (result.alive) {
@@ -195,15 +247,97 @@ class PingMonitorService {
             logger.error(`Error checking device ${device.name} (${device.ipAddress}):`, error);
             this.lastCheckStats.failed++;
           }
+          this.running.done += 1;
+          staff();
         }
       };
-      await Promise.all(Array.from({ length: Math.min(this.config.concurrency, toPing.length) }, worker));
-      this.lastCheckStats.durationMs = Date.now() - this.lastCheckStats.timestamp.getTime();
+      // The tightest level pings more devices at once: workers join mid-sweep.
+      const staff = () => {
+        const wanted = Math.min(rules().slots, queue.length);
+        while (workers.length < wanted) workers.push(worker());
+      };
+      staff();
+      // The list grows while it is awaited; a worker never rejects.
+      for (let i = 0; i < workers.length; i += 1) await workers[i];
+      this.lastCheckStats.durationMs = Date.now() - startedAt.getTime();
 
       logger.info(`Ping check completed: ${this.lastCheckStats.successful} successful, ${this.lastCheckStats.failed} failed out of ${this.lastCheckStats.total} devices in ${(this.lastCheckStats.durationMs / 1000).toFixed(1)}s`);
+
+      this.lastMissRate = plan.missRate();
+      this.recordSweep({ startedAt, manual, knownOffline, mode: plan.mode() });
     } catch (error) {
       logger.error('Error in checkAllDevices:', error);
       throw error;
+    } finally {
+      this.running = null;
+    }
+  }
+
+  /**
+   * File a finished sweep in the history and report the monitor's own two
+   * conditions (never a device's): sweeps that keep outlasting the interval,
+   * and a standing load close to it.
+   */
+  recordSweep({ startedAt, manual, knownOffline, mode }) {
+    const stats = this.lastCheckStats;
+    const { interval } = this.config;
+    const startMs = startedAt.getTime();
+    // How long after its slot a scheduled sweep started (the one before it ran long).
+    let lateMs = null;
+    if (!manual) {
+      if (this.lastScheduledStart != null) lateMs = Math.max(0, startMs - this.lastScheduledStart - interval);
+      this.lastScheduledStart = startMs;
+    }
+    const record = {
+      at: startedAt.toISOString(),
+      durationMs: stats.durationMs,
+      utilization: stats.durationMs / interval,
+      overrun: stats.durationMs > interval,
+      lateMs,
+      total: stats.total,
+      answered: stats.successful,
+      missed: stats.failed,
+      knownOffline,
+      notPinged: stats.notPinged,
+      mode,
+      manual,
+    };
+    this.history.add(record);
+    if (mode !== 'normal') this.lastFastAt = record.at;
+    this.reportConditions(record);
+    return record;
+  }
+
+  reportConditions(record) {
+    const { interval } = this.config;
+    const subject = { subjectKey: MONITOR_SUBJECT };
+
+    if (!record.overrun) {
+      alertService.clear('ping.sweep-overrun', subject);
+    } else if (sweepStats.overrunStreak(this.history.records)) {
+      const factor = (record.durationMs / interval).toFixed(1);
+      alertService.raise('ping.sweep-overrun', {
+        ...subject,
+        title: 'Ping sweeps are running long',
+        message: `The last ${sweepStats.OVERRUN_STREAK} sweeps each took longer than the ${seconds(interval)} interval (the latest ${seconds(record.durationMs)} for ${record.total} devices, ${record.missed} not answering${record.mode === 'normal' ? '' : `, already on the ${record.mode} rules`}). A device that stops answering is marked offline about ${factor}x later than usual. See System Status for what the sweep is spending its time on.`,
+        data: { durationMs: record.durationMs, intervalMs: interval, total: record.total, missed: record.missed, mode: record.mode },
+      }, { bump: false });
+    }
+
+    const capacity = sweepStats.capacityVerdict(this.history.records, { intervalMs: interval });
+    if (capacity.verdict === 'clear') {
+      alertService.clear('ping.capacity', subject);
+    } else if (capacity.verdict === 'raise') {
+      const offlineMs = sweepStats.standingOfflineMs(this.config, record.knownOffline);
+      const cause = offlineMs >= record.durationMs / 2
+        ? `About ${seconds(offlineMs)} of each sweep goes to ${record.knownOffline} devices that are already offline: remove the ones that are gone for good, or raise PING_MONITOR_BATCH_SIZE.`
+        : 'Raise PING_MONITOR_BATCH_SIZE (devices pinged at once) or PING_MONITOR_INTERVAL.';
+      alertService.raise('ping.capacity', {
+        ...subject,
+        title: 'Ping monitor is near capacity',
+        message: `Over the last ${sweepStats.CAPACITY_WINDOW_MS / sweepStats.HOUR_MS} hours a typical sweep used ${Math.round(capacity.median * 100)}% of its ${seconds(interval)} interval${capacity.tightened >= 0.01 ? `, and ${Math.round(capacity.tightened * 100)}% of sweeps only finished in time by pinging with fewer attempts or a shorter timeout` : ''}. ${cause}`,
+        data: { median: capacity.median, tightened: capacity.tightened, intervalMs: interval, total: record.total, knownOffline: record.knownOffline },
+      }, { bump: false });
     }
   }
 
@@ -419,6 +553,60 @@ class PingMonitorService {
       isMonitoring: process.env.PING_MONITOR_ENABLED !== 'false',
       config: this.config,
       lastCheck: this.lastCheckStats,
+    };
+  }
+
+  /**
+   * The System Status page's ping monitor section: the last sweep and the one
+   * running, the last hour of sweeps, how much of the interval sweeps use,
+   * what the configuration can take, and where the device count is heading.
+   * Reads two grouped counts; everything else is in memory.
+   */
+  async stats() {
+    const enabled = process.env.PING_MONITOR_ENABLED !== 'false';
+    const { interval, timeout, retries, concurrency, maxConcurrency, failureThreshold, adaptive } = this.config;
+    const config = { intervalMs: interval, timeoutSec: timeout, attempts: retries + 1, slots: concurrency, maxSlots: maxConcurrency, failureThreshold, adaptive };
+    if (!enabled) return { enabled, config };
+
+    const prisma = getPrisma();
+    const where = { ipAddress: { not: null } };
+    const since = new Date(Date.now() - sweepStats.TREND_DAYS * 24 * sweepStats.HOUR_MS);
+    const [byState, added] = await Promise.all([
+      prisma.device.groupBy({ by: ['pingStatus', 'type'], where, _count: { _all: true } }),
+      prisma.device.groupBy({ by: ['type'], where: { ...where, createdAt: { gte: since } }, _count: { _all: true } }),
+    ]);
+    const devices = { total: 0, online: 0, warning: 0, offline: 0, unknown: 0, watched: 0, watchedOffline: 0 };
+    for (const row of byState) {
+      const n = row._count._all;
+      devices.total += n;
+      devices[row.pingStatus in devices ? row.pingStatus : 'unknown'] += n;
+      if (row.type === 'endpoint') {
+        devices.watched += n;
+        if (row.pingStatus === 'offline') devices.watchedOffline += n;
+      }
+    }
+    const addedTotal = added.reduce((sum, row) => sum + row._count._all, 0);
+    const addedWatched = added.filter((row) => row.type === 'endpoint').reduce((sum, row) => sum + row._count._all, 0);
+
+    const day = this.history.since(sweepStats.HISTORY_MS);
+    const hour = this.history.since(sweepStats.HOUR_MS);
+    const capacity = sweepStats.capacityVerdict(this.history.records, { intervalMs: interval });
+    return {
+      enabled,
+      config,
+      last: this.history.last(),
+      running: this.running && { ...this.running },
+      hour: hour.map((r) => ({ at: r.at, durationMs: r.durationMs, mode: r.mode })),
+      utilization: { hour: sweepStats.utilization(hour), day: sweepStats.utilization(day) },
+      overruns: day.filter((r) => r.overrun).length,
+      late: day.filter((r) => r.lateMs > sweepStats.LATE_MS).length,
+      tightened: day.filter((r) => r.mode !== 'normal').length,
+      lastTightenedAt: this.lastFastAt,
+      devices,
+      standingOfflineMs: sweepStats.standingOfflineMs(this.config, devices.offline),
+      headroom: sweepStats.headroom(this.config),
+      trend: sweepStats.trend(this.config, { total: devices.total, offline: devices.offline, added: addedTotal, addedWatched }),
+      capacity: { ready: capacity.ready, median: capacity.median, tightened: capacity.tightened, windowMs: sweepStats.CAPACITY_WINDOW_MS, threshold: sweepStats.CAPACITY_RAISE },
     };
   }
 }

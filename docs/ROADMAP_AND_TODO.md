@@ -28,6 +28,7 @@ Hands-on checks that need real equipment, a real host, or a browser login, which
 - [x] **Live tab VLAN/description push on hardware** (item 3 below, done 2026-11-09): description, access VLAN, access → trunk, allowed-list-only and LAG VLAN changes made from Central all reached the Live tab within seconds (`docs/hardware/AOS_CX_NOTES.md`). Not tried: adding a port to a LAG (the automatic resubscribe).
 - [ ] **First. Application backup on a real Docker host** (item 16 below, added 2026-11-04): build the backend image (it now installs `postgresql-client-17` from the PGDG apt repo) and check `pg_dump --version` in it; Run now from Settings → App Backup against the Compose `postgres:15`; then restore that archive into a fresh stack with `docker compose run --rm backend node scripts/app-restore.js`. Bare metal was tested on the dev host (pg_dump 15) only.
 - [ ] **Junos SSH CLI fallback on hardware** (Phase 7 below): connection test, polls and a backup with NETCONF disabled.
+- [ ] **Ping monitor under a real outage** (item 22 below, added 2026-11-13): open System Status → Ping monitor and check the last sweep, the chart and the device counts against the fleet. Then make a few hundred devices silent at once (watch a range of unused addresses, or pull an uplink) and check the card and the log show the sweep switching rules, sweeps stay under the interval, the devices that are up stay online, and the silent ones go offline after 3 sweeps.
 - [ ] **Watched devices on a real network** (item 21 below, added 2026-11-13): run a Discovery scan and **Watch** a few hosts together (a printer, a camera); watch a client from a switch's **Ports** tab and from **Where is…**; check its **Connected to** card against the switch. Unplug one with "Alert when offline" on and one with it off (History shows both; only the first alerts, after 5 minutes). Move a DHCP device to another address and check the watched address follows it after the next Port Identity read or scan (an `Address changed` entry in Activity). Check the Network counts on the Devices page and dashboard did not change.
 - [ ] **Port Identity on a Cisco IOS switch** (item 19 below, added 2026-11-12): the IOS reader was built from Cisco's documented output because the 3560E could not be reached. With the switch back: link its credential, **Read now** on its Ports tab, and compare with `show mac address-table` and `show interfaces status` on the switch (ports, VLANs, the uplink left out, descriptions). The list of things to look at is in `docs/hardware/IOS_NOTES.md`.
 - [ ] **Port Identity settings and the new readers in the UI** (item 19 below, added 2026-11-12): Settings → Data collection: turn collection off (the Ports tab says so, Read now is gone), on with another interval, and **Delete collected devices** (sightings go, notes stay, the next read refills). On a directly managed AOS-S or Junos switch with a powered device, check the PoE chip against the switch.
@@ -540,7 +541,7 @@ Replace an estimate with a measured value when one exists.
 | Area | Practical limit today | Why | Tunable |
 |---|---|---|---|
 | Backend instances | **1** | In-memory state (item 1) | — |
-| Ping monitoring (60 s cycle; network gear and watched devices share the sweep) | **~600 devices** if every one is offline (20 at a time × 2 s); several thousand when most answer. A device that has just stopped answering costs about 8 s of one slot for its first three sweeps | Pool of 20; one `ping` process per check | `PING_MONITOR_BATCH_SIZE`, `PING_MONITOR_TIMEOUT`, `PING_MONITOR_INTERVAL` |
+| Ping monitoring (60 s cycle; network gear and watched devices share the sweep) | **~600 devices** if every one is offline (20 at a time × 2 s) at the normal rules, ~2,400 once the sweep loosens them (item 22); several thousand when most answer. A device that has just stopped answering costs about 8 s of one slot for its first three sweeps at the normal rules | Pool of 20; one `ping` process per check | `PING_MONITOR_BATCH_SIZE`, `PING_MONITOR_TIMEOUT`, `PING_MONITOR_INTERVAL` |
 | Config backup run | **~1,000–2,000 devices** in a 6 h window, at ~10–20 s per device | One device at a time | none yet (item 4) |
 | Live monitoring | **200 devices** | Hard cap; one WebSocket per device, one process | `LIVE_MAX_CONNECTIONS` |
 | Topology collection | thousands per 6 h cycle | 4 devices in parallel; cloud neighbors read in bulk per integration | `TOPOLOGY_CONCURRENCY` (max 32), `TOPOLOGY_INTERVAL` |
@@ -762,6 +763,15 @@ Later, if wanted (not started):
 Ruled out (2026-11-13): SNMP, vendor APIs (firewalls, hypervisors), agents, and latency or other metric graphs. Those are where this becomes a monitoring platform.
 
 ---
+
+### 22. Ping monitor: sweep metrics, capacity, adaptive rules
+
+**Status**: built 2026-11-13 on `feat/watched-devices` (not merged, not released). Verified with unit tests on a fake clock only; no real mass outage yet.
+
+- **Metrics** (`services/ping-sweep-stats.js`): one record per sweep (duration, share of the interval, late start, answered/missed/already offline, rule level), 24 hours in memory, single instance. Shown on System Status (`subsystems.pingMonitor`, from `pingMonitorService.stats()`), with headroom figures and a device-count trend from `Device.createdAt` (an estimate: same add rate, same offline share).
+- **Adaptive rules** (`services/ping-sweep-plan.js`): before every ping the sweep projects whether the devices left fit in 90% of the interval, from the share of first pings unanswered so far (seeded by the last sweep), and takes the mildest of normal / reduced (2 attempts, no gap) / fast (1 attempt, 1 s) / fast+ (up to `PING_MONITOR_MAX_CONCURRENCY`). Devices that answered last sweep go first. Tightens only within a sweep; the offline threshold is untouched. `PING_MONITOR_ADAPTIVE=false` is the old behavior.
+- **Alerts**: `ping.sweep-overrun` (3 sweeps in a row over the interval) and `ping.capacity` (6 h median ≥ 70% of the interval, or ≥ 50% of sweeps on loosened rules; clears under 60% and 25%). No alert for loosened rules themselves.
+- **Not done / open**: history is lost on restart (the capacity alert then waits 6 h); the ping variables are still read straight from the environment, not from `config/env.js` or Settings; how Bull spaces sweeps once one outlasts the interval is measured (`lateMs`) but not tested against a real queue; sub-second timeouts were not used because `ping -W` fractions depend on the iputils version.
 
 ## ✅ Completed Items
 

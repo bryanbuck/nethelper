@@ -32,6 +32,18 @@ const ALERT_RULES = {
     // Small devices sleep and reboot; a short outage is in the History tab, not an alert.
     settleSeconds: 300,
   },
+  'ping.sweep-overrun': {
+    label: 'Ping sweeps running long',
+    description: 'Three ping sweeps in a row took longer than the sweep interval, even after the sweep loosened its own rules, so offline devices are noticed late. Clears on the first sweep that finishes in time.',
+    severity: 'warning',
+    settleSeconds: 0,
+  },
+  'ping.capacity': {
+    label: 'Ping monitor near capacity',
+    description: 'Over the last 6 hours a typical ping sweep used 70% or more of the sweep interval, or half the sweeps only finished in time on loosened rules (usually many devices that never answer). A short outage does not raise it; a standing load does.',
+    severity: 'warning',
+    settleSeconds: 0,
+  },
   'device.cloud-offline': {
     label: 'Device offline (cloud)',
     description: 'A cloud provider reports a device offline (at sync, or on the cloud status refresh).',

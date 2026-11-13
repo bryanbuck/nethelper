@@ -9,7 +9,10 @@ const getStatus = vi.fn()
 vi.mock('@/services/system.service', () => ({ default: { getStatus } }))
 
 const { appendSample, compactSample, useSystemStore } = await import('@/stores/system')
-const { formatBytes, formatDuration, perMinute, share, peakOf } = await import('@/models/system')
+const {
+  formatBytes, formatDuration, perMinute, share, peakOf,
+  pingMode, formatSeconds, formatShare, shareColor, pingHeadroomText, pingTrendText
+} = await import('@/models/system')
 
 const sample = (at, extra = {}) => ({
   at,
@@ -112,11 +115,43 @@ describe('system display helpers', () => {
     expect(share(1, 0)).toBeNull()
   })
 
-  it('peakOf finds the highest sample and skips failed reads', () => {
+  test('peakOf finds the highest sample and skips failed reads', () => {
     const points = [{ at: 't1', cpu: 2 }, { at: 't2', cpu: null }, { at: 't3', cpu: 7 }, { at: 't4', cpu: 5 }]
     expect(peakOf(points, 'cpu')).toEqual({ value: 7, at: 't3' })
     expect(peakOf([{ at: 't1', cpu: null }], 'cpu')).toBeNull()
     expect(peakOf([], 'cpu')).toBeNull()
     expect(peakOf(undefined, 'cpu')).toBeNull()
+  })
+})
+
+describe('ping monitor display', () => {
+  test('formats sweep times and the share of the interval', () => {
+    expect(formatSeconds(4200)).toBe('4.2 s')
+    expect(formatSeconds(48000)).toBe('48 s')
+    expect(formatSeconds(null)).toBe('—')
+    expect(formatShare(0.416)).toBe('42%')
+    expect(formatShare(null)).toBe('—')
+    expect([shareColor(0.2), shareColor(0.7), shareColor(1.3), shareColor(null)]).toEqual(['success', 'warning', 'error', 'grey'])
+  })
+
+  test('names the rule levels, and shows an unknown one as it is', () => {
+    expect(pingMode('normal')).toEqual({ label: 'Normal rules', color: 'success' })
+    expect(pingMode('fast+').color).toBe('warning')
+    expect(pingMode('later')).toEqual({ label: 'later', color: 'grey' })
+  })
+
+  test('says how large an outage the sweep keeps up with', () => {
+    const headroom = { outageNormal: 150, outageFast: 2400, standingOffline: 600 }
+    expect(pingHeadroomText(headroom, 800)).toBe('Up to 150 devices can go silent at once at the normal rules; the fast rules keep up to 2,400 (more than this fleet has).')
+    expect(pingHeadroomText(headroom, 5000)).not.toContain('more than this fleet')
+    expect(pingHeadroomText({ ...headroom, outageFast: null })).toContain('sweeps run past the interval')
+  })
+
+  test('words the trend as an estimate', () => {
+    expect(pingTrendText({ days: 30, added: 0 })).toBe('No pinged devices added in the last 30 days.')
+    expect(pingTrendText({ days: 30, added: 15, addedWatched: 12, weeksToLimit: null })).toBe('15 added in the last 30 days (12 watched). At this rate, no limit in sight.')
+    expect(pingTrendText({ days: 30, added: 15, addedWatched: 0, weeksToLimit: 40 })).toContain('in about 40 weeks')
+    expect(pingTrendText({ days: 30, added: 15, addedWatched: 0, weeksToLimit: 260 })).toContain('in about 5 years')
+    expect(pingTrendText({ days: 30, added: 15, addedWatched: 0, weeksToLimit: 0 })).toContain('already use most of the interval')
   })
 })

@@ -83,6 +83,8 @@ Production writes JSON logs to stdout. Values under secret-looking keys (passwor
 | `PING_MONITOR_TIMEOUT` | `2` | Seconds to wait for each ping reply. A device that misses one is pinged up to twice more in the same sweep; a device already offline is pinged once. |
 | `PING_MONITOR_BATCH_SIZE` | `20` | Devices pinged at the same time. |
 | `PING_MONITOR_FAILURE_THRESHOLD` | `3` | Consecutive failures before a device is marked offline. |
+| `PING_MONITOR_ADAPTIVE` | `true` | When a sweep would not finish inside its interval (many devices stopped answering at once, or many never answer), it loosens its own rules for the devices still to ping: two attempts instead of three, then one attempt with a 1 s timeout, then more devices at once. The offline rule does not change (still `PING_MONITOR_FAILURE_THRESHOLD` missed sweeps), and the next sweep starts from the normal rules again. `false` keeps the rules fixed and lets sweeps run long. See [Ping monitor capacity](OPERATIONS.md#ping-monitor-capacity). |
+| `PING_MONITOR_MAX_CONCURRENCY` | twice the batch size | The most devices pinged at once on the loosest rules. One `ping` process each. |
 | `DISCOVERY_SCAN_TIMEOUT` | `300000` | Milliseconds allowed per nmap run. |
 | `SSH_PORT` | `22` | SSH CLI transport (AOS-S, Junos fallback, Cisco IOS/IOS-XE). |
 | `NETCONF_PORT` | `830` | Junos NETCONF. |
