@@ -392,6 +392,8 @@ Cloud planes configure APs (and much else) **above the device**: Mist org/site o
 
 ### Restore (not built; direction)
 
+*Planned for 0.9.3 or later (decided 2026-11-12); the work breakdown, safety model and phases are item 20 in `ROADMAP_AND_TODO.md`. Cloud writes are deferred until guardrails of equal strength exist, not ruled out.*
+
 Nothing writes config today. When it comes, it is a `restore` operation in the transport matrix, **only** where the apply is atomic with rollback: Junos NETCONF (`load-configuration` + `commit confirmed`), and direct-managed AOS-CX REST (`PUT /fullconfigs/running-config` from the `structured` artifact, after a checkpoint). It is refused outright for `managementMode === 'cloud'` or `cloudManaged === true`. SSH paste stays a human action (not atomic; a half-applied config can lock us out). Cloud writes are a separate feature that edits provider profiles/templates, not "restore a device backup".
 
 ## 8c. Live port/PoE state (2026-10-15)

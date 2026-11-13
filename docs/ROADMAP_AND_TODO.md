@@ -50,6 +50,15 @@ Deferred past 0.9.0 (decided 2026-11-09):
 - Accepted: a moderate `uuid` advisory inside `bull` (the fix is a breaking bull major, and bull doesn't pass the affected argument).
 - Considered and not done: a browser first-run setup (a one-time token from the log), which would add new auth surface. Revisit if the installer isn't enough.
 
+**Major-feature targets** (decided 2026-11-12; the version is the earliest, not a promise):
+| Version | Feature | Where |
+|---|---|---|
+| 0.9.2 | Not chosen yet (candidates: Port Identity phase 2 for Junos/AOS-S/IOS, Meraki going live once a tester has an org) | — |
+| 0.9.3 or later | **Config restore & rollback** (direct AOS-CX, Junos first) | item 20 |
+| 0.9.4 or later | **Compliance & drift engine** | item 10 |
+| 1.0.0 or later | **Scale-out** (multiple backend instances) | item 12 |
+| 1.0.0 | **Automation engine GA** (drops the "experimental" label) | item 3b, "GA criteria" |
+
 ---
 
 ## 🔮 Future Enhancements
@@ -245,6 +254,15 @@ Deferred:
 - ⏳ The device-writing actions (reboot, configure, command, firmware) are out of scope until the restore direction (`MULTI_VENDOR_ROADMAP.md` §8b). Also not runnable: Device Status/Threshold/Webhook triggers, User Approval/Custom Script/Device Count conditions, Generate Report/Run Script actions, SMS. The old Slack/Teams/Webhook/Dashboard/Log notification subtypes left the palette (a channel covers them); a saved draft still shows its own.
 - ⏳ Alert-trigger runs are capped only by alert dedup; no per-automation rate limit yet.
 
+**GA criteria (target 1.0.0, decided 2026-11-12)**: the "experimental" badge comes off when all of these hold:
+- No palette node pretends to run: every node is runnable or removed from the palette (the parity test already enforces the registry).
+- Device-writing actions exist only on top of restore (item 20), with an approval step; none ship before it.
+- Event triggers (device status, port/PoE `DeviceEvent`s) apply a settle time, since live and cloud events are raw.
+- Guard rails: a per-automation rate limit for alert-triggered runs, a run-history retention setting in the UI, and a cap on concurrent runs.
+- Compliance outcomes (item 10) are usable as a trigger or condition.
+- Run history, cancel and failure reporting stay as they are; unattended runs speak only on failure.
+- The builder is checked on hardware-backed flows end to end, and docs describe each node.
+
 ---
 
 ### 3a. Network Map (topology from LLDP/CDP)
@@ -316,7 +334,7 @@ Scheduled configuration backups with:
 - Real-time: WebSocket events `backup:completed` / `backup:failed` / `backup:run:completed`
 
 **Deferred follow-ups (next iteration):**
-- Automated restore/rollback. Direction set 2026-10-16 (`MULTI_VENDOR_ROADMAP.md` §8b): a `restore` transport operation, **only** where the apply is atomic with rollback (Junos NETCONF `commit confirmed`; direct AOS-CX REST `PUT /fullconfigs/running-config` from the JSON artifact after a checkpoint). Hard refusal for `managementMode === 'cloud'` or `cloudManaged`. No SSH-paste restore. Admin-only, with a preview diff, an audit entry, and a pre-restore backup.
+- Automated restore/rollback (now item 20, target 0.9.3 or later). Direction set 2026-10-16 (`MULTI_VENDOR_ROADMAP.md` §8b): a `restore` transport operation, **only** where the apply is atomic with rollback (Junos NETCONF `commit confirmed`; direct AOS-CX REST `PUT /fullconfigs/running-config` from the JSON artifact after a checkpoint). Hard refusal for `managementMode === 'cloud'` or `cloudManaged`. No SSH-paste restore. Admin-only, with a preview diff, an audit entry, and a pre-restore backup.
 - Cloud configuration writes (edit Central profiles / Mist templates through the API). A separate feature from device restore, not started.
 - Central scope backups: per-device effective config (`view-type=EFFECTIVE` returns 400 on 2026-10-16) and device-level scopes are not captured. Revisit if Central documents an effective-config read.
 - S3-compatible and NFS export targets
@@ -464,16 +482,21 @@ Advanced device organization:
 
 ---
 
-### 10. Audit Log & Compliance Reporting
-**Priority**: Low
-**Status**: Not Started
+### 10. Compliance & drift engine (with audit reporting)
+**Priority**: High
+**Status**: Not Started. **Target: 0.9.4 or later** (decided 2026-11-12). Read-only, so it needs no device writes; it comes after restore (item 20) so a violation can later offer "restore the baseline".
 
-Comprehensive audit trail:
-- User action logging
-- Device configuration change history
-- API credential access logs
-- Exportable compliance reports
-- Retention policies
+Check stored configs against what they should be, and say when a device moves away from it. Builds on data NetHelper already has: versioned backups (`cli` text and `structured` JSON per device), change detection, the Configuration Change trigger, alerts, notification channels and the Activity feed.
+
+Design to settle first (plan before code):
+- **Rule model.** Per platform, over both artifact kinds: required/forbidden lines or patterns for CLI text (with `cleanConfig`-stable text, ignoring volatile lines), path/value checks for structured JSON. A rule set applies to devices by group, vendor or platform. Secrets in configs are already redacted or fingerprinted; evaluation must never log matched secret text.
+- **Baselines and drift.** A device's baseline is a chosen backup or a golden template; drift is the diff from it (reuse the unified diff), and acknowledging a deliberate change moves the baseline.
+- **Outputs.** A compliance state per device (compliant / violating / unknown, never a guess when no backup exists), a fleet view with filters, an alert rule (`config.noncompliant`, a condition cleared when fixed, via `alertService.raise`/`clear`), Activity entries, notification channels, and an automation condition node.
+- **Evaluation.** Runs when a backup finds a change (the existing `changed` event) and on a schedule; never contacts devices.
+- **Reports.** Exportable per device and fleet-wide (CSV/JSON).
+- **Audit log** (kept from the old item): user-action logging, API credential access logs, retention policies. `AuditLog` exists; widen coverage and add a viewer and export.
+
+Open questions: a rule language that works for both CLI text and JSON without becoming a scripting language; where templates live (database vs. Git mirror); whether Meraki-style settings snapshots are in scope.
 
 ---
 
@@ -494,7 +517,7 @@ Built-in themes only. Users can't define their own. Palettes are in `frontend/sr
 
 ### 12. Scale-out (larger fleets, multiple backend instances)
 **Priority**: High
-**Status**: Not Started (planned 2026-10-22)
+**Status**: Not Started (planned 2026-10-22). **Target: 1.0.0 or later** (decided 2026-11-12); start when a concrete fleet-size need appears, since nothing user-visible ships until multi-instance readiness is done.
 **Estimated effort**: Large (phased; each work item below ships on its own)
 
 **Targets**: thousands of switches and APs, 10,000s of connected network clients (end-user devices on the managed network), and at most 100–200 signed-in NetHelper users, usually far fewer. NetHelper stores no wireless clients (the on-demand address lookup reads them); wired clients on switch ports are stored by Port Identity (item 19), bounded by ports because uplinks and AP ports keep only a count.
@@ -682,6 +705,27 @@ The primary/secondary partitions, the default image and the booted image used to
 - Phase 2 (design first): push a note's label to the port description (AOS-CX REST, Mist, Junos/AOS-S/IOS direct); NetHelper's first write to devices.
 - Whether viewers should see 802.1X user names (today every role does).
 
+### 20. Config restore & rollback
+**Priority**: High
+**Status**: Not Started. **Target: 0.9.3 or later** (decided 2026-11-12). The first write path in NetHelper, so the largest blast radius; plan and review before code. Architecture direction: `MULTI_VENDOR_ROADMAP.md` §8b "Restore".
+
+Makes backups actionable: put a stored config back on a device, safely. Scope for the first release: **direct-managed AOS-CX (REST) and Junos (NETCONF)** only, the two transports where the apply is atomic with rollback.
+
+**Safety model** (every item is a requirement, not a nicety):
+- **Preview first.** A restore shows the diff between the device's current config (read fresh, not the last backup) and the chosen backup, and nothing is sent until it is confirmed.
+- **Pre-restore backup**, taken and verified before any write; a restore refuses to start without it.
+- **Atomic with a way back.** Junos: `load-configuration` then `commit confirmed <minutes>`, and an explicit confirm after NetHelper re-checks reachability. AOS-CX: a checkpoint before `PUT /fullconfigs/running-config`, rolled back if the device stops answering. If the device can't be reached afterward, the timer or rollback does the recovery, not NetHelper.
+- **Lockout protection.** Refuse a config that would drop the management address, the credential's account or the transport NetHelper uses, where that can be detected; otherwise rely on the timer.
+- **Admin-only**, an `AuditLog` entry per attempt (who, device, backup, result), a Restore Execution row, `backup`-style events over Socket.io, and an alert on a failed or rolled-back restore.
+- **Hard refusals**: `managementMode === 'cloud'` or `cloudManaged`; a platform without an atomic apply (AOS-S, IOS over SSH paste) until a safe mechanism is designed. Cisco IOS `configure replace` (with a `reload in` fallback) and AOS-S are candidates for a later phase, each needing hardware proof.
+- **Never restore a redacted artifact.** Cloud-scope bundles carry fingerprints in place of secrets and are not restorable; a device backup that lacks secrets (Junos hides some hierarchies, recorded in `ConfigBackup.warning`) is refused or restored only with the omission shown in the preview.
+
+**Phases**: (1) restore preview/diff and the pre-restore backup, no write; (2) Junos NETCONF apply with confirmed commit; (3) AOS-CX REST apply with checkpoint; (4) automation node ("Restore Config", approval step) and the compliance engine's "restore baseline" (item 10); (5) later: IOS, AOS-S, and cloud writes.
+
+**Cloud writes** (Central profiles, Mist templates) stay **deferred**, not rejected (decided 2026-11-12): revisit only once restore has run on devices without incident and there are guardrails of equal strength (preview, backup of the cloud object, scope limits, audit, an undo). They are a separate feature from restoring a device backup.
+
+**Testing**: destructive tests on the maintainer's lab devices of every type (AOS-CX 6200F/6300F, Junos lab gear, the Catalyst 3560E), including: a restore that succeeds, one that loses the management path and must roll back by itself, one interrupted mid-apply, and a refused cloud-managed device. First contact with hardware is expected to change response shapes, so each phase records findings in `docs/hardware/`.
+
 ---
 
 ## ✅ Completed Items
@@ -696,5 +740,5 @@ The old per-tier backlogs (`backend_todo.txt` / `frontend_todo.txt`, dated March
 
 ---
 
-**Last Updated**: 2026-11-10 (0.9.0 release)
+**Last Updated**: 2026-11-12 (major-feature targets for 0.9.3 to 1.0.0)
 **Maintained By**: Development Team
