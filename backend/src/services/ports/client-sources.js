@@ -9,9 +9,14 @@
 const { resolveTransport } = require('../../utils/transport-router');
 const { isCxRestCapable, detectPlatform } = require('../../utils/device-platform');
 
+// Platforms whose client tables a direct transport can read (client-readers.js).
+const DEVICE_REST_READERS = new Set(['junos']);
+const SSH_READERS = new Set(['aos-s', 'ios-xe', 'junos']);
+
 /**
- * What a client read of this switch would try, and why a source can't be.
- * Shared by the collector, the Ports view and "Read now".
+ * What a client read of this switch would try, in order, and why a source
+ * can't be. Sources: `device-rest` (AOS-CX REST, Junos NETCONF), `ssh`
+ * (AOS-S, IOS; Junos only when NETCONF is off), `cloud`.
  * @param device         Device row (type, vendor, platform, model, managementMode, ipAddress)
  * @param hasCredential  a device credential is linked
  * @returns {{ supported: boolean, platform: string|null, sources: { source, ready, note }[] }}
@@ -20,14 +25,19 @@ function clientSourcePlan(device, { hasCredential = false } = {}) {
   const transports = resolveTransport(device, 'clients');
   const platform = detectPlatform(device) || null;
   if (!transports.length) return { supported: false, platform, sources: [] };
+  const unconfigured = !device.ipAddress || !hasCredential ? 'needs an IP address and a linked device credential' : null;
   const sources = [];
-  if (transports.includes('device-rest')) {
-    let note = null;
-    if (!isCxRestCapable(device)) note = `no client-table reader for platform "${platform || 'unknown'}" yet`;
-    else if (!device.ipAddress || !hasCredential) note = 'needs an IP address and a linked device credential';
-    sources.push({ source: 'device-rest', ready: !note, note });
+  for (const transport of transports) {
+    if (transport === 'cloud') {
+      sources.push({ source: 'cloud', ready: true, note: null });
+      continue;
+    }
+    const hasReader = transport === 'device-rest'
+      ? isCxRestCapable(device) || DEVICE_REST_READERS.has(platform)
+      : SSH_READERS.has(platform);
+    const note = hasReader ? unconfigured : `no client-table reader for platform "${platform || 'unknown'}" yet`;
+    sources.push({ source: transport, ready: !note, note });
   }
-  if (transports.includes('cloud')) sources.push({ source: 'cloud', ready: true, note: null });
   return { supported: true, platform, sources };
 }
 

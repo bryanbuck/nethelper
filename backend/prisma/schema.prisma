@@ -950,7 +950,19 @@ model PortClient {
   @@index([ip])
 }
 
-// Per device and source (device-rest | cloud): when its ports were last read,
+// Port Identity collection settings (single row; Settings -> Data collection).
+// No row = the PORT_CLIENTS_ENABLED / PORT_CLIENT_INTERVAL defaults.
+// PORT_CLIENTS_ENABLED=false on the server is a hard off whatever this says.
+model PortClientConfig {
+  id          String   @id @default(uuid())
+  enabled     Boolean  @default(true)
+  intervalMs  Int      @default(1800000)
+  updatedById String? // plain column: nothing to hand over when the user is deleted
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+}
+
+// Per device and source (device-rest | ssh | cloud): when its ports were last read,
 // whether that worked, and per-port counts (uplinks keep a count, not clients).
 model PortReadState {
   id            String    @id @default(uuid())

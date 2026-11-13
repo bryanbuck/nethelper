@@ -1,0 +1,12 @@
+Port     Name       Status  Config-mode   Speed    Type       Tagged Untagged
+  -------- ---------- ------- ------------- -------- ---------- ------ --------
+  1                   Up      Auto          1000FDx  100/1000T  No     254     
+  2                   Up      Auto          1000FDx  100/1000T  No     110     
+  3                   Up      Auto          1000FDx  100/1000T  110    101     
+  4                   Up      Auto          1000FDx  100/1000T  No     110     
+  5                   Up      Auto          1000FDx  100/1000T  multi  110     
+  6                   Down    Auto          1000FDx  100/1000T  No     101     
+  7                   Up      Auto          1000FDx  100/1000T  No     101     
+  8                   Up      Auto          1000FDx  100/1000T  101    No      
+  9                   Down                                      No     101     
+  10                  Down                                      No     101

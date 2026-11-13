@@ -21,7 +21,30 @@ export const SOURCES = {
   'mac-table': 'Switch MAC table',
   lldp: 'LLDP',
   'cloud-wired': 'Cloud',
-  arp: 'ARP'
+  arp: 'ARP',
+  'dhcp-snooping': 'DHCP snooping'
+}
+
+/**
+ * The PoE chip for a port the switch is powering (or refusing to power), from
+ * the Ports view's `poe` ({ status, pdClass, powerW }); null otherwise.
+ */
+export function poeChip(poe) {
+  if (!poe?.status) return null
+  const cls = poe.pdClass != null && poe.pdClass !== '' ? `class ${poe.pdClass}` : null
+  if (poe.status === 'delivering') {
+    const w = typeof poe.powerW === 'number' && poe.powerW > 0 ? `${poe.powerW.toFixed(1)} W` : null
+    return {
+      label: w ? `PoE ${w}` : 'PoE',
+      color: 'success',
+      icon: 'mdi-flash',
+      title: ['The switch is powering the connected device', w, cls].filter(Boolean).join(', ')
+    }
+  }
+  if (/fault|denied|deny|error|overload|short/i.test(poe.status)) {
+    return { label: 'PoE fault', color: 'error', icon: 'mdi-flash-alert', title: `The switch reports a PoE fault on this port (${poe.status})` }
+  }
+  return null
 }
 
 // Derived kinds (derivePortKind) and the ones a user can set on a note.
@@ -83,7 +106,36 @@ export function portKey(name) {
 }
 
 /** Names of the read sources in the Ports tab's sentences. */
-export const READ_SOURCE_NAMES = { 'device-rest': 'the switch', cloud: 'its cloud' }
+// device-rest and ssh are both the switch's own tables (REST/NETCONF or the CLI).
+export const READ_SOURCE_NAMES = { 'device-rest': 'the switch', ssh: 'the switch', cloud: 'its cloud' }
+
+/** Why client collection is off (view.collection), or null while it is on. */
+export function collectionOffText(collection) {
+  if (!collection || collection.enabled) return null
+  return collection.reason === 'server'
+    ? 'Client collection is turned off on the server. What is shown here is what was last read.'
+    : 'Client collection is turned off in Settings. What is shown here is what was last read.'
+}
+
+const INTERVAL_CHOICES_MIN = [5, 10, 15, 30, 60, 120, 240, 360, 720, 1440]
+const intervalTitle = (min) => {
+  if (min < 60) return `${min} minutes`
+  const h = min / 60
+  return Number.isInteger(h) ? `${h} hour${h === 1 ? '' : 's'}` : `${min} minutes`
+}
+
+/**
+ * Choices for the collection interval, within the server's limits; a saved
+ * value that isn't one of the usual choices (set through the environment) is
+ * offered too, so the form never shows a blank.
+ */
+export function intervalItemsFor(currentMs, limits = null) {
+  const min = (limits?.minIntervalMs ?? 300000) / 60000
+  const max = (limits?.maxIntervalMs ?? 86400000) / 60000
+  const minutes = new Set(INTERVAL_CHOICES_MIN.filter((m) => m >= min && m <= max))
+  if (currentMs) minutes.add(Math.round(currentMs / 60000))
+  return [...minutes].sort((a, b) => a - b).map((m) => ({ value: m * 60000, title: intervalTitle(m) }))
+}
 
 /**
  * Whether the switch's connected devices can be read, from the Ports view's
@@ -103,9 +155,10 @@ export function readAvailability(sources, platformLabel = null) {
       notes: []
     }
   }
-  const notes = (sources.sources || [])
+  // Two direct transports of one switch (Junos: NETCONF, then SSH) need the same thing: say it once.
+  const notes = [...new Set((sources.sources || [])
     .filter((s) => !s.ready && s.note)
-    .map((s) => `${READ_SOURCE_NAMES[s.source] || s.source}: ${s.note}`)
+    .map((s) => `${READ_SOURCE_NAMES[s.source] || s.source}: ${s.note}`))]
   const canRead = (sources.sources || []).some((s) => s.ready)
   return {
     canRead,

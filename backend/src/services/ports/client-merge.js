@@ -114,7 +114,8 @@ function presenceObservations({ direct = null, cloud = null } = {}) {
  * Fill IP (fleet-wide ARP) and LLDP identity where still missing, and set the
  * vendor from the MAC's registered prefix (curated, then IEEE), falling back
  * to the cloud's manufacturer only when the prefix is unknown.
- * @param arpByMac     Map MAC -> ip (every routing switch's ARP, cloud IPs)
+ * @param arpByMac     Map MAC -> { ip, source 'arp'|'dhcp-snooping' } (or a plain ip):
+ *                     every switch's ARP, DHCP snooping bindings, cloud IPs
  * @param lldp         classifyPorts().lldp
  * @param vendorOf     (mac) => vendor name or null
  */
@@ -122,8 +123,9 @@ function enrich(observations, { arpByMac = new Map(), lldp = new Map(), vendorOf
   return observations.map((o) => {
     const out = { ...o, sources: [...(o.sources || [])] };
     if (!out.ip && arpByMac.has(o.mac)) {
-      out.ip = arpByMac.get(o.mac);
-      out.sources.push('arp');
+      const known = arpByMac.get(o.mac);
+      out.ip = typeof known === 'string' ? known : known.ip;
+      out.sources.push(typeof known === 'string' ? 'arp' : known.source || 'arp');
     }
     const l = lldp.get(`${normalizePortName(o.port)}|${o.mac}`);
     if (l) {

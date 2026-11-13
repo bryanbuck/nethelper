@@ -17,7 +17,7 @@
         aria-label="Filter ports"
       />
       <ActionButton
-        v-if="canEdit && availability.canRead"
+        v-if="canEdit && availability.canRead && !collectionOff"
         color="primary"
         variant="tonal"
         icon="mdi-refresh"
@@ -44,6 +44,7 @@
       />
     </v-card-text>
 
+    <v-alert v-if="collectionOff" type="info" variant="tonal" density="compact" class="mx-4 mb-2">{{ collectionOff }}</v-alert>
     <v-alert v-if="loadError" type="error" variant="tonal" density="compact" class="mx-4 mb-2">{{ loadError }}</v-alert>
 
     <v-data-table
@@ -60,6 +61,13 @@
         <span class="d-inline-flex align-center ga-1 text-no-wrap">
           <v-icon size="x-small" :color="linkColor(item)" :title="linkTitle(item)" icon="mdi-circle" />
           <strong>{{ item.label }}</strong>
+          <v-icon
+            v-if="poeChip(item.poe)"
+            size="x-small"
+            :color="poeChip(item.poe).color"
+            :icon="poeChip(item.poe).icon"
+            :title="poeChip(item.poe).title"
+          />
         </span>
       </template>
 
@@ -177,7 +185,7 @@ import { useNotificationsStore } from '@/stores/notifications'
 import { useWebSocket } from '@/composables/useWebSocket'
 import { usePhoneColumns } from '@/composables/usePhoneColumns'
 import { timeAgo } from '@/models/activity'
-import { PORT_KINDS, clientTitle, freshnessText, portKey, readAvailability, READ_SOURCE_NAMES } from '@/models/port-clients'
+import { PORT_KINDS, clientTitle, collectionOffText, poeChip, freshnessText, portKey, readAvailability, READ_SOURCE_NAMES } from '@/models/port-clients'
 import { PlatformInfo } from '@/models/vendors'
 import ActionButton from '@/components/common/ActionButton.vue'
 import PortNoteDialog from '@/components/devices/PortNoteDialog.vue'
@@ -242,11 +250,13 @@ const rows = computed(() => {
 
 const availability = computed(() => readAvailability(view.value?.sources, PlatformInfo[props.device.platform]?.label))
 
+const collectionOff = computed(() => collectionOffText(view.value?.collection))
+
 const noDataText = computed(() => {
   if (loading.value) return 'Loading ports'
   if (!view.value?.ports?.length) {
     if (availability.value.message) return availability.value.message
-    return 'No ports read yet. Ports are read from the switch (AOS-CX) or its cloud every 30 minutes.'
+    return 'No ports read yet. Ports are read from the switch or its cloud on a schedule.'
   }
   return 'No port matches'
 })
@@ -265,7 +275,7 @@ const subtitle = computed(() => {
   const { message, notes } = availability.value
   if (v.sources && !v.sources.supported) return message
   if (!v.reads.length) {
-    return message || 'Not read yet. Connected devices come from the switch\'s own MAC and ARP tables (AOS-CX, with a linked credential) or from its cloud.'
+    return message || 'Not read yet. Connected devices come from the switch\'s own MAC and ARP tables (with a linked credential) or from its cloud.'
   }
   const parts = []
   const good = v.reads.filter((r) => r.lastSuccessAt).sort((a, b) => new Date(b.lastSuccessAt) - new Date(a.lastSuccessAt))[0]
@@ -336,7 +346,8 @@ const reloadSoon = () => {
   reloadTimer = setTimeout(load, 1500)
 }
 const onPortsUpdated = (e) => {
-  if (e?.deviceId === props.device.id) reloadSoon()
+  // No device id: every switch's sightings changed (collected devices were deleted).
+  if (!e?.deviceId || e.deviceId === props.device.id) reloadSoon()
 }
 const onCollected = async () => {
   if (!reading.value) return

@@ -215,9 +215,9 @@ Generalizes `pullConfig()`'s three-way branch and `useSshTransport()` into one d
 // (an empty list means unsupported). As built, in constants/vendors.js (2026-10-16; clients 2026-11-12):
 const TRANSPORT_MATRIX = {
   'aruba/aos-cx':  { config: ['device-rest'], test: ['device-rest'], poll: ['device-rest'], live: ['device-rest'], topology: ['device-rest'], clients: ['device-rest'] },
-  'aruba/aos-s':   { config: ['ssh'], test: ['ssh'], poll: ['ssh'], live: [], topology: ['ssh'], clients: [] },
-  'juniper/junos': { config: ['device-rest', 'ssh'], test: ['device-rest', 'ssh'], poll: ['device-rest', 'ssh'], live: [], topology: ['device-rest', 'ssh'], clients: [] },  // device-rest = NETCONF
-  'cisco/ios-xe':  { config: ['ssh'], test: ['ssh'], poll: ['ssh'], live: [], topology: ['ssh'], clients: [] },
+  'aruba/aos-s':   { config: ['ssh'], test: ['ssh'], poll: ['ssh'], live: [], topology: ['ssh'], clients: ['ssh'] },
+  'juniper/junos': { config: ['device-rest', 'ssh'], test: ['device-rest', 'ssh'], poll: ['device-rest', 'ssh'], live: [], topology: ['device-rest', 'ssh'], clients: ['device-rest', 'ssh'] },  // device-rest = NETCONF
+  'cisco/ios-xe':  { config: ['ssh'], test: ['ssh'], poll: ['ssh'], live: [], topology: ['ssh'], clients: ['ssh'] },
   'cisco/meraki':  { config: [], test: [], poll: [], live: [], topology: [], clients: [] },
 };
 // managementMode === 'cloud': device-rest (when listed) then 'cloud', never ssh.
@@ -351,7 +351,7 @@ One platform id (`ios-xe`, labelled "IOS / IOS-XE") and one SSH profile serve cl
 
 **Verified** on a 3560E, IOS 15.0(1)SE2, privilege-15 login: SSH negotiation, connection test, config read stable across reads, version and identity, LLDP neighbor on the right local port. **Not yet verified on hardware:** IOS-XE, the `enable` path, a restricted login, CDP neighbors.
 
-**Next, each its own decision:** live port/PoE state over the monitor's `poll` mode (`show interfaces status`, `show power inline`; needs a held-open shell so the switch isn't logged into every interval), MAC/ARP reads for Port Identity, SNMP, and tagging discovered hosts by their `SSH-…-Cisco-…` banner (there is no Cisco OUI list).
+**Next, each its own decision:** live port/PoE state over the monitor's `poll` mode (`show interfaces status`, `show power inline`; needs a held-open shell so the switch isn't logged into every interval), SNMP, and tagging discovered hosts by their `SSH-…-Cisco-…` banner (there is no Cisco OUI list).
 
 ### Post-MVP (explicitly out of scope above)
 
@@ -744,8 +744,12 @@ default 30 minutes; `POST /devices/:id/ports/read` queues one switch):
 1. **Read** every switch over `resolveTransport(device, 'clients')`, which
    routes like topology: local REST when the device has an IP, then the cloud,
    never SSH to a cloud-managed device.
-   - AOS-CX REST: `CXSwitchAPI.getClientTables()` makes three GETs on one
-     session (interfaces, MAC table, ARP), parsed by `parsers/aos-cx-clients.js`.
+   A switch's own tables are read in **one session** by `client-readers.js`
+   `readDirect()`, which returns one shape for every platform (observations,
+   ARP, interfaces with link state and LAG members, PoE, DHCP snooping
+   bindings). The MAC table is required; the rest is best effort.
+   - AOS-CX REST: `CXSwitchAPI.getClientTables()` makes four GETs on one
+     session (interfaces, MAC table, ARP, PoE), parsed by `parsers/aos-cx-clients.js`.
      Facts: `docs/hardware/AOS_CX_NOTES.md`.
    - Each cloud's wired-client list is read **once per integration per run**
      and shared by its switches: provider `listWiredClients()`, capability
@@ -753,8 +757,23 @@ default 30 minutes; `POST /devices/:id/ports/read` queues one switch):
      `clientPages()` (shared with the address lookup; 20 pages of 1000, then a
      logged warning); Mist searches `wired_clients/search` over the last two
      intervals.
-   - Junos, AOS-S and IOS direct reads are empty rows in the matrix for now.
-2. **Fleet-wide MAC to IP** from every switch's ARP table, then the clouds'
+   - Junos NETCONF (2026-11-12): `JunosAPI.getClientTables()` sends six RPCs
+     in one session (switching table, ARP, interfaces terse and descriptions,
+     PoE, DHCP-security bindings), parsed by `parsers/junos-clients.js`. When
+     NETCONF is off, the SSH CLI runs the same commands with `| display xml`
+     and the same parser reads them. Facts: `docs/hardware/JUNOS_NOTES.md`.
+   - AOS-S and Cisco IOS/IOS-XE over SSH (2026-11-12): the `clients` commands
+     of the SSH profile in one login (`sshDeviceService.getClientTables()`),
+     parsed by `parsers/aos-s-clients.js` and `parsers/ios-clients.js`. The
+     IOS parser is spec-derived until it meets a switch.
+   - Only "NETCONF is off" falls through to the next direct transport; a
+     failed read is not retried over SSH (an unreachable switch would be
+     waited for twice), and a cloud-managed switch is never read over SSH.
+   SNMP and the AOS-S REST API were considered and left out (2026-11-12):
+   both need something configured on every switch.
+2. **Fleet-wide MAC to IP** from every switch's ARP table, then DHCP
+   snooping bindings (source `dhcp-snooping`: an access switch knows its
+   clients' leases even when the router isn't managed here), then the clouds'
    client IPs. Only the routing switch has most ARP entries, so a MAC seen on
    an access switch gets its IP from the core's ARP.
 3. **Per switch** (`client-merge.js`, then `client-aging.js`): classify ports
@@ -782,7 +801,7 @@ listing or restrict its distribution (Debian ships it in `main` as
 `ieee-data`), and asks that it be fetched from IEEE and kept current.
 
 **Failures.** A failed switch read changes no sighting. Each source records
-its own outcome in its own `PortReadState` row (`device-rest` | `cloud`): a
+its own outcome in its own `PortReadState` row (`device-rest` | `ssh` | `cloud`): a
 REST failure under `device-rest`, a cloud failure under `cloud`, also when the
 other source worked. A cloud-managed switch whose REST read fails falls back to
 its cloud, which then decides presence for that switch. A source that wasn't
@@ -794,6 +813,23 @@ platform from it, and "Read now" refuses (400) a switch with nothing to read.
 A never-successful row of an untried source is deleted. A platform with no
 client source is skipped as `unsupported`. Nullable JSON columns are written as
 SQL NULL (`Prisma.DbNull`), never JSON `null`.
+
+### PoE and settings (2026-11-12)
+
+**PoE.** Each direct reader also reports PoE per port in one vocabulary
+(`delivering`, `searching`, `disabled`, `fault`; AOS-CX's own words). Only a
+port that is delivering or faulted keeps it, in
+`PortReadState.portSummary[port].poe` (`{ status, pdClass, powerW }`). It is a
+snapshot from the last read, not the Live tab's pushed state.
+
+**On/off and interval** live in a single-row `PortClientConfig`, edited on
+Settings → Data collection (admin; `port-client-config.service.js`). With no
+row the environment values apply; `PORT_CLIENTS_ENABLED=false` is a hard off
+the page reports as "turned off on the server". A save replaces the one Bull
+repeatable job (`syncSchedule()`, also run at startup). Off means no scheduled
+run and a refused "Read now"; notes and stored sightings stay, and the Ports
+view says why through `collection: { enabled, reason }`. Deleting the
+collected sightings is a separate, explicit action that keeps notes.
 
 ### What the cloud captures showed (2026-11-10, GET-only, scrubbed fixtures)
 

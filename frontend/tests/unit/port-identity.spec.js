@@ -12,7 +12,7 @@ import portsService from '@/services/ports.service'
 import { useAuthStore } from '@/stores/auth'
 import {
   FRESHNESS, GONE_REASONS, SOURCES, PORT_KINDS, NOTE_KINDS, NOTE_KIND_ITEMS,
-  clientTitle, profileText, freshnessText, portKey, readAvailability
+  clientTitle, profileText, freshnessText, portKey, readAvailability, poeChip, collectionOffText, intervalItemsFor
 } from '@/models/port-clients'
 
 // Vuetify's data table and slide groups observe their size; jsdom has no ResizeObserver.
@@ -71,9 +71,15 @@ describe('readAvailability', () => {
     expect(readAvailability(undefined)).toEqual({ canRead: true, message: null, notes: [] })
   })
   test('a platform without a reader cannot be read, and says notes still work', () => {
-    const a = readAvailability({ supported: false, platform: 'junos', sources: [] }, 'Junos')
+    const a = readAvailability({ supported: false, platform: 'meraki', sources: [] }, 'Meraki')
     expect(a.canRead).toBe(false)
-    expect(a.message).toMatch(/can't read connected devices from Junos switches yet/)
+    expect(a.message).toMatch(/can't read connected devices from Meraki switches yet/)
+  })
+  test('two direct transports that need the same thing say it once', () => {
+    const note = 'needs an IP address and a linked device credential'
+    const a = readAvailability({ supported: true, sources: [{ source: 'device-rest', ready: false, note }, { source: 'ssh', ready: false, note }] })
+    expect(a.notes).toEqual([`the switch: ${note}`])
+    expect(a.message).toBe(`Connected devices can't be read yet (the switch: ${note}).`)
   })
   test('names what an unconfigured source needs; readable while another source is ready', () => {
     const notReady = { source: 'device-rest', ready: false, note: 'needs an IP address and a linked device credential' }
@@ -85,6 +91,34 @@ describe('readAvailability', () => {
     const withCloud = readAvailability({ supported: true, sources: [notReady, { source: 'cloud', ready: true, note: null }] })
     expect(withCloud).toMatchObject({ canRead: true, message: null })
     expect(withCloud.notes).toHaveLength(1)
+  })
+})
+
+describe('poeChip', () => {
+  test('a powered port shows its draw and class; a fault is an error; anything else is no chip', () => {
+    expect(poeChip({ status: 'delivering', pdClass: '3', powerW: 5.94 })).toMatchObject({
+      label: 'PoE 5.9 W', color: 'success', title: 'The switch is powering the connected device, 5.9 W, class 3'
+    })
+    expect(poeChip({ status: 'delivering', pdClass: null, powerW: null })).toMatchObject({ label: 'PoE' })
+    expect(poeChip({ status: 'fault' })).toMatchObject({ label: 'PoE fault', color: 'error' })
+    expect(poeChip({ status: 'searching' })).toBeNull()
+    expect(poeChip(null)).toBeNull()
+  })
+})
+
+describe('collection settings helpers', () => {
+  test('collectionOffText says where collection was turned off, and nothing while on', () => {
+    expect(collectionOffText(undefined)).toBeNull()
+    expect(collectionOffText({ enabled: true, reason: null })).toBeNull()
+    expect(collectionOffText({ enabled: false, reason: 'settings' })).toMatch(/turned off in Settings/)
+    expect(collectionOffText({ enabled: false, reason: 'server' })).toMatch(/turned off on the server/)
+  })
+  test('intervalItemsFor stays inside the limits and always offers the saved value', () => {
+    const items = intervalItemsFor(1800000, { minIntervalMs: 300000, maxIntervalMs: 86400000 })
+    expect(items[0]).toEqual({ value: 300000, title: '5 minutes' })
+    expect(items.at(-1)).toEqual({ value: 86400000, title: '24 hours' })
+    expect(items.find((i) => i.value === 3600000).title).toBe('1 hour')
+    expect(intervalItemsFor(2700000).map((i) => i.value)).toContain(2700000)
   })
 })
 
@@ -168,7 +202,7 @@ describe('DevicePortsPanel', () => {
 
   test('a switch NetHelper has no reader for says so and offers no Read now', async () => {
     vi.spyOn(portsService, 'getPorts').mockResolvedValue({
-      ...VIEW, reads: [], ports: [], sources: { supported: false, platform: 'ios-xe', sources: [] }
+      ...VIEW, reads: [], ports: [], sources: { supported: false, platform: 'meraki', sources: [] }
     })
     const wrapper = mountPanel()
     await flushPromises()

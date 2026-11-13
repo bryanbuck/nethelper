@@ -1,0 +1,160 @@
+<nc:rpc-reply xmlns:nc="urn:ietf:params:xml:ns:netconf:base:1.0" xmlns:junos="http://xml.juniper.net/junos/24.4R2.25/junos"  message-id="5">
+<poe>
+<interface-information>
+<interface-name>mge-0/0/0</interface-name>
+<interface-enabled>Enabled</interface-enabled>
+<interface-status>OFF</interface-status>
+<interface-fourpair-enabled>SS/BT</interface-fourpair-enabled>
+<interface-power-limit>15.4W</interface-power-limit>
+<interface-lldp-negotiation-power>  </interface-lldp-negotiation-power>
+<interface-priority>Low</interface-priority>
+<interface-lldp-negotiation-priority>  </interface-lldp-negotiation-priority>
+<interface-power>0.0W</interface-power>
+<interface-asterisk> </interface-asterisk>
+<interface-class>not-applicable</interface-class>
+</interface-information>
+<interface-information>
+<interface-name>mge-0/0/1</interface-name>
+<interface-enabled>Enabled</interface-enabled>
+<interface-status>OFF</interface-status>
+<interface-fourpair-enabled>SS/BT</interface-fourpair-enabled>
+<interface-power-limit>15.4W</interface-power-limit>
+<interface-lldp-negotiation-power>  </interface-lldp-negotiation-power>
+<interface-priority>Low</interface-priority>
+<interface-lldp-negotiation-priority>  </interface-lldp-negotiation-priority>
+<interface-power>0.0W</interface-power>
+<interface-asterisk> </interface-asterisk>
+<interface-class>not-applicable</interface-class>
+</interface-information>
+<interface-information>
+<interface-name>mge-0/0/2</interface-name>
+<interface-enabled>Enabled</interface-enabled>
+<interface-status>OFF</interface-status>
+<interface-fourpair-enabled>SS/BT</interface-fourpair-enabled>
+<interface-power-limit>15.4W</interface-power-limit>
+<interface-lldp-negotiation-power>  </interface-lldp-negotiation-power>
+<interface-priority>Low</interface-priority>
+<interface-lldp-negotiation-priority>  </interface-lldp-negotiation-priority>
+<interface-power>0.0W</interface-power>
+<interface-asterisk> </interface-asterisk>
+<interface-class>not-applicable</interface-class>
+</interface-information>
+<interface-information>
+<interface-name>mge-0/0/3</interface-name>
+<interface-enabled>Enabled</interface-enabled>
+<interface-status>OFF</interface-status>
+<interface-fourpair-enabled>SS/BT</interface-fourpair-enabled>
+<interface-power-limit>15.4W</interface-power-limit>
+<interface-lldp-negotiation-power>  </interface-lldp-negotiation-power>
+<interface-priority>Low</interface-priority>
+<interface-lldp-negotiation-priority>  </interface-lldp-negotiation-priority>
+<interface-power>0.0W</interface-power>
+<interface-asterisk> </interface-asterisk>
+<interface-class>not-applicable</interface-class>
+</interface-information>
+<interface-information>
+<interface-name>ge-0/0/4</interface-name>
+<interface-enabled>Enabled</interface-enabled>
+<interface-status>OFF</interface-status>
+<interface-fourpair-enabled>SS/BT</interface-fourpair-enabled>
+<interface-power-limit>15.4W</interface-power-limit>
+<interface-lldp-negotiation-power>  </interface-lldp-negotiation-power>
+<interface-priority>Low</interface-priority>
+<interface-lldp-negotiation-priority>  </interface-lldp-negotiation-priority>
+<interface-power>0.0W</interface-power>
+<interface-asterisk> </interface-asterisk>
+<interface-class>not-applicable</interface-class>
+</interface-information>
+<interface-information>
+<interface-name>ge-0/0/5</interface-name>
+<interface-enabled>Enabled</interface-enabled>
+<interface-status>OFF</interface-status>
+<interface-fourpair-enabled>SS/BT</interface-fourpair-enabled>
+<interface-power-limit>15.4W</interface-power-limit>
+<interface-lldp-negotiation-power>  </interface-lldp-negotiation-power>
+<interface-priority>Low</interface-priority>
+<interface-lldp-negotiation-priority>  </interface-lldp-negotiation-priority>
+<interface-power>0.0W</interface-power>
+<interface-asterisk> </interface-asterisk>
+<interface-class>not-applicable</interface-class>
+</interface-information>
+<interface-information>
+<interface-name>ge-0/0/6</interface-name>
+<interface-enabled>Enabled</interface-enabled>
+<interface-status>OFF</interface-status>
+<interface-fourpair-enabled>SS/BT</interface-fourpair-enabled>
+<interface-power-limit>15.4W</interface-power-limit>
+<interface-lldp-negotiation-power>  </interface-lldp-negotiation-power>
+<interface-priority>Low</interface-priority>
+<interface-lldp-negotiation-priority>  </interface-lldp-negotiation-priority>
+<interface-power>0.0W</interface-power>
+<interface-asterisk> </interface-asterisk>
+<interface-class>not-applicable</interface-class>
+</interface-information>
+<interface-information>
+<interface-name>ge-0/0/7</interface-name>
+<interface-enabled>Enabled</interface-enabled>
+<interface-status>OFF</interface-status>
+<interface-fourpair-enabled>SS/BT</interface-fourpair-enabled>
+<interface-power-limit>15.4W</interface-power-limit>
+<interface-lldp-negotiation-power>  </interface-lldp-negotiation-power>
+<interface-priority>Low</interface-priority>
+<interface-lldp-negotiation-priority>  </interface-lldp-negotiation-priority>
+<interface-power>0.0W</interface-power>
+<interface-asterisk> </interface-asterisk>
+<interface-class>not-applicable</interface-class>
+</interface-information>
+<interface-information>
+<interface-name>ge-0/0/8</interface-name>
+<interface-enabled>Enabled</interface-enabled>
+<interface-status>OFF</interface-status>
+<interface-fourpair-enabled>SS/BT</interface-fourpair-enabled>
+<interface-power-limit>15.4W</interface-power-limit>
+<interface-lldp-negotiation-power>  </interface-lldp-negotiation-power>
+<interface-priority>Low</interface-priority>
+<interface-lldp-negotiation-priority>  </interface-lldp-negotiation-priority>
+<interface-power>0.0W</interface-power>
+<interface-asterisk> </interface-asterisk>
+<interface-class>not-applicable</interface-class>
+</interface-information>
+<interface-information>
+<interface-name>ge-0/0/9</interface-name>
+<interface-enabled>Enabled</interface-enabled>
+<interface-status>OFF</interface-status>
+<interface-fourpair-enabled>SS/BT</interface-fourpair-enabled>
+<interface-power-limit>15.4W</interface-power-limit>
+<interface-lldp-negotiation-power>  </interface-lldp-negotiation-power>
+<interface-priority>Low</interface-priority>
+<interface-lldp-negotiation-priority>  </interface-lldp-negotiation-priority>
+<interface-power>0.0W</interface-power>
+<interface-asterisk> </interface-asterisk>
+<interface-class>not-applicable</interface-class>
+</interface-information>
+<interface-information>
+<interface-name>ge-0/0/10</interface-name>
+<interface-enabled>Enabled</interface-enabled>
+<interface-status>OFF</interface-status>
+<interface-fourpair-enabled>SS/BT</interface-fourpair-enabled>
+<interface-power-limit>15.4W</interface-power-limit>
+<interface-lldp-negotiation-power>  </interface-lldp-negotiation-power>
+<interface-priority>Low</interface-priority>
+<interface-lldp-negotiation-priority>  </interface-lldp-negotiation-priority>
+<interface-power>0.0W</interface-power>
+<interface-asterisk> </interface-asterisk>
+<interface-class>not-applicable</interface-class>
+</interface-information>
+<interface-information>
+<interface-name>ge-0/0/11</interface-name>
+<interface-enabled>Enabled</interface-enabled>
+<interface-status>OFF</interface-status>
+<interface-fourpair-enabled>SS/BT</interface-fourpair-enabled>
+<interface-power-limit>15.4W</interface-power-limit>
+<interface-lldp-negotiation-power>  </interface-lldp-negotiation-power>
+<interface-priority>Low</interface-priority>
+<interface-lldp-negotiation-priority>  </interface-lldp-negotiation-priority>
+<interface-power>0.0W</interface-power>
+<interface-asterisk> </interface-asterisk>
+<interface-class>not-applicable</interface-class>
+</interface-information>
+</poe>
+</nc:rpc-reply>

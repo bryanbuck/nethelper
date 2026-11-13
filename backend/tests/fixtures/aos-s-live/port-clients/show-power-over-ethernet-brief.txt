@@ -1,0 +1,18 @@
+Status and Configuration Information
+
+  Available: 136 W  Used: 0 W  Remaining: 136 W
+
+ PoE    Pwr  Pwr      Pre-std Alloc Alloc  PSE Pwr PD Pwr  PoE Port     PLC PLC 
+ Port   Enab Priority Detect  Cfg   Actual Rsrvd   Draw    Status       Cls Type
+ ------ ---- -------- ------- ----- ------ ------- ------- ------------ --- ----
+ 1      Yes  low      off     usage usage  0.0 W   0.0 W   Searching    0    -  
+ 2      Yes  low      off     usage usage  0.0 W   0.0 W   Searching    0    -  
+ 3      Yes  low      off     usage usage  0.0 W   0.0 W   Searching    0    -  
+ 4      Yes  low      off     usage usage  0.0 W   0.0 W   Searching    0    -  
+ 5      Yes  low      off     usage usage  0.0 W   0.0 W   Searching    0    -  
+ 6      Yes  low      off     usage usage  0.0 W   0.0 W   Searching    0    -  
+ 7      Yes  low      off     usage usage  0.0 W   0.0 W   Searching    0    -  
+ 8      Yes  low      off     usage usage  0.0 W   0.0 W   Searching    0    -  
+
+
+ Refer to command's help option for field definitions
