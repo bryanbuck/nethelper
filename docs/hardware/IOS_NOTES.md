@@ -55,7 +55,11 @@ version 15.0
 
 ## For later features
 
-Captured for the live-state and port-identity work, not used yet: `show interfaces status` (fixed-width; `Vlan` is a number, `trunk` or `routed`), `show power inline` (per-port admin/oper/watts/class and the budget line), `show mac address-table` and `show ip arp`.
+`show interfaces status` (fixed-width; `Vlan` is a number, `trunk` or `routed`) and `show power inline` (per-port admin/oper/watts/class and the budget line) were captured on 2026-11-11 for the live-state work, which is still to come.
+
+## Port Identity (not yet run on a switch)
+
+Port Identity reads IOS in one SSH session (`services/ports/parsers/ios-clients.js`, built 2026-11-12): `show mac address-table`, `show ip arp`, `show interfaces status`, `show interfaces description` (the status table cuts names at 18 characters), `show etherchannel summary`, `show power inline`, `show ip dhcp snooping binding`. **Only the status and PoE tables are from this switch; the rest follows Cisco's command reference**, because the 3560E could not be reached when the reader was built. To check on first contact: the MAC table's layout on this release (and that `CPU` entries are the only non-port rows), `Incomplete` ARP rows, the EtherChannel member list wrapping onto a second line, and that privilege 15 isn't needed for these `show` commands.
 
 ## What IOS does not have
 

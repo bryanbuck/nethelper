@@ -176,6 +176,7 @@ class PortViewService {
         macCount: summary?.macCount ?? null,
         uplink: summary?.uplink ?? false,
         ap: summary?.ap ?? null,
+        poe: summary?.poe ?? null,
         kind: aging.derivePortKind({ note, summary, clients: rows, observingSince, now }),
         note: noteView(note),
         expected: expectedMac ? { mac: expectedMac, present: live.some((c) => c.mac === expectedMac) } : null,
@@ -203,6 +204,7 @@ class PortViewService {
       },
       sources: this.sourcePlan(device),
       intervalMs: portClientService.intervalMs,
+      collection: { ...portClientService.collection },
       lastSuccessAt,
       observingSince,
       reads: states.map((s) => ({

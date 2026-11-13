@@ -8,6 +8,30 @@ const swStudioArp = require('../fixtures/aos-cx-live/port-clients/sw-studio-arp.
 const swStudioIfaces = require('../fixtures/aos-cx-live/port-clients/sw-studio-interfaces.json');
 const centralClients = require('../fixtures/central-live/clients.json');
 const { Prisma } = require('@prisma/client');
+const fs = require('fs');
+const path = require('path');
+
+const fixture = (dir, name) => fs.readFileSync(path.join(__dirname, '../fixtures', dir, 'port-clients', name), 'utf8');
+const aosS = (name) => fixture('aos-s-live', name);
+const junos = (name) => fixture('junos-live', name);
+const AOS_S_TABLES = {
+  macs: aosS('show-mac-address.txt'),
+  arp: aosS('show-arp.txt'),
+  status: aosS('show-interfaces-status.txt'),
+  names: aosS('show-name.txt'),
+  trunks: aosS('show-trunks.txt'),
+  poe: aosS('show-power-over-ethernet-brief.txt'),
+  dhcp: aosS('show-dhcp-snooping-binding.txt'),
+};
+const JUNOS_TABLES = {
+  macs: junos('ethernet-switching-table.xml'),
+  arp: junos('arp-table.xml'),
+  interfaces: junos('interfaces-terse.xml'),
+  descriptions: junos('interfaces-descriptions.xml'),
+  poe: junos('poe-interface.xml'),
+  dhcp: junos('dhcp-security-binding.xml'),
+  errors: {},
+};
 
 const serialOf = (name) => centralClients.items.find((i) => i.connectedTo === name).connectedDeviceSerial;
 
@@ -18,12 +42,16 @@ const mockPrisma = {
   portClient: {
     findMany: jest.fn(async () => []), update: jest.fn(async () => ({})), updateMany: jest.fn(), createMany: jest.fn(),
   },
-  portReadState: { upsert: jest.fn(async () => ({})), deleteMany: jest.fn(async () => ({ count: 0 })) },
+  portReadState: {
+    upsert: jest.fn(async () => ({})), deleteMany: jest.fn(async () => ({ count: 0 })), updateMany: jest.fn(async () => ({ count: 0 })),
+  },
   $executeRaw: jest.fn(async () => 0),
 };
 mockPrisma.$transaction = jest.fn(async (fn) => fn(mockPrisma));
 
 const mockCx = { getClientTables: jest.fn() };
+const mockSsh = { getClientTables: jest.fn() };
+const mockJunos = { getClientTables: jest.fn() };
 const mockProvider = {
   integration: { id: 'int-central' },
   label: 'Aruba Central',
@@ -38,6 +66,8 @@ jest.mock('../../src/services/settings.service', () => ({
 jest.mock('../../src/services/device-poller.service', () => ({
   withCxSession: jest.fn(async (device, creds, fn) => fn(mockCx)),
 }));
+jest.mock('../../src/services/ssh-device.service', () => mockSsh);
+jest.mock('../../src/services/device-api/junos-api', () => jest.fn(() => mockJunos));
 jest.mock('../../src/services/cloud-providers/cloud-provider-factory', () => ({
   forDevice: jest.fn(async () => mockProvider),
 }));
@@ -59,6 +89,13 @@ const mgmt = {
 const directAosS = {
   id: 'd-aoss', name: 'Lab-2930', type: 'switch', vendor: 'aruba', platform: 'aos-s', managementMode: 'direct', ipAddress: '10.0.0.4',
 };
+const directJunos = {
+  id: 'd-ex', name: 'EX-1', type: 'switch', vendor: 'juniper', platform: 'junos', managementMode: 'direct', ipAddress: '10.0.0.5',
+};
+// A platform with no client source at all.
+const noReader = {
+  id: 'd-mx', name: 'MX-1', type: 'switch', vendor: 'cisco', platform: 'meraki', managementMode: 'direct', ipAddress: '10.0.0.6',
+};
 
 function setDevices(switches) {
   mockPrisma.device.findMany.mockImplementation(async ({ where }) => (where.type === 'switch' ? switches : []));
@@ -68,15 +105,19 @@ beforeEach(() => {
   jest.clearAllMocks();
   mockCx.getClientTables.mockResolvedValue({ interfaces: swStudioIfaces, macs: swStudioMacs, arp: swStudioArp });
   mockProvider.listWiredClients.mockImplementation(async () => parseCentralWiredClients(centralClients.items, new Date()));
+  mockSsh.getClientTables.mockResolvedValue(AOS_S_TABLES);
+  mockJunos.getClientTables.mockResolvedValue(JUNOS_TABLES);
 });
 
 describe('collectAll', () => {
   it('reads AOS-CX over REST, a Central-only switch from the cloud, and skips what has no source', async () => {
-    setDevices([studio, mgmt, directAosS]);
+    setDevices([studio, mgmt, noReader]);
     const summary = await service.collectAll({ trigger: 'manual' });
 
     expect(summary).toMatchObject({ total: 3, ok: 2, skipped: 1, failed: 0 });
-    expect(summary.results.find((r) => r.name === 'Lab-2930')).toMatchObject({ status: 'unsupported' });
+    expect(summary.results.find((r) => r.name === 'MX-1')).toMatchObject({ status: 'unsupported' });
+    // A Central-managed AOS-S switch is never read over SSH.
+    expect(mockSsh.getClientTables).not.toHaveBeenCalled();
     // One cloud read for the run, shared by both cloud-managed switches.
     expect(mockProvider.listWiredClients).toHaveBeenCalledTimes(1);
 
@@ -143,6 +184,94 @@ describe('collectAll', () => {
   });
 });
 
+describe('direct reads of AOS-S and Junos', () => {
+  const rowsOf = (id) => mockPrisma.portClient.createMany.mock.calls.map(([a]) => a.data).find((rows) => rows[0].deviceId === id);
+  const stateOf = (id) => mockPrisma.portReadState.upsert.mock.calls.map(([a]) => a.create).find((c) => c.deviceId === id);
+
+  it('reads a direct AOS-S switch over SSH: clients, IPs from its ARP, every port listed', async () => {
+    setDevices([directAosS]);
+    const summary = await service.collectAll();
+
+    expect(summary.results[0]).toMatchObject({ status: 'ok', source: 'SSH', clients: 12 });
+    expect(mockSsh.getClientTables).toHaveBeenCalledTimes(1);
+    const rows = rowsOf('d-aoss');
+    expect(rows.filter((r) => r.port === '7')).toHaveLength(4);
+    expect(rows.find((r) => r.port === '3')).toMatchObject({ vlan: 101, ip: '10.20.1.25', state: 'present' });
+    expect(rows.find((r) => r.port === '3').sources).toEqual(['arp', 'mac-table']);
+    const state = stateOf('d-aoss');
+    expect(state).toMatchObject({ source: 'ssh', error: null });
+    expect(state.portSummary['6']).toMatchObject({ macCount: 0, linkUp: false, label: '6' });
+    expect(state.portSummary['7']).toMatchObject({ macCount: 4, linkUp: true });
+  });
+
+  it('a switch that refuses the MAC table command is a failed read under ssh', async () => {
+    setDevices([directAosS]);
+    mockSsh.getClientTables.mockResolvedValueOnce({ ...AOS_S_TABLES, macs: 'Invalid input: mac-address' });
+    const summary = await service.collectAll();
+
+    expect(summary).toMatchObject({ ok: 0, failed: 1 });
+    expect(mockPrisma.portClient.createMany).not.toHaveBeenCalled();
+    expect(mockPrisma.portReadState.upsert).toHaveBeenCalledWith(expect.objectContaining({
+      create: expect.objectContaining({ deviceId: 'd-aoss', source: 'ssh', error: expect.stringContaining('MAC address table') }),
+    }));
+  });
+
+  it('reads Junos over NETCONF and leaves SSH alone', async () => {
+    setDevices([directJunos]);
+    const summary = await service.collectAll();
+
+    expect(summary.results[0]).toMatchObject({ status: 'ok', source: 'Junos NETCONF', clients: 1 });
+    expect(mockSsh.getClientTables).not.toHaveBeenCalled();
+    expect(rowsOf('d-ex')[0]).toMatchObject({ port: 'ge-0/0/11', vlan: 1, ip: '10.20.10.1' });
+    expect(stateOf('d-ex')).toMatchObject({ source: 'device-rest' });
+    expect(Object.keys(stateOf('d-ex').portSummary)).toHaveLength(12);
+  });
+
+  it('falls back to the SSH CLI only when NETCONF is off', async () => {
+    setDevices([directJunos]);
+    mockJunos.getClientTables.mockRejectedValueOnce(Object.assign(new Error('subsystem refused'), { code: 'NETCONF_UNAVAILABLE' }));
+    mockSsh.getClientTables.mockResolvedValueOnce({
+      macs: junos('cli-ethernet-switching-table.xml'), arp: junos('cli-arp-table.xml'), interfaces: junos('cli-interfaces-terse.xml'),
+    });
+    const summary = await service.collectAll();
+
+    expect(summary.results[0]).toMatchObject({ status: 'ok', source: 'SSH', clients: 1 });
+    expect(stateOf('d-ex')).toMatchObject({ source: 'ssh', error: null });
+    // NETCONF being off is a note, not a failure filed under device-rest.
+    expect(mockPrisma.portReadState.upsert).toHaveBeenCalledTimes(1);
+  });
+
+  it('does not retry an unreachable Junos switch over SSH', async () => {
+    setDevices([directJunos]);
+    mockJunos.getClientTables.mockRejectedValueOnce(new Error('connect ETIMEDOUT'));
+    const summary = await service.collectAll();
+
+    expect(summary).toMatchObject({ ok: 0, failed: 1 });
+    expect(mockSsh.getClientTables).not.toHaveBeenCalled();
+    expect(mockPrisma.portReadState.upsert).toHaveBeenCalledWith(expect.objectContaining({
+      create: expect.objectContaining({ source: 'device-rest', error: 'connect ETIMEDOUT' }),
+    }));
+  });
+
+  it('takes an IP from a DHCP snooping binding when no ARP table has it, and stores PoE for powered ports', async () => {
+    setDevices([directAosS]);
+    mockSsh.getClientTables.mockResolvedValueOnce({
+      ...AOS_S_TABLES,
+      arp: 'IP ARP table\n\n  IP Address       MAC Address       Type    Port\n  ---------------  ----------------- ------- ----',
+      dhcp: `${AOS_S_TABLES.dhcp.trimEnd()}\n  ${AOS_S_TABLES.macs.match(/(\w{6}-\w{6})\s+3\s/)[1]}     10.20.1.77      101  3         85000`,
+      poe: AOS_S_TABLES.poe.replace(/( 3 .*?)0\.0 W   0\.0 W   Searching    0 /, '$16.2 W   5.9 W   Delivering   3 '),
+    });
+    await service.collectAll();
+
+    const client = rowsOf('d-aoss').find((r) => r.port === '3');
+    expect(client).toMatchObject({ ip: '10.20.1.77' });
+    expect(client.sources).toEqual(['dhcp-snooping', 'mac-table']);
+    const summary = stateOf('d-aoss').portSummary;
+    expect(summary['3'].poe).toEqual({ status: 'delivering', pdClass: '3', powerW: 5.9 });
+    expect(summary['4'].poe).toBeUndefined();
+  });
+});
+
 describe('read failures are filed under the source that failed', () => {
   // A Central-managed CX switch with no linked credential: only its cloud is tried.
   const noCredCx = { ...studio, id: 'no-cred', name: 'Lab-Edge2' };
@@ -171,11 +300,21 @@ describe('read failures are filed under the source that failed', () => {
     expect(filed).toEqual(expect.arrayContaining([['device-rest', null], ['cloud', 'Central 503']]));
   });
 
+  it('a cloud that answers again clears the error left on its row', async () => {
+    setDevices([studio]);
+    await service.collectAll();
+    expect(mockPrisma.portReadState.updateMany).toHaveBeenCalledWith({
+      where: { deviceId: 'd-studio', source: 'cloud', error: { not: null } },
+      data: expect.objectContaining({ error: null }),
+    });
+  });
+
   it('a switch with nothing to read records no failure', async () => {
-    setDevices([directAosS, { ...studio, id: 'no-cred', managementMode: 'direct' }]);
+    setDevices([noReader, { ...directAosS, id: 'no-cred' }, { ...studio, id: 'no-cred', managementMode: 'direct' }]);
     const summary = await service.collectAll();
 
-    expect(summary).toMatchObject({ ok: 0, failed: 0, skipped: 2 });
+    expect(summary).toMatchObject({ ok: 0, failed: 0, skipped: 3 });
+    expect(mockSsh.getClientTables).not.toHaveBeenCalled();
     expect(mockPrisma.portReadState.upsert).not.toHaveBeenCalled();
   });
 });
@@ -183,8 +322,25 @@ describe('read failures are filed under the source that failed', () => {
 describe('clientSourcePlan', () => {
   const { clientSourcePlan } = service;
   it('says a platform with no reader is unsupported', () => {
-    expect(clientSourcePlan({ ...directAosS, platform: 'junos', vendor: 'juniper' })).toEqual({ supported: false, platform: 'junos', sources: [] });
-    expect(clientSourcePlan({ ...directAosS, platform: 'ios-xe', vendor: 'cisco' })).toMatchObject({ supported: false });
+    expect(clientSourcePlan(noReader)).toEqual({ supported: false, platform: 'meraki', sources: [] });
+    // An unclassified switch: guessing a CLI dialect is worse than "unsupported".
+    expect(clientSourcePlan({ type: 'switch', vendor: 'other', managementMode: 'direct', ipAddress: '10.0.0.9' })).toMatchObject({ supported: false });
+  });
+
+  it('AOS-S and IOS are read over SSH, Junos over NETCONF with SSH behind it', () => {
+    const ready = { hasCredential: true };
+    expect(clientSourcePlan(directAosS, ready).sources).toEqual([{ source: 'ssh', ready: true, note: null }]);
+    expect(clientSourcePlan({ ...directAosS, vendor: 'cisco', platform: 'ios-xe' }, ready).sources).toEqual([{ source: 'ssh', ready: true, note: null }]);
+    expect(clientSourcePlan(directJunos, ready).sources.map((x) => [x.source, x.ready])).toEqual([['device-rest', true], ['ssh', true]]);
+    expect(clientSourcePlan(directAosS).sources).toEqual([
+      { source: 'ssh', ready: false, note: 'needs an IP address and a linked device credential' },
+    ]);
+  });
+
+  it('a cloud-managed switch is never offered SSH', () => {
+    expect(clientSourcePlan({ ...directAosS, managementMode: 'cloud' }, { hasCredential: true }).sources.map((x) => x.source)).toEqual(['cloud']);
+    expect(clientSourcePlan({ ...directJunos, managementMode: 'cloud' }, { hasCredential: true }).sources.map((x) => x.source))
+      .toEqual(['device-rest', 'cloud']);
   });
 
   it('names what an AOS-CX switch needs before its own tables can be read', () => {

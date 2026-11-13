@@ -31,6 +31,9 @@ const logger = debugLog.createLogger(Services.DEVICE);
 // `neighbors` (optional) lists the LLDP/CDP commands and parsers behind
 // getNeighbors() (`with` = a second command whose output the parser also
 // takes); `identity` reads the device's own LLDP chassis id/name.
+// `clients` (optional) lists the Port Identity commands behind
+// getClientTables(): the MAC table first, then ARP, interfaces, LAGs, PoE and
+// DHCP snooping, all in one session (parsers in ports/parsers/).
 // `elevate` (optional) is the command that raises a '>' login to '#', typed
 // only when the credential carries an enable secret.
 const PLATFORM_PROFILES = {
@@ -40,6 +43,15 @@ const PLATFORM_PROFILES = {
     version: 'show version',
     neighbors: [{ command: 'show lldp info remote-device detail', parse: aosSTopology.parseRemoteDetail }],
     identity: { command: 'show lldp info local-device', parse: aosSTopology.parseLocalDevice },
+    clients: [
+      { label: 'macs', command: 'show mac-address' },
+      { label: 'arp', command: 'show arp' },
+      { label: 'status', command: 'show interfaces status' },
+      { label: 'names', command: 'show name' },
+      { label: 'trunks', command: 'show trunks' },
+      { label: 'poe', command: 'show power-over-ethernet brief' },
+      { label: 'dhcp', command: 'show dhcp-snooping binding' },
+    ],
   },
   'aos-cx': {
     paging: 'no page',
@@ -56,6 +68,15 @@ const PLATFORM_PROFILES = {
     version: 'show version',
     neighbors: [{ command: 'show lldp neighbors', parse: junosTopology.parseLldpNeighborsCli }],
     identity: { command: 'show lldp local-information', parse: junosTopology.parseLocalInfoCli },
+    // The NETCONF fallback: the same tables as XML, for the same parser.
+    clients: [
+      { label: 'macs', command: 'show ethernet-switching table | display xml' },
+      { label: 'arp', command: 'show arp no-resolve | display xml' },
+      { label: 'interfaces', command: 'show interfaces terse | display xml' },
+      { label: 'descriptions', command: 'show interfaces descriptions | display xml' },
+      { label: 'poe', command: 'show poe interface | display xml' },
+      { label: 'dhcp', command: 'show dhcp-security binding | display xml' },
+    ],
   },
   // Cisco IOS and IOS-XE (Catalyst): one profile, the commands are the same
   // from IOS 12.2 to IOS-XE 17. CDP is on by default, LLDP often is not; read
@@ -70,6 +91,15 @@ const PLATFORM_PROFILES = {
     neighbors: [
       { command: 'show cdp neighbors detail', parse: iosTopology.parseCdpDetail },
       { command: 'show lldp neighbors detail', with: 'show lldp neighbors', parse: iosTopology.parseLldpDetail },
+    ],
+    clients: [
+      { label: 'macs', command: 'show mac address-table' },
+      { label: 'arp', command: 'show ip arp' },
+      { label: 'status', command: 'show interfaces status' },
+      { label: 'descriptions', command: 'show interfaces description' },
+      { label: 'etherchannel', command: 'show etherchannel summary' },
+      { label: 'poe', command: 'show power inline' },
+      { label: 'dhcp', command: 'show ip dhcp snooping binding' },
     ],
   },
   // Generic IOS-like fallback (CLI gear we could not classify)
@@ -435,6 +465,19 @@ class SshDeviceService {
       ? profile.identity.parse(outputs.identity || '')
       : { chassisId: null, sysName: null };
     return { neighbors, identity };
+  }
+
+  /**
+   * Port Identity: the raw client tables (MAC table, ARP, interfaces, LAGs,
+   * PoE, DHCP snooping) in one SSH session, keyed by the profile's labels.
+   * A command the device doesn't know answers with its error text; the
+   * parsers in services/ports/parsers/ decide what that means.
+   * @returns {Promise<Object>} { macs, arp, ... } command outputs
+   */
+  async getClientTables(device, credentials) {
+    const profile = this.resolveProfile(device);
+    if (!profile.clients) throw new Error('No client-table commands for this CLI platform');
+    return this.runCommands(device, credentials, profile.clients.map(({ label, command }) => ({ label, command })));
   }
 
   /**

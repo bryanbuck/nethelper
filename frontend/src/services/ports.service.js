@@ -54,6 +54,35 @@ class PortsService {
     }
   }
 
+  /** Settings -> Data collection (admin): { enabled, intervalMs, active, serverDisabled, limits, stored }. */
+  async getCollectionSettings() {
+    try {
+      const response = await api.get('/settings/port-clients')
+      return response.data.data
+    } catch (error) {
+      throw handleApiError(error, 'loading the collection settings')
+    }
+  }
+
+  async saveCollectionSettings(settings) {
+    try {
+      const response = await api.put('/settings/port-clients', settings)
+      return response.data.data
+    } catch (error) {
+      throw handleApiError(error, 'saving the collection settings')
+    }
+  }
+
+  /** Delete every collected sighting (notes stay): { clients, readStates }. */
+  async deleteCollectedClients() {
+    try {
+      const response = await api.delete('/settings/port-clients/clients')
+      return response.data.data
+    } catch (error) {
+      throw handleApiError(error, 'deleting the collected devices')
+    }
+  }
+
   /** Fleet-wide: { clients, notes } matching a MAC (fragment), IP, host, user, vendor or note text. */
   async search(q) {
     try {

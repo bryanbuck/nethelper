@@ -164,14 +164,16 @@ const CLOUD_PROVIDERS = {
  * guessing a CLI dialect to read a neighbor table is worse than "unsupported".
  *
  * `clients` (Port Identity, services/ports/: switch MAC/ARP tables and the
- * clouds' wired clients) routes like `topology`. Phase 1 reads AOS-CX REST and
- * the clouds; Junos/AOS-S/IOS direct reads come later (empty rows for now).
+ * clouds' wired clients) routes like `topology`: AOS-CX REST, Junos NETCONF
+ * (SSH with `| display xml` when NETCONF is off), AOS-S and IOS over SSH, and
+ * the clouds. One session per switch per run; never SSH to a cloud-managed
+ * device (services/ports/client-readers.js).
  */
 const TRANSPORT_MATRIX = {
   'aruba/aos-cx': {
     config: ['device-rest'], test: ['device-rest'], poll: ['device-rest'], live: ['device-rest'], topology: ['device-rest'], clients: ['device-rest'],
   },
-  'aruba/aos-s': { config: ['ssh'], test: ['ssh'], poll: ['ssh'], live: [], topology: ['ssh'], clients: [] },
+  'aruba/aos-s': { config: ['ssh'], test: ['ssh'], poll: ['ssh'], live: [], topology: ['ssh'], clients: ['ssh'] },
   // Junos: NETCONF (the 'device-rest' slot, served by JunosAPI) is preferred —
   // framed, structured, no CLI screen-scraping. It is NOT enabled by default on
   // Junos, so SSH follows as a fallback: a device without
@@ -183,11 +185,11 @@ const TRANSPORT_MATRIX = {
     poll: ['device-rest', 'ssh'],
     live: [],
     topology: ['device-rest', 'ssh'],
-    clients: [],
+    clients: ['device-rest', 'ssh'],
   },
   // Cisco IOS and IOS-XE (Phase 4): SSH only, one CLI profile for both. Run on
   // a 3560E (IOS 15.0(1)SE2). Topology reads CDP and LLDP.
-  'cisco/ios-xe': { config: ['ssh'], test: ['ssh'], poll: ['ssh'], live: [], topology: ['ssh'], clients: [] },
+  'cisco/ios-xe': { config: ['ssh'], test: ['ssh'], poll: ['ssh'], live: [], topology: ['ssh'], clients: ['ssh'] },
   // Meraki is cloud-only (Phase 3, not implemented). No direct transports, so a
   // Meraki row marked "direct" reports "no transport" instead of trying SSH.
   'cisco/meraki': { config: [], test: [], poll: [], live: [], topology: [], clients: [] },

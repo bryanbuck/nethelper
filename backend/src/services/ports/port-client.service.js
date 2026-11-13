@@ -2,10 +2,12 @@
  * Port Identity collector: wired clients on switch ports.
  *
  * One run (Bull job `port-clients`, every PORT_CLIENT_INTERVAL):
- *   1. read every switch over resolveTransport(device, 'clients'): AOS-CX
- *      REST MAC/ARP tables, and each cloud's wired-client list once per
- *      integration (shared by all its switches);
- *   2. build a fleet-wide MAC -> IP map from every ARP table and cloud IP;
+ *   1. read every switch over resolveTransport(device, 'clients'): its own
+ *      MAC/ARP/interface/PoE tables in one session (client-readers.js: AOS-CX
+ *      REST, Junos NETCONF, AOS-S/IOS/Junos SSH), and each cloud's
+ *      wired-client list once per integration (shared by all its switches);
+ *   2. build a fleet-wide MAC -> IP map from every ARP table, DHCP snooping
+ *      binding and cloud IP;
  *   3. per switch: classify ports (client-merge.js), pick presence (the
  *      switch's own table first, else the cloud's), enrich, then age the
  *      stored sightings (client-aging.js) and write the changes;
@@ -19,7 +21,8 @@
 const { Prisma } = require('@prisma/client');
 const { getPrisma } = require('../../config/database');
 const settingsService = require('../settings.service');
-const devicePollerService = require('../device-poller.service');
+const { readDirect } = require('./client-readers');
+const NetconfClient = require('../device-api/netconf-client');
 const CloudProviderFactory = require('../cloud-providers/cloud-provider-factory');
 const { CapabilityError } = require('../cloud-providers/errors');
 const deviceEvents = require('../device-events.service');
@@ -27,7 +30,6 @@ const { resolveTransport } = require('../../utils/transport-router');
 const { clientSourcePlan } = require('./client-sources');
 const { normalizeMac } = require('../../utils/device-key');
 const { normalizePortName } = require('../topology/neighbor');
-const { parseCxInterfaces, parseCxMacTable, parseCxArp } = require('./parsers/aos-cx-clients');
 const {
   classifyPorts, presenceObservations, enrich, linkStates,
 } = require('./client-merge');
@@ -58,7 +60,7 @@ function toDb(data) {
 
 /**
  * Nothing could be read. `errors` and `notes` are keyed by source
- * (`device-rest` | `cloud`): an error is a read that was tried and failed, a
+ * (`device-rest` | `ssh` | `cloud`): an error is a read that was tried and failed, a
  * note a source that wasn't tried (not configured, not supported).
  */
 class ReadSkip extends Error {
@@ -86,6 +88,19 @@ class PortClientService {
     this.missLimit = num(process.env.PORT_CLIENT_MISS_LIMIT, aging.DEFAULTS.missLimit);
     this.retentionDays = num(process.env.PORT_CLIENT_RETENTION_DAYS, 30);
     this.listening = false;
+    // Whether collection runs, and why not ('settings' | 'server'). Set from
+    // the saved settings by port-client-config.service.js syncSchedule().
+    this.collection = {
+      enabled: process.env.PORT_CLIENTS_ENABLED !== 'false',
+      reason: process.env.PORT_CLIENTS_ENABLED === 'false' ? 'server' : null,
+    };
+  }
+
+  /** Apply the effective settings (port-client-config.service.js). */
+  configure({ enabled, intervalMs, reason = null }) {
+    this.intervalMs = num(intervalMs, this.intervalMs);
+    this.collection = { enabled: !!enabled, reason: enabled ? null : reason };
+    if (enabled) this.start();
   }
 
   /** Subscribe to link-down events (idempotent). */
@@ -151,39 +166,29 @@ class PortClientService {
 
   /**
    * Read one switch. Never writes.
-   * @returns {{ direct: {observations, infraPorts, arp, ifaces}|null, cloud: Object[]|null,
-   *   source: 'device-rest'|'cloud', label, directError?: string, cloudError?: string }}
+   * @returns {{ direct: {observations, infraPorts, arp, ifaces, poe, bindings}|null, cloud: Object[]|null,
+   *   source: 'device-rest'|'ssh'|'cloud', label, errors: { [source]: string }, notes: { [source]: string },
+   *   directWarning?: string }}
    * @throws {ReadSkip} when nothing could be read
    */
   async readDevice(device, run) {
-    const credentials = resolveTransport(device, 'clients').includes('device-rest')
-      ? await settingsService.getDeviceCredentialsForUse(device.id)
-      : null;
+    const needsCredential = resolveTransport(device, 'clients').some((t) => t !== 'cloud');
+    const credentials = needsCredential ? await settingsService.getDeviceCredentialsForUse(device.id) : null;
     const plan = clientSourcePlan(device, { hasCredential: !!credentials });
     if (!plan.supported) {
       throw new ReadSkip(`No client source for platform "${plan.platform || 'unknown'}" yet`, 'unsupported');
     }
-    const out = { direct: null, cloud: null, notes: {} };
+    const out = {
+      direct: null, cloud: null, notes: {}, errors: {},
+    };
+    let directFailed = false;
 
     for (const { source, ready, note } of plan.sources) {
       if (!ready) {
         out.notes[source] = note;
         continue;
       }
-      if (source === 'device-rest') {
-        try {
-          const raw = await devicePollerService.withCxSession(device, credentials, (api) => api.getClientTables());
-          const ifaces = parseCxInterfaces(raw.interfaces);
-          const { observations, infraPorts } = parseCxMacTable(raw.macs, ifaces);
-          out.direct = { observations, infraPorts, arp: parseCxArp(raw.arp), ifaces };
-          out.source = 'device-rest';
-          out.label = 'AOS-CX REST';
-          if (raw.arpError) out.directWarning = `ARP: ${raw.arpError}`;
-        } catch (error) {
-          out.directError = error.message;
-          logger.warn(`port-clients: AOS-CX read failed for ${device.name}: ${error.message}`);
-        }
-      } else {
+      if (source === 'cloud') {
         try {
           const cloud = await this.cloudFor(device, run);
           if (cloud) {
@@ -195,19 +200,38 @@ class PortClientService {
           } else out.notes.cloud = 'the switch is not cloud-managed';
         } catch (error) {
           if (error instanceof CapabilityError) out.notes.cloud = error.message;
-          else out.cloudError = error.message;
+          else out.errors.cloud = error.message;
         }
+        continue;
+      }
+      // A direct transport. The next one is only a fallback for a transport
+      // the switch doesn't offer (NETCONF off), never a retry of a failure:
+      // an unreachable switch would otherwise be waited for twice.
+      if (out.direct || directFailed) {
+        out.notes[source] = out.direct ? 'not needed' : 'not tried';
+        continue;
+      }
+      try {
+        const direct = await readDirect(device, credentials, source);
+        out.direct = direct;
+        out.source = source;
+        out.label = direct.label;
+        if (direct.warnings?.length) out.directWarning = direct.warnings.join('; ');
+      } catch (error) {
+        if (error.code === NetconfClient.NETCONF_UNAVAILABLE) {
+          out.notes[source] = 'NETCONF is not enabled on the switch';
+          continue;
+        }
+        directFailed = true;
+        out.errors[source] = error.message;
+        logger.warn(`port-clients: ${source} read failed for ${device.name}: ${error.message}`);
       }
     }
 
     if (!out.direct && !out.cloud) {
-      const errors = {
-        ...(out.directError && { 'device-rest': out.directError }),
-        ...(out.cloudError && { cloud: out.cloudError }),
-      };
-      const reasons = [...Object.values(errors), ...Object.values(out.notes)];
-      throw new ReadSkip(reasons.join('; ') || 'No transport available', Object.keys(errors).length ? 'failed' : 'skipped', {
-        errors, notes: out.notes,
+      const reasons = [...Object.values(out.errors), ...Object.values(out.notes)];
+      throw new ReadSkip(reasons.join('; ') || 'No transport available', Object.keys(out.errors).length ? 'failed' : 'skipped', {
+        errors: out.errors, notes: out.notes,
       });
     }
     return out;
@@ -270,6 +294,10 @@ class PortClientService {
         ...(typeof p.linkUp === 'boolean' && { linkUp: p.linkUp }),
       };
     }
+    // PoE worth showing: a port powering its device, or refusing to.
+    for (const [key, poe] of read.direct?.poe || []) {
+      if (summary[key] && (poe.status === 'delivering' || poe.status === 'fault')) summary[key].poe = poe;
+    }
 
     const staticPorts = new Set(notes.filter((n) => n.kind === 'static').map((n) => n.port));
     const byPort = new Map();
@@ -304,11 +332,16 @@ class PortClientService {
         },
       });
     });
+    // The cloud answered too (it added identity, the switch decided presence):
+    // an error left on its row from an earlier run is over.
+    if (read.cloud && source !== 'cloud') {
+      await prisma.portReadState.updateMany({
+        where: { deviceId: device.id, source: 'cloud', error: { not: null } },
+        data: { error: null, readAt: now, lastSuccessAt: now },
+      });
+    }
     await this.recordOutcome(device, {
-      errors: {
-        ...(read.directError && source !== 'device-rest' && { 'device-rest': read.directError }),
-        ...(read.cloudError && source !== 'cloud' && { cloud: read.cloudError }),
-      },
+      errors: Object.fromEntries(Object.entries(read.errors || {}).filter(([s]) => s !== source)),
       notes: read.notes || {},
     }, now);
 
@@ -386,10 +419,16 @@ class PortClientService {
     };
     await Promise.all(Array.from({ length: Math.min(this.concurrency, switches.length) }, worker));
 
-    // 2. Fleet-wide MAC -> IP: every switch's ARP, then the clouds' client IPs.
+    // 2. Fleet-wide MAC -> IP: every switch's ARP, then DHCP snooping
+    //    bindings (an access switch knows its clients' leases even when the
+    //    router isn't one of ours), then the clouds' client IPs.
     const arpByMac = new Map();
-    for (const { read } of reads) for (const a of read?.direct?.arp || []) if (!arpByMac.has(a.mac)) arpByMac.set(a.mac, a.ip);
-    for (const { read } of reads) for (const c of read?.cloud || []) if (c.ip && !arpByMac.has(c.mac)) arpByMac.set(c.mac, c.ip);
+    const learn = (mac, ip, source) => {
+      if (mac && ip && !arpByMac.has(mac)) arpByMac.set(mac, { ip, source });
+    };
+    for (const { read } of reads) for (const a of read?.direct?.arp || []) learn(a.mac, a.ip, 'arp');
+    for (const { read } of reads) for (const b of read?.direct?.bindings || []) learn(b.mac, b.ip, 'dhcp-snooping');
+    for (const { read } of reads) for (const c of read?.cloud || []) learn(c.mac, c.ip, 'arp');
 
     // 3. Apply per switch.
     const results = [];

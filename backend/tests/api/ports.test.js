@@ -74,11 +74,19 @@ test('search needs at least 2 characters and is not taken for a device id', asyn
 test('read now refuses a switch NetHelper has no reader for, or one with nothing configured, before queueing', async () => {
   const load = jest.spyOn(portView, 'loadDevice');
   load.mockResolvedValueOnce({
-    id: D1, type: 'switch', vendor: 'juniper', platform: 'junos', managementMode: 'direct', ipAddress: '10.0.0.9',
+    id: D1, type: 'switch', vendor: 'cisco', platform: 'meraki', managementMode: 'direct', ipAddress: '10.0.0.9',
   });
   let res = await api('post', `/${D1}/ports/read`);
   expect(res.status).toBe(400);
-  expect(res.body.error).toMatch(/can't read connected devices from junos switches yet/);
+  expect(res.body.error).toMatch(/can't read connected devices from meraki switches yet/);
+
+  // Junos has two direct sources that need the same thing: said once.
+  load.mockResolvedValueOnce({
+    id: D1, type: 'switch', vendor: 'juniper', platform: 'junos', managementMode: 'direct', ipAddress: '10.0.0.9', apiCredentialId: null,
+  });
+  res = await api('post', `/${D1}/ports/read`);
+  expect(res.status).toBe(400);
+  expect(res.body.error).toBe("This switch can't be read: needs an IP address and a linked device credential");
 
   load.mockResolvedValueOnce({
     id: D1, type: 'switch', vendor: 'aruba', platform: 'aos-cx', managementMode: 'direct', ipAddress: null, apiCredentialId: null,
@@ -86,4 +94,23 @@ test('read now refuses a switch NetHelper has no reader for, or one with nothing
   res = await api('post', `/${D1}/ports/read`);
   expect(res.status).toBe(400);
   expect(res.body.error).toMatch(/needs an IP address and a linked device credential/);
+});
+
+test('read now is refused while collection is turned off', async () => {
+  const collector = require('../../src/services/ports/port-client.service');
+  const before = collector.collection;
+  jest.spyOn(portView, 'loadDevice').mockResolvedValue({
+    id: D1, type: 'switch', vendor: 'aruba', platform: 'aos-cx', managementMode: 'direct', ipAddress: '10.0.0.9', apiCredentialId: 'c1',
+  });
+  try {
+    collector.collection = { enabled: false, reason: 'settings' };
+    let res = await api('post', `/${D1}/ports/read`);
+    expect(res.status).toBe(400);
+    expect(res.body.error).toBe('Client collection is turned off in Settings');
+    collector.collection = { enabled: false, reason: 'server' };
+    res = await api('post', `/${D1}/ports/read`);
+    expect(res.body.error).toMatch(/turned off on the server/);
+  } finally {
+    collector.collection = before;
+  }
 });

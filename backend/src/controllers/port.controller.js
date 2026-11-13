@@ -3,12 +3,16 @@
  * port notes, read-now, and the fleet-wide client/note search.
  */
 const portView = require('../services/ports/port-view.service');
+const portClientService = require('../services/ports/port-client.service');
+const portClientConfig = require('../services/ports/port-client-config.service');
 const { getQueue } = require('../config/bull');
 
 const { PortError } = portView;
 
+const { ConfigError } = portClientConfig;
+
 function fail(res, next, error) {
-  if (error instanceof PortError) return res.status(error.statusCode).json({ success: false, error: error.message });
+  if (error instanceof PortError || error instanceof ConfigError) return res.status(error.statusCode).json({ success: false, error: error.message });
   return next(error);
 }
 
@@ -51,12 +55,16 @@ class PortController {
   async readNow(req, res, next) {
     try {
       const device = await portView.loadDevice(req.params.deviceId);
+      if (!portClientService.collection.enabled) {
+        const where = portClientService.collection.reason === 'server' ? 'on the server (PORT_CLIENTS_ENABLED)' : 'in Settings';
+        return res.status(400).json({ success: false, error: `Client collection is turned off ${where}` });
+      }
       const plan = portView.sourcePlan(device);
       if (!plan.supported) {
         return res.status(400).json({ success: false, error: `NetHelper can't read connected devices from ${plan.platform || 'this'} switches yet` });
       }
       if (!plan.sources.some((s) => s.ready)) {
-        const why = plan.sources.map((s) => s.note).filter(Boolean).join('; ');
+        const why = [...new Set(plan.sources.map((s) => s.note).filter(Boolean))].join('; ');
         return res.status(400).json({ success: false, error: `This switch can't be read: ${why}` });
       }
       const queue = getQueue('portClients');
@@ -68,6 +76,32 @@ class PortController {
       return res.status(202).json({ success: true, data: { jobId: job.id } });
     } catch (error) {
       return fail(res, next, error);
+    }
+  }
+
+  /** Settings -> Data collection (admin): the Port Identity collection settings. */
+  async getConfig(req, res, next) {
+    try {
+      res.json({ success: true, data: await portClientConfig.get() });
+    } catch (error) {
+      fail(res, next, error);
+    }
+  }
+
+  async saveConfig(req, res, next) {
+    try {
+      res.json({ success: true, data: await portClientConfig.save(req.body || {}, req.user.id) });
+    } catch (error) {
+      fail(res, next, error);
+    }
+  }
+
+  /** Delete every collected sighting (notes and their history stay). */
+  async purgeClients(req, res, next) {
+    try {
+      res.json({ success: true, data: await portClientConfig.purgeClients() });
+    } catch (error) {
+      fail(res, next, error);
     }
   }
 

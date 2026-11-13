@@ -25,7 +25,7 @@ const { normalizePortName } = require('../topology/neighbor');
 
 const STATES = Object.freeze(['present', 'unconfirmed', 'gone']);
 const GONE_REASONS = Object.freeze(['omitted', 'link-down', 'moved', 'port-reassigned']);
-const SOURCES = Object.freeze(['mac-table', 'lldp', 'cloud-wired', 'arp']);
+const SOURCES = Object.freeze(['mac-table', 'lldp', 'cloud-wired', 'arp', 'dhcp-snooping']);
 const PORT_KINDS = Object.freeze(['static', 'dynamic', 'uplink', 'ap', 'unused', 'idle', 'new']);
 const NOTE_KINDS = Object.freeze(['auto', 'static', 'dynamic', 'uplink', 'unused']);
 const FRESHNESS = Object.freeze(['confirmed', 'unconfirmed', 'stale', 'gone']);

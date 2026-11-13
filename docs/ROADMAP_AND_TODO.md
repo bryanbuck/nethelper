@@ -28,6 +28,8 @@ Hands-on checks that need real equipment, a real host, or a browser login, which
 - [x] **Live tab VLAN/description push on hardware** (item 3 below, done 2026-11-09): description, access VLAN, access → trunk, allowed-list-only and LAG VLAN changes made from Central all reached the Live tab within seconds (`docs/hardware/AOS_CX_NOTES.md`). Not tried: adding a port to a LAG (the automatic resubscribe).
 - [ ] **First. Application backup on a real Docker host** (item 16 below, added 2026-11-04): build the backend image (it now installs `postgresql-client-17` from the PGDG apt repo) and check `pg_dump --version` in it; Run now from Settings → App Backup against the Compose `postgres:15`; then restore that archive into a fresh stack with `docker compose run --rm backend node scripts/app-restore.js`. Bare metal was tested on the dev host (pg_dump 15) only.
 - [ ] **Junos SSH CLI fallback on hardware** (Phase 7 below): connection test, polls and a backup with NETCONF disabled.
+- [ ] **Port Identity on a Cisco IOS switch** (item 19 below, added 2026-11-12): the IOS reader was built from Cisco's documented output because the 3560E could not be reached. With the switch back: link its credential, **Read now** on its Ports tab, and compare with `show mac address-table` and `show interfaces status` on the switch (ports, VLANs, the uplink left out, descriptions). The list of things to look at is in `docs/hardware/IOS_NOTES.md`.
+- [ ] **Port Identity settings and the new readers in the UI** (item 19 below, added 2026-11-12): Settings → Data collection: turn collection off (the Ports tab says so, Read now is gone), on with another interval, and **Delete collected devices** (sightings go, notes stay, the next read refills). On a directly managed AOS-S or Junos switch with a powered device, check the PoE chip against the switch.
 - [ ] **Port Identity on real data** (item 19 below, added 2026-11-12): over a few days, check the aging on the Ports tab: a quiet client goes unconfirmed and comes back, a cable pulled ends its sighting at once, and a device moved by hand to another port shows as moved. As an operator, save, edit and clear a note and check its history; as a viewer, check the note opens read-only and **Read now** is hidden. Try **Where is…** with a MAC fragment, an IP prefix and a hostname.
 
 ---
@@ -53,7 +55,7 @@ Deferred past 0.9.0 (decided 2026-11-09):
 **Major-feature targets** (decided 2026-11-12; the version is the earliest, not a promise):
 | Version | Feature | Where |
 |---|---|---|
-| 0.9.2 | Not chosen yet (candidates: Port Identity phase 2 for Junos/AOS-S/IOS, Meraki going live once a tester has an org) | — |
+| 0.9.2 | Not chosen yet (candidate: Meraki going live once a tester has an org). Port Identity for Junos/AOS-S/IOS with its Settings toggle was built 2026-11-12 for the next beta | item 19 |
 | 0.9.3 or later | **Config restore & rollback** (direct AOS-CX, Junos first) | item 20 |
 | 0.9.4 or later | **Compliance & drift engine** | item 10 |
 | 1.0.0 or later | **Scale-out** (multiple backend instances) | item 12 |
@@ -542,7 +544,7 @@ Replace an estimate with a measured value when one exists.
 | Live monitoring | **200 devices** | Hard cap; one WebSocket per device, one process | `LIVE_MAX_CONNECTIONS` |
 | Topology collection | thousands per 6 h cycle | 4 devices in parallel; cloud neighbors read in bulk per integration | `TOPOLOGY_CONCURRENCY` (max 32), `TOPOLOGY_INTERVAL` |
 | Central client list (address lookup, Port Identity) | **20,000 clients** | Walks the whole client list sequentially, 20 pages × 1000; past the cap a warning is logged and the rest are missed | code constant (`aruba-central.provider.js` `CLIENT_MAX_PAGES`) |
-| Port Identity collection | thousands of switches per 30 min | 4 switches in parallel (three GETs each on AOS-CX); one client-list read per cloud integration per run | `PORT_CLIENT_CONCURRENCY` (max 32), `PORT_CLIENT_INTERVAL` |
+| Port Identity collection | thousands of switches per 30 min | 4 switches in parallel, one session each (four GETs on AOS-CX, six RPCs on Junos, one SSH login with about seven `show` commands on AOS-S and IOS; an SSH read is the slowest, a few seconds); one client-list read per cloud integration per run | `PORT_CLIENT_CONCURRENCY` (max 32), the interval in Settings → Data collection (`PORT_CLIENT_INTERVAL`) |
 | Mist address lookup | no client-count limit | IP-filtered searches (`limit: 20`) | — |
 | Mist API budget | 5,000 requests/hour per org | The status refresh is one paged read (1000 per page) every 5 min; per-device calls (config backups) count against the budget | `CLOUD_STATUS_INTERVAL`, `CLOUD_SYNC_INTERVAL` |
 | Mist list pagination | 100,000 items per list | 100 pages × 1000, then a logged warning | code constant (`mist.provider.js`) |
@@ -679,28 +681,36 @@ The primary/secondary partitions, the default image and the booted image used to
 
 ### 19. Port Identity (what is plugged into each switch port)
 **Priority**: High
-**Status**: ✅ Phase 1 merged 2026-11-12 for `0.9.1-beta.2` (developed on `wip/port-identity` from 2026-11-09). Architecture, aging rules and live findings: `MULTI_VENDOR_ROADMAP.md` §8g; AOS-CX table facts: `docs/hardware/AOS_CX_NOTES.md`.
+**Status**: ✅ Phase 1 merged 2026-11-12 for `0.9.1-beta.2` (developed on `wip/port-identity` from 2026-11-09). ✅ Junos/AOS-S/IOS readers, PoE, DHCP snooping IPs and the Settings toggle built 2026-11-12 on `feat/port-identity-phase2` for the next beta. Architecture, aging rules and live findings: `MULTI_VENDOR_ROADMAP.md` §8g; AOS-CX table facts: `docs/hardware/AOS_CX_NOTES.md`.
 
 **What exists**:
 - Data model: `PortNote` + `PortNoteRevision` (the user's label/location/owner/notes/kind/expected MAC, every save a revision), `PortClient` (wired-client sightings with aging), `PortReadState` (per device and source). Migrations `20261112120000_port_identity`, `20261112130000_port_client_identity`, `20261112140000_port_read_state_created`. Note: this reverses item 12's "NetHelper stores no network clients" for **wired** clients on switch ports, including the 802.1X user names and hostnames the clouds report.
-- Collector (`services/ports/`, Bull queue `port-clients`, every `PORT_CLIENT_INTERVAL`, 30 min; on by default, `PORT_CLIENTS_ENABLED=false` turns it off): AOS-CX REST MAC/ARP/interface tables, Central and Mist wired clients (one read per integration per run), fleet-wide ARP, port classes, moves, link-down from `device:event`.
+- Collector (`services/ports/`, Bull queue `port-clients`, every 30 min by default; on/off and interval in Settings → Data collection, `PORT_CLIENTS_ENABLED=false` is a hard off): each switch's own MAC/ARP/interface/PoE tables in one session (`client-readers.js`: AOS-CX REST, Junos NETCONF with the SSH CLI behind it, AOS-S and IOS over SSH), Central and Mist wired clients (one read per integration per run), fleet-wide ARP and DHCP snooping bindings, port classes, moves, link-down from `device:event`.
 - API under `/devices`: `GET /ports/search`, `GET /:id/ports`, `GET /:id/ports/:port`, operator+ `PUT|DELETE /:id/ports/:port/note` and `POST /:id/ports/read`. Socket events `ports:updated`, `ports:collected`.
 - UI: device page **Ports** tab (switches), note dialog with evidence and history, labels on the Live and Neighbors tabs, **Where is…** search on the Devices page.
 
 - **Vendor names** (2026-11-12, in beta.2): a bundled table of the IEEE registry's MA-L/MA-M/MA-S listings (`backend/src/data/oui.tsv`, ~54k prefixes, prefix + shortened name only; `utils/oui.js`, longest prefix; regenerated by `npm run oui:update`, a release step in `CONTRIBUTING.md`). `discovery.lookupVendor()` is curated label, then IEEE, so discovery, the address lookup and Port Identity all use it. The registry vendor wins over a cloud's manufacturer, which only fills an unknown prefix (the cloud's guess stays in `profile`). Licensing checked 2026-11-12: IEEE does not assert copyright in the public listing or restrict its distribution (statement quoted in Debian's `ieee-data` copyright file; Debian ships it in `main`; Wireshark and systemd bundle the same data); IEEE asks users to fetch it from IEEE and refresh it, which the script does. Credited in `README.md`.
 - **Read failures under the right source** (2026-11-12, in beta.2): each source records its own `PortReadState` row; an untried source (no IP/credential) is a note from `clientSourcePlan()` (`services/ports/client-sources.js`), returned as `sources` by the Ports view, never a stored error; never-successful rows of an untried source are deleted. The Ports tab says when a platform has no reader or a source needs configuring, and "Read now" is hidden there and refused (400) by the API.
 
-**Known limits in beta.2**:
-- On or off only through `PORT_CLIENTS_ENABLED` on the server.
-- Junos, AOS-S (direct) and IOS switches have no client reader (the Ports tab says so).
+**Built 2026-11-12 for the next beta** (`feat/port-identity-phase2`):
+- **Readers for Junos, AOS-S and IOS**, one session per switch per run, over the transports those platforms already use (decided against SNMP and the AOS-S REST API: both need per-switch setup). Junos: six NETCONF RPCs; when NETCONF is off, the same tables from the CLI with `| display xml`, read by the same parser. AOS-S and IOS: one SSH login with the `show` commands in the profile's `clients` list. The MAC table is required; ARP, interfaces, LAGs, PoE and DHCP snooping are best effort. A cloud-managed switch is never read over SSH, so AOS-S under Central stays cloud-only and a Mist EX is read over NETCONF, then Mist. A failed direct read is not retried over the next transport (only "NETCONF is off" falls through). `PortReadState.source` gained `ssh`.
+- **On hardware**: AOS-S (2930F, operator login) and Junos (EX4000, read-only class; NETCONF and the SSH fallback) were captured and read through the collector. **IOS is spec-derived**: the 3560E could not be reached (see "Waiting on the maintainer"). Facts: `docs/hardware/AOS_S_NOTES.md`, `JUNOS_NOTES.md`, `IOS_NOTES.md`.
+- **PoE per port** in `PortReadState.portSummary[port].poe` (`{ status, pdClass, powerW }`, stored only for a port that is delivering or faulted), shown as a chip on the Ports tab. All four direct platforms.
+- **DHCP snooping bindings** as an IP source after ARP (sighting source `dhcp-snooping`), for sites whose router isn't managed here.
+- **Settings → Data collection** (admin): single-row `PortClientConfig` (`enabled`, `intervalMs`; migration `20261112150000_port_client_config`), `GET`/`PUT /settings/port-clients`, `services/ports/port-client-config.service.js` `syncSchedule()` (the one repeatable job). While off: no scheduled job, "Read now" refused (400), the Ports view carries `collection: { enabled, reason }`. `DELETE /settings/port-clients/clients` deletes every sighting and read state, keeps notes and revisions, and emits `ports:updated` with `deviceId: null`.
+- Fixed on the way: a cloud's read error stayed on a switch's row after the cloud answered again.
+
+**Known limits**:
+- The IOS reader has not met a switch. LAG members, a port delivering PoE and DHCP snooping rows have not been seen on any of the three new platforms (the lab switches had none).
+- An SSH platform is signed in to once per interval, which shows in its logs and AAA accounting. The interval is the only control.
+- Junos and IOS ports have no untagged VLAN in the read (Junos terse and a trunk on IOS don't give one), so a MAC learned in several VLANs keeps the lowest.
 - Central's client list stops at 20,000 clients (logged). For a switch only Central can see (AOS-S under Central), a client past the cut is missed and then aged out.
 - Aging has run on real data for two days only (one link-down, one omitted); a client moved by hand hasn't been seen.
 
-**Next (after beta.2)**: **turn collection on or off in Settings** (about 1–1.5 days). A single-row `PortClientConfig` (`enabled`, `intervalMs`, `updatedById`), following `AppBackupConfig`. Admin-only `GET`/`PUT /settings/port-clients` (role-gates `ADMIN_ONLY`, Postman). `PORT_CLIENTS_ENABLED` / `PORT_CLIENT_INTERVAL` become the defaults for a new install, and `PORT_CLIENTS_ENABLED=false` stays a hard off, shown in the UI as "turned off on the server". A save re-syncs the Bull repeatable job (like `appBackupService.syncSchedule()`). Turning it off keeps notes and sightings: the Ports tab shows "Client collection is off" and freshness goes stale; "Read now" is refused with that reason. UI: a Port Identity card on a Settings tab (suggested: a new admin **Data collection** tab, which later also takes topology's on/off and interval). A "delete collected clients" button is deferred.
-
 **Later**:
 - Labels on the Network Map (edge tooltips, node drawer).
-- Phase 1b: Junos NETCONF, AOS-S and IOS SSH MAC/ARP parsers (spec-derived until hardware).
+- The Settings **Data collection** tab also taking the Network Map collector's on/off and interval (today `TOPOLOGY_ENABLED` / `TOPOLOGY_INTERVAL` only).
+- 802.1X / MAC-auth sessions read from directly managed switches (`show authentication sessions`, `show port-access clients`, `show dot1x interface`), for the user name the clouds give today.
 - Phase 1.5: alert rules for an unexpected or missing pinned client; an Activity category.
 - Phase 2 (design first): push a note's label to the port description (AOS-CX REST, Mist, Junos/AOS-S/IOS direct); NetHelper's first write to devices.
 - Whether viewers should see 802.1X user names (today every role does).

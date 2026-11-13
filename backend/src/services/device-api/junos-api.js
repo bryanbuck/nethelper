@@ -186,6 +186,36 @@ class JunosAPI extends BaseDeviceAPI {
   }
 
   /**
+   * Port Identity: the raw client tables in one session (parsed by
+   * ports/parsers/junos-clients.js). The switching table is required; the
+   * others are best effort (a non-PoE model or a release without
+   * dhcp-security answers with an rpc-error).
+   * @returns {Promise<{macs, arp, interfaces, descriptions, poe, dhcp, errors: Object}>} rpc-reply XML per table
+   */
+  async getClientTables() {
+    return this.withSession(async (client) => {
+      const out = { errors: {} };
+      out.macs = await client.rpc('<get-ethernet-switching-table-information/>');
+      const optional = {
+        arp: '<get-arp-table-information><no-resolve/></get-arp-table-information>',
+        interfaces: '<get-interface-information><terse/></get-interface-information>',
+        descriptions: '<get-interface-information><descriptions/></get-interface-information>',
+        poe: '<get-poe-interface-information/>',
+        dhcp: '<get-dhcp-security-binding/>',
+      };
+      for (const [key, rpc] of Object.entries(optional)) {
+        try {
+          out[key] = await client.rpc(rpc);
+        } catch (error) {
+          out[key] = '';
+          out.errors[key] = error.message;
+        }
+      }
+      return out;
+    });
+  }
+
+  /**
    * Pull the config text out of an rpc-reply.
    *
    * Junos wraps set-format output in <configuration-set> and text-format in

@@ -1,0 +1,16 @@
+Status and Counters - Port Address Table
+
+  MAC Address       Port                            VLAN
+  ----------------- ------------------------------- ----
+  005056-e1d28f     7                               101 
+  005056-105cca     7                               101 
+  005056-b92266     7                               101 
+  005056-672bdb     7                               101 
+  14abec-e92950     8                               101 
+  204c03-a54108     3                               101 
+  14abec-a42f14     2                               110 
+  4c4ab4-c8f402     5                               110 
+  4c4ab4-bc85c7     5                               110 
+  4c4ab4-cdd8c2     5                               110 
+  4cd587-b8e1cf     4                               110 
+  e4de40-4a5341     1                               254

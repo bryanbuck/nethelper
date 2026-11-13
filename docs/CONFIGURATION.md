@@ -140,11 +140,13 @@ Production writes JSON logs to stdout. Values under secret-looking keys (passwor
 
 ### Port Identity (wired clients on switch ports)
 
+On/off and the interval are also in the app: **Settings → Data collection** (admins). Once saved there, the saved values apply and `PORT_CLIENT_INTERVAL` is only the default of a new install. `PORT_CLIENTS_ENABLED=false` always wins: collection stays off and the page says it was turned off on the server.
+
 | Variable | Default | Notes |
 |---|---|---|
-| `PORT_CLIENTS_ENABLED` | `true` | Scheduled reads of switch MAC/ARP tables (AOS-CX REST) and the clouds' wired-client lists, shown on the device page's **Ports** tab. Port notes work either way. |
-| `PORT_CLIENT_INTERVAL` | `1800000` | Milliseconds between scheduled reads (30 minutes; minimum 300000). A sighting is shown as stale once the last good read is older than twice this. |
-| `PORT_CLIENT_CONCURRENCY` | `4` | Switches read at once (1–32). Each AOS-CX switch holds one REST session while it is read. |
+| `PORT_CLIENTS_ENABLED` | `true` | Reads of switch MAC/ARP tables (AOS-CX REST, Junos NETCONF, AOS-S and Cisco IOS over SSH) and the clouds' wired-client lists, shown on the device page's **Ports** tab. `false` is a hard off that Settings can't override. Port notes work either way. |
+| `PORT_CLIENT_INTERVAL` | `1800000` | Milliseconds between scheduled reads (30 minutes; minimum 300000) until an interval is saved in Settings. A sighting is shown as stale once the last good read is older than twice the interval. Every read signs in to each directly read switch once, which shows in the switch's own logs. |
+| `PORT_CLIENT_CONCURRENCY` | `4` | Switches read at once (1–32). Each switch holds one session (REST, NETCONF or SSH) while it is read. |
 | `PORT_CLIENT_MISS_LIMIT` | `2` | Reads in a row that leave out a client on a port that is still up before it shows as unconfirmed; twice this and it is gone (1–10). A link-down or a move ends it at once. |
 | `PORT_CLIENT_RETENTION_DAYS` | `30` | Gone sightings older than this are deleted, except each port's newest one. |
 

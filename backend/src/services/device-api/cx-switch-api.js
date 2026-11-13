@@ -507,7 +507,19 @@ class CXSwitchAPI extends BaseDeviceAPI {
     } catch (error) {
       arpError = error.message;
     }
-    return { interfaces, macs, arp, ...(arpError && { arpError }) };
+    // PoE per port; non-PoE models have no poe_interface resources (404).
+    let poe = {};
+    try {
+      poe = await this.makeAuthenticatedRequest(
+        'GET',
+        '/system/interfaces/*/poe_interface?depth=1&attributes=status,power_mgmt,measurements'
+      );
+    } catch (error) {
+      poe = {};
+    }
+    return {
+      interfaces, macs, arp, poe, ...(arpError && { arpError }),
+    };
   }
 
   /** LLDP neighbors on every port, normalized (see topology/neighbor.js). */

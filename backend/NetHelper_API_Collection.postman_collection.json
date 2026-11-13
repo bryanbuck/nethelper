@@ -3708,6 +3708,70 @@
           "response": []
         },
         {
+          "name": "GET /settings/port-clients",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/settings/port-clients",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "settings",
+                "port-clients"
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "PUT /settings/port-clients",
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/settings/port-clients",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "settings",
+                "port-clients"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{}"
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "DELETE /settings/port-clients/clients",
+          "request": {
+            "method": "DELETE",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/settings/port-clients/clients",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "settings",
+                "port-clients",
+                "clients"
+              ]
+            }
+          },
+          "response": []
+        },
+        {
           "name": "GET /settings/notification-channels",
           "request": {
             "method": "GET",

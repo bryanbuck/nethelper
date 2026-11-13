@@ -4,6 +4,15 @@ All notable changes to NetHelper. Versions follow [Semantic Versioning](https://
 
 ## [Unreleased]
 
+### Added
+- **Port Identity reads Junos, AOS-S and Cisco IOS switches.** The Ports tab now lists connected devices on directly managed AOS-S and Cisco IOS/IOS-XE switches (over SSH) and on Junos switches (over NETCONF, also when Mist manages them; over SSH when NETCONF is off), not only AOS-CX and the clouds. Each read is one sign-in per switch: MAC table, ARP, port names and link state, LAG members. Run against a 2930F and an EX4000; the Cisco IOS reader follows Cisco's documented output and has not met a switch yet. A cloud-managed AOS-S switch is still read only through Central.
+- **PoE on the Ports tab**: a port that is powering its device shows the draw and class, and a PoE fault is flagged (AOS-CX, AOS-S, Junos, Cisco IOS).
+- **IP addresses from DHCP snooping**: where a switch has DHCP snooping on, its bindings give connected devices an IP even when the router that holds the ARP table isn't managed by NetHelper.
+- **Settings → Data collection** (admins): turn Port Identity's collection on or off and set how often switches are read (5 minutes to 24 hours), without editing the server's environment. `PORT_CLIENTS_ENABLED=false` still turns it off for good and the page says so. While collection is off the Ports tab keeps what it has and says collection is off; labels and notes keep working. **Delete collected devices** removes every stored sighting and keeps the notes.
+
+### Fixed
+- A cloud read error stayed on a switch's Ports tab after the cloud answered again, when the switch's own tables were the source.
+
 ## [0.9.1-beta.2] — 2026-11-12
 
 ### Added

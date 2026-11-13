@@ -39,6 +39,14 @@
       </section>
     </div>
 
+    <div v-if="poe" class="mt-3">
+      <v-chip size="small" variant="tonal" :color="poe.color" :title="poe.title">
+        <v-icon start size="small" :icon="poe.icon" />
+        {{ poe.label }}
+      </v-chip>
+      <span class="text-caption text-medium-emphasis ml-2">{{ poe.title }}</span>
+    </div>
+
     <!-- Every sighting shown for the port -->
     <div v-if="port.uplink" class="text-body-2 text-medium-emphasis mt-3">
       {{ port.macCount ?? 0 }} MAC addresses pass through this port; the devices behind it are listed on the switches they connect to.
@@ -95,7 +103,7 @@
 <script setup>
 import { computed } from 'vue'
 import { timeAgo } from '@/models/activity'
-import { SOURCES, clientTitle, freshnessText, profileText } from '@/models/port-clients'
+import { SOURCES, clientTitle, freshnessText, poeChip, profileText } from '@/models/port-clients'
 import PortClientLine from '@/components/devices/PortClientLine.vue'
 
 const props = defineProps({
@@ -104,6 +112,7 @@ const props = defineProps({
 })
 defineEmits(['edit'])
 
+const poe = computed(() => poeChip(props.port.poe))
 const goneShown = computed(() => props.port.clients.filter((c) => c.state === 'gone').length)
 </script>
 
