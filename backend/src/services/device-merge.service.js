@@ -27,6 +27,10 @@ const { normalizeMac } = require('../utils/device-key');
 const { mergePortNotes } = require('./ports/port-note-merge');
 const { debugLog, Services } = require('../utils/debug-logger');
 
+// Re-pointing a busy switch's events and backups is many rows: Prisma's 5 s
+// default for an interactive transaction would roll a large merge back.
+const MERGE_TRANSACTION = { maxWait: 10000, timeout: 60000 };
+
 const logger = debugLog.createLogger(Services.DEVICE);
 
 const DEVICE_SUMMARY = {
@@ -320,7 +324,7 @@ class DeviceMergeService {
           ...(groupIds.length && { deviceGroups: { connect: groupIds.map((id) => ({ id })) } }),
         },
       });
-    });
+    }, MERGE_TRANSACTION);
 
     logger.info('Devices merged', {
       targetId,

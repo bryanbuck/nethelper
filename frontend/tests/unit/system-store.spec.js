@@ -12,7 +12,7 @@ const { appendSample, compactSample, useSystemStore } = await import('@/stores/s
 const {
   formatBytes, formatDuration, perMinute, share, peakOf,
   pingMode, formatSeconds, formatShare, shareColor, pingHeadroomText, pingTrendText,
-  formatSpan, jobNote
+  formatSpan, jobNote, slowQueryNote
 } = await import('@/models/system')
 
 const sample = (at, extra = {}) => ({
@@ -175,5 +175,14 @@ describe('scheduled work', () => {
     })
     expect(jobNote({ ...job, last: { ok: false, error: 'cloud said no' } })).toEqual({ text: 'Last run failed: cloud said no', tone: 'error' })
     expect(jobNote({ ...job, runs: 0, last: null }).text).toBe('No run has finished since the server started')
+  })
+
+  it('slow queries: quiet unless it is happening now', () => {
+    const q = { thresholdMs: 500, slowLastHour: 0, slowLastDay: 0 }
+    expect(slowQueryNote(null)).toEqual({ text: '', tone: null })
+    expect(slowQueryNote(q)).toEqual({ text: 'None over 0.5 s in the last day', tone: null })
+    expect(slowQueryNote({ ...q, slowLastDay: 4 })).toEqual({ text: 'None over 0.5 s in the last hour, 4 in the last day', tone: null })
+    expect(slowQueryNote({ ...q, slowLastHour: 2, slowLastDay: 4 })).toEqual({ text: '2 over 0.5 s in the last hour, 4 in the last day', tone: null })
+    expect(slowQueryNote({ ...q, slowLastHour: 12, slowLastDay: 40 }).tone).toBe('warning')
   })
 })

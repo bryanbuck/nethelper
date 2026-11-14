@@ -1,7 +1,10 @@
 const { PrismaClient } = require('@prisma/client');
 const logger = require('../utils/logger');
+const queryStats = require('../utils/query-stats');
+const { shorten } = require('../utils/query-stats');
 
 let prisma;
+let lastSlowLogAt = 0;
 
 /**
  * Establishes connection to the PostgreSQL database using Prisma ORM.
@@ -13,10 +16,23 @@ let prisma;
  */
 async function connectDatabase() {
   try {
+    // Queries arrive as events, not stdout lines: every one is timed for the
+    // System Status page's slow-query count (utils/query-stats.js).
     prisma = new PrismaClient({
-      log: process.env.NODE_ENV === 'development' ? ['query', 'info', 'warn', 'error'] : ['error'],
+      log: [
+        { emit: 'event', level: 'query' },
+        ...(process.env.NODE_ENV === 'development' ? ['info', 'warn', 'error'] : ['error']),
+      ],
     });
-    
+    prisma.$on('query', (event) => {
+      queryStats.record(event.query, event.duration);
+      // One log line a minute at most: a struggling database must not fill the log too.
+      if (event.duration >= queryStats.thresholdMs && Date.now() - lastSlowLogAt >= 60000) {
+        lastSlowLogAt = Date.now();
+        logger.warn(`Slow query (${event.duration} ms): ${shorten(event.query)}`);
+      }
+    });
+
     await prisma.$connect();
     logger.info('Database connected successfully');
   } catch (error) {

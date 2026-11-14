@@ -776,7 +776,7 @@ Ruled out (2026-11-13): SNMP, vendor APIs (firewalls, hypervisors), agents, and 
 
 ### 23. Scale guards: what else struggles as the fleet grows
 
-**Status**: batch 1 built 2026-11-13 on `feat/scale-guards` (cut from `feat/watched-devices`; not merged, not released). Batches 2 and 3 not started. Verified with unit tests, a Bull probe against the dev Redis, and a clean start of the dev backend; the new alerts have not fired on a real condition yet, and the System Status card has not been looked at in a browser.
+**Status**: batches 1 and 2 built 2026-11-13 on `feat/scale-guards` (cut from `feat/watched-devices`; not merged, not released). Batch 3 not started. Batch 1 verified with unit tests, a Bull probe against the dev Redis, the Scheduled work card in a browser, and one alert on a real condition: `system.disk-low` raised when a test database filled the dev VM's disk and cleared when it was dropped. The other five rules have only their unit tests.
 
 A code audit on 2026-11-13 (queues and fan-out, database, in-memory state) after the ping work (item 22). Before it, only the two ping rules and the three app-backup rules were about NetHelper's own health; everything else on System Status was display-only, and the slower half sampled only while an admin had the page open.
 
@@ -787,19 +787,26 @@ A code audit on 2026-11-13 (queues and fan-out, database, in-memory state) after
 - **Bounds on outbound work**: Aruba Central requests now time out (30 s; they had no timeout); its three open-ended paging loops stop at 1000 pages and **fail** the read instead of returning part of it (a cut inventory would make sync release the devices it left out); a 429 from Mist or Central is retried once after `Retry-After` (up to 60 s; 2 s when none is given); `POST /devices/poll` runs 4 devices at a time (was all at once); at most `DEVICE_SESSION_LIMIT` (2) short-lived sessions per device across every job (`utils/device-gate.js`, a guard that lets a caller through after `DEVICE_SESSION_MAX_WAIT_MS`); the scheduled config-backup job has one attempt and keeps 20 failed jobs (it kept every failed job in Redis and re-ran a thrown batch twice).
 - **Not covered by `job.stalled`**: config backup schedules (a cron's gaps are uneven) and automation schedules.
 
-**Batch 2 (not started): database.** From reading code only; run `EXPLAIN (ANALYZE)` on a database with history before adding any index.
-- `DeviceEvent` prune: a full scan with a `split_part` sort, an `id NOT IN (~2 × devices)` bind list, and one unbatched delete. `recordStateIfChanged` walks a device's events backwards past port events to find its last ping/cloud state; the `type` index may not serve `LIKE 'ping.%'` under the default collation.
-- `device-history.service.js` `availability()` (the watched devices list) appears to apply `distinct` in memory.
-- Sorts and filters with no index: `Execution.createdAt`, `ConfigBackup.createdAt` (fleet-wide), `Alert.firstSeenAt`/`resolvedAt`, `Device.ipAddress`/`type`, `DiscoveredDevice.ipAddress`. Port Identity's fleet search (`%LIKE%`, JSON `ILIKE`) and its prune sort the whole table.
-- Retention gaps: failed and pending `ConfigBackup`/`ScopeBackup` rows, `DiscoveryScan`/`DiscoveredDevice` (manual delete only), `Execution` rows stuck in pending/running. Config backups write a new file every run even when nothing changed.
-- No query timeout and no slow-query figure; `connection_limit` is undocumented beyond the new alert; the device-merge transaction uses Prisma's 5 s default.
+**Batch 2 (built 2026-11-13): database.** Measured with `EXPLAIN (ANALYZE)` on a throwaway database seeded with 1M device events (5,000 per busy switch), 100k each of runs, config backups and alerts, 150k port clients and 2,000 devices; the dev database (359 events) is too small to choose anything but a sequential scan. The data was synthetic: the shapes are right, the absolute times are this VM's.
+- **Indexes** (migration `20261113180000_scale_indexes`):
+  - `DeviceEvent(deviceId, type text_pattern_ops, occurredAt)`. A quiet switch's "last ping state" read walked all 5,000 of its events (67 ms cold, 5,030 pages) and is now one index entry (0.1 ms); watched-device availability for 25 devices went from 117 + 104 ms to 2.5 + 2.3 ms; the History tab's lanes use it too. The operator class is what lets `LIKE 'ping.%'` use the index under a non-C collation (checked with Prisma's prepared, parameterised form). Prisma can't state it for a btree, so `schema.prisma` shows a plain index and the class lives in the migration (no drift either way). The plain `DeviceEvent(type)` index is dropped: nothing reads events by type alone.
+  - `Execution(createdAt)`, `ConfigBackup(createdAt)`, `Alert(firstSeenAt)`, `Alert(resolvedAt)`: Run History, the fleet backup list, the Activity feed's backup and alert sources, System Status's 24 h backup count and the daily prunes were each a full scan plus sort (30–75 ms at 100k rows) and are now 0.1–2.5 ms.
+  - Creating them locks writes on each table for the build (3.3 s per million device events here); migrations run before the app starts.
+- **Not indexed, on the numbers**: `Device.ipAddress`/`type` (0.5 ms at 2,000 devices), `DiscoveredDevice` (retention fixes it instead), and Port Identity's fleet search: three sequential scans, about 0.5 s per search at 150k sightings. Only `pg_trgm` indexes would help, and an extension that may be missing on a bare-metal PostgreSQL would turn an upgrade into a failed migration. Left as is; revisit if a real install reports a slow search.
+- **`DeviceEvent` prune**: deletes in batches of 5,000 with the keep-list as one array parameter (was one delete and one bind per kept row). 336k rows went in 68 short statements; the keep-list scan stays (0.4 s per million rows, once a day).
+- **Port client prune**: looks only at rows past retention and checks each for a newer sighting on its port, instead of sorting the whole table on every collection run (763 ms → 65 ms with nothing to delete, 190 ms with 17k). Same rows chosen, compared set against set.
+- **`availability()`**: with the index the reads are cheap, so Prisma's in-memory `distinct` stays; the per-device `filter` over all events became one grouping pass.
+- **Daily housekeeping** (`services/housekeeping.service.js`): a backup, scope backup, automation run or discovery scan still pending/running a day after it began is marked failed (a stuck discovery scan refused every new scan); failed backup rows go after `BACKUP_FAILED_RETENTION_DAYS` (90); discovery scans and their hosts after `DISCOVERY_SCAN_RETENTION_DAYS` (90), the newest finished one kept.
+- **Slow queries** (`utils/query-stats.js`, `SLOW_QUERY_MS`, 500): every Prisma query is timed; System Status → PostgreSQL shows the count over the threshold in the last hour and day and the slowest five statements (placeholders, never values). Display only, no alert.
+- **Device merge** runs in a 60 s transaction (was Prisma's 5 s default). `connection_limit` and `pool_timeout` are documented in `docs/CONFIGURATION.md`.
+- **Not done**: a statement timeout (a global one would also cut the prunes and the app-backup dump short; needs a per-path design); config backups still write a new file every run even when nothing changed.
 
 **Batch 3 (not started): bursts in a mass outage or recovery.**
 - Each `alert:new`/`alert:updated` runs a `summary()` groupBy first (1000 devices offline = 1000 groupBys); memoise it for about a second.
 - Every Always-monitored device at a recovered site reconnects in the same sweep (`retryNow`); stagger like the boot connects.
 - One notification job per alert per channel (no digest) and per-device global socket broadcasts: both change a contract, design separately (item 12, work item 5).
 
-**Looked at and left**: the ping sweep's one row write per device per sweep and the hourly sync rewriting every device (within Postgres's reach; watch with the slow-query figure once it exists); whole-fleet responses (`GET /devices` without `limit`, the topology graph) and synchronous VLAN/VXLAN analysis per graph request (a redesign).
+**Looked at and left**: the ping sweep's one row write per device per sweep and the hourly sync rewriting every device (within Postgres's reach; watch with the slow-query figure on System Status); whole-fleet responses (`GET /devices` without `limit`, the topology graph) and synchronous VLAN/VXLAN analysis per graph request (a redesign).
 
 ## ✅ Completed Items
 

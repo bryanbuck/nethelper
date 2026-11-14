@@ -304,6 +304,8 @@ class SystemStatusService {
         const rows = toNumber(t.rows);
         return { name: t.name, bytes: toNumber(t.bytes), rows: rows !== null && rows >= 0 ? rows : null };
       }),
+      // Queries slower than SLOW_QUERY_MS since this process started (utils/query-stats.js)
+      queries: require('../utils/query-stats').stats(),
     };
   }
 

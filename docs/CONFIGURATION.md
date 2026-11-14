@@ -24,7 +24,7 @@ Where environment settings live:
 
 | Variable | Notes |
 |---|---|
-| `DATABASE_URL` | `postgresql://user:password@host:5432/db?schema=public`. Use a URL-safe (hex) password. |
+| `DATABASE_URL` | `postgresql://user:password@host:5432/db?schema=public`. Use a URL-safe (hex) password. The backend keeps a pool of database connections: by default twice the host's CPU cores plus one. Append `&connection_limit=20` to set it yourself (keep it well under PostgreSQL's `max_connections`; the **Database near connection limit** alert watches the total), and `&pool_timeout=20` to change how many seconds a query waits for a free connection (default 10). |
 | `JWT_SECRET` | Signs access tokens. At least 32 characters. |
 | `JWT_REFRESH_SECRET` | Signs refresh tokens. At least 32 characters, and different from `JWT_SECRET`. |
 | `ENCRYPTION_KEY` | Encrypts stored secrets: device, cloud and Git credentials, notification webhooks, the app backup passphrase and SFTP login, automation HTTP headers. At least 32 characters. **Back it up separately from the database**: without it the stored credentials can't be decrypted. To change it, see [Rotating the encryption key](OPERATIONS.md#rotating-the-encryption-key). |
@@ -112,12 +112,17 @@ Production writes JSON logs to stdout. Values under secret-looking keys (passwor
 |---|---|---|
 | `ALERT_RETENTION_DAYS` | `90` | Resolved alerts older than this are deleted daily. |
 | `EXECUTION_RETENTION_DAYS` | `90` | Finished automation runs (Run History) older than this are deleted daily. |
+| `BACKUP_FAILED_RETENTION_DAYS` | `90` | Failed config backup entries (device and cloud scope) older than this are deleted daily. They have no file; successful backups follow their schedule's retention instead. |
+| `DISCOVERY_SCAN_RETENTION_DAYS` | `90` | Discovery scans, and the hosts they found, older than this are deleted daily. The newest finished scan is always kept. |
+
+The same daily cleanup marks a backup, automation run or discovery scan that is still "running" a day after it began as failed: it belonged to a process that stopped mid-run.
 
 ### System Status page
 
 | Variable | Default | Notes |
 |---|---|---|
 | `SYSTEM_SAMPLE_INTERVAL_MS` | `5000` | Milliseconds between samples of process, request, socket and queue stats (minimum 1000). The last hour is kept in memory and lost on restart. Database, Redis, disk and usage figures are read at most once a minute, and only while an admin has the page open. |
+| `SLOW_QUERY_MS` | `500` | A database query that takes at least this many milliseconds counts as slow. The PostgreSQL card on System Status shows how many there were in the last hour and day and the slowest ones (the statement only, never its values); the log gets at most one line a minute. Kept in memory, lost on restart. |
 | `HEALTH_WATCH_ENABLED` | `true` | Once a minute NetHelper checks itself and raises alerts: scheduled work that keeps running longer than its interval or has stopped, low disk space where it writes backups and logs, a backend too busy to answer promptly, a database near its connection limit, and devices left unmonitored at `LIVE_MAX_CONNECTIONS`. The rules are listed (and can be turned off one by one) under **Settings → Alerts**. `false` turns all of these checks off. See [NetHelper's own alerts](OPERATIONS.md#nethelpers-own-alerts). |
 | `UPDATE_CHECK_ENABLED` | `true` | Once a day (and a minute after start) NetHelper reads this project's public release list on GitHub: one anonymous request to `api.github.com`, with nothing about your install in it. When a newer version is out, admins see it on the System Status page and on the version at the right of the status bar, with the command to run on the host. NetHelper never updates itself. A pre-release is offered only to an install that runs a pre-release. `false` turns the check off; a host without internet access just shows that it couldn't check. |
 

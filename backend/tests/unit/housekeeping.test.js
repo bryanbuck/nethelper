@@ -1,0 +1,70 @@
+/**
+ * services/housekeeping.service: work that never finished is marked failed,
+ * failed backups and old discovery scans are deleted, and one failing step
+ * leaves the others running.
+ */
+jest.mock('../../src/utils/logger', () => ({ warn: jest.fn(), info: jest.fn(), error: jest.fn() }));
+
+const many = (count = 0) => jest.fn(async () => ({ count }));
+const mockPrisma = {
+  configBackup: { updateMany: many(1), deleteMany: many(4) },
+  scopeBackup: { updateMany: many(), deleteMany: many(2) },
+  execution: { updateMany: many(3) },
+  discoveryScan: { updateMany: many(1), deleteMany: many(5), findFirst: jest.fn(async () => ({ id: 'newest' })) },
+};
+jest.mock('../../src/config/database', () => ({ getPrisma: () => mockPrisma }));
+
+const { HousekeepingService, STALE_RUN_MS, INTERRUPTED } = require('../../src/services/housekeeping.service');
+
+const DAY = 24 * 3600 * 1000;
+const NOW = new Date('2026-11-13T12:00:00Z');
+let service;
+
+beforeEach(() => {
+  jest.clearAllMocks();
+  delete process.env.BACKUP_FAILED_RETENTION_DAYS;
+  delete process.env.DISCOVERY_SCAN_RETENTION_DAYS;
+  service = new HousekeepingService();
+});
+
+test('work still pending or running a day after it began is marked failed', async () => {
+  expect(await service.failInterrupted(NOW)).toEqual({ backups: 1, scopes: 0, runs: 3, scans: 1 });
+  const stale = { status: { in: ['pending', 'running'] }, createdAt: { lt: new Date(NOW.getTime() - STALE_RUN_MS) } };
+  expect(mockPrisma.configBackup.updateMany).toHaveBeenCalledWith({ where: stale, data: { status: 'failed', error: INTERRUPTED } });
+  expect(mockPrisma.scopeBackup.updateMany).toHaveBeenCalledWith({ where: stale, data: { status: 'failed', error: INTERRUPTED } });
+  expect(mockPrisma.execution.updateMany).toHaveBeenCalledWith({ where: stale, data: { status: 'failed', error: INTERRUPTED, completedAt: NOW } });
+  expect(mockPrisma.discoveryScan.updateMany).toHaveBeenCalledWith({ where: stale, data: { status: 'failed', error: INTERRUPTED, completedAt: NOW } });
+});
+
+test('failed backups go after the retention, successful ones are never touched', async () => {
+  process.env.BACKUP_FAILED_RETENTION_DAYS = '30';
+  expect(await service.pruneFailedBackups(NOW)).toEqual({ backups: 4, scopes: 2 });
+  const where = { status: 'failed', createdAt: { lt: new Date(NOW.getTime() - 30 * DAY) } };
+  expect(mockPrisma.configBackup.deleteMany).toHaveBeenCalledWith({ where });
+  expect(mockPrisma.scopeBackup.deleteMany).toHaveBeenCalledWith({ where });
+});
+
+test('old discovery scans go, the newest finished one stays whatever its age', async () => {
+  expect(await service.pruneDiscoveryScans(NOW)).toEqual({ scans: 5 });
+  expect(mockPrisma.discoveryScan.findFirst).toHaveBeenCalledWith(expect.objectContaining({ where: { status: 'completed' }, orderBy: { createdAt: 'desc' } }));
+  expect(mockPrisma.discoveryScan.deleteMany).toHaveBeenCalledWith({
+    where: {
+      status: { in: ['completed', 'failed', 'cancelled'] },
+      createdAt: { lt: new Date(NOW.getTime() - 90 * DAY) },
+      id: { not: 'newest' },
+    },
+  });
+
+  mockPrisma.discoveryScan.findFirst.mockResolvedValueOnce(null);
+  await service.pruneDiscoveryScans(NOW);
+  expect(mockPrisma.discoveryScan.deleteMany.mock.calls[1][0].where.id).toBeUndefined();
+});
+
+test('a failing step is reported and the others still run', async () => {
+  mockPrisma.configBackup.deleteMany.mockRejectedValueOnce(new Error('db said no'));
+  const result = await service.run(NOW);
+  expect(result.failedBackups).toEqual({ error: 'db said no' });
+  expect(result.interrupted).toMatchObject({ runs: 3 });
+  expect(result.discovery).toEqual({ scans: 5 });
+  expect(service.lastRun.at).toBe(NOW.toISOString());
+});

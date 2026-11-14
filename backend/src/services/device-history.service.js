@@ -171,8 +171,13 @@ async function availability(deviceIds, ranges = Object.keys(RANGES), now = new D
     }),
   ]);
   const priorOf = new Map(priors.map((p) => [p.deviceId, p]));
+  const eventsOf = new Map();
+  for (const e of events) {
+    if (!eventsOf.has(e.deviceId)) eventsOf.set(e.deviceId, []);
+    eventsOf.get(e.deviceId).push(e);
+  }
   for (const id of ids) {
-    const own = events.filter((e) => e.deviceId === id);
+    const own = eventsOf.get(id) || [];
     const entry = {};
     // buildSegments folds events before a window's start into its starting state
     for (const r of windows) {

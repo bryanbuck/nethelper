@@ -480,15 +480,21 @@ class PortClientService {
     return { ...summary, results };
   }
 
-  /** Drop gone sightings past retention, keeping each port's newest. */
+  /**
+   * Drop gone sightings past retention, keeping each port's newest (a later
+   * sighting on the port exists; equal times fall back to the id). Looks only
+   * at the rows past retention: the earlier form sorted the whole table on
+   * every collection run.
+   */
   async prune() {
     const cutoff = new Date(Date.now() - this.retentionDays * 24 * 60 * 60 * 1000);
     return getPrisma().$executeRaw`
-      DELETE FROM "PortClient"
-      WHERE "state" = 'gone' AND "goneAt" < ${cutoff}
-        AND "id" NOT IN (
-          SELECT DISTINCT ON ("deviceId", "port") "id" FROM "PortClient"
-          ORDER BY "deviceId", "port", "lastSeen" DESC
+      DELETE FROM "PortClient" c
+      WHERE c."state" = 'gone' AND c."goneAt" < ${cutoff}
+        AND EXISTS (
+          SELECT 1 FROM "PortClient" n
+          WHERE n."deviceId" = c."deviceId" AND n."port" = c."port" AND n."id" <> c."id"
+            AND (n."lastSeen" > c."lastSeen" OR (n."lastSeen" = c."lastSeen" AND n."id" > c."id"))
         )`;
   }
 }

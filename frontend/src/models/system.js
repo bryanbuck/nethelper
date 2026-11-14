@@ -144,6 +144,22 @@ export function formatSpan(ms) {
 }
 
 /**
+ * The Database card's slow-query line (database.queries): how many queries
+ * took longer than the threshold. A warning only when it is happening now.
+ */
+export function slowQueryNote(queries) {
+  if (!queries) return { text: '', tone: null }
+  const limit = formatSpan(queries.thresholdMs)
+  if (!queries.slowLastDay) return { text: `None over ${limit} in the last day`, tone: null }
+  const day = `${formatNumber(queries.slowLastDay)} in the last day`
+  if (!queries.slowLastHour) return { text: `None over ${limit} in the last hour, ${day}`, tone: null }
+  return {
+    text: `${formatNumber(queries.slowLastHour)} over ${limit} in the last hour, ${day}`,
+    tone: queries.slowLastHour >= 10 ? 'warning' : null,
+  }
+}
+
+/**
  * One line on how a scheduled job (subsystems.jobs) has been doing: what
  * stands out first, else that nothing does. `tone` colors it.
  */

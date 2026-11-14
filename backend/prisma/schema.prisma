@@ -262,7 +262,11 @@ model DeviceEvent {
   occurredAt DateTime @default(now())
 
   @@index([deviceId, occurredAt])
-  @@index([type])
+  // A lane's events of one device ("ping.%", "cloud.%"). In the database "type" has the
+  // text_pattern_ops operator class (hand-written in the scale_indexes migration) so that
+  // LIKE 'prefix%' is an index range; Prisma can't state that for a btree and reads it
+  // back as this plain index. Recreating it without the class brings the slow reads back.
+  @@index([deviceId, type, occurredAt])
   @@index([occurredAt])
 }
 
@@ -299,6 +303,8 @@ model Alert {
   @@index([dedupKey])
   @@index([deviceId])
   @@index([lastSeenAt])
+  @@index([firstSeenAt])
+  @@index([resolvedAt])
 }
 
 // Admin overrides for a built-in alert rule; missing rows use the defaults.
@@ -476,6 +482,7 @@ model Execution {
   @@index([deviceId])
   @@index([status])
   @@index([startedAt])
+  @@index([createdAt])
 }
 
 model AuditLog {
@@ -612,6 +619,7 @@ model ConfigBackup {
   artifacts ConfigBackupArtifact[]
 
   @@index([deviceId, createdAt])
+  @@index([createdAt])
   @@index([deviceSerial])
   @@index([status])
   @@index([scheduleId])

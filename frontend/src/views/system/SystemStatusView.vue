@@ -164,7 +164,20 @@
                     <dt>Size</dt><dd>{{ formatBytes(database.size) }}</dd>
                     <dt>Connections</dt><dd>{{ database.connections }} ({{ database.activeConnections }} active) of {{ database.maxConnections }}</dd>
                     <dt>Version</dt><dd>{{ database.version }}</dd>
+                    <template v-if="database.queries">
+                      <dt>Slow queries</dt>
+                      <dd :class="slowQueryNote(database.queries).tone ? `text-${slowQueryNote(database.queries).tone}` : ''">
+                        {{ slowQueryNote(database.queries).text }}
+                      </dd>
+                    </template>
                   </dl>
+                  <div
+                    v-for="q in (database.queries?.slowest || [])"
+                    :key="q.at + q.query"
+                    class="slow-query text-caption text-medium-emphasis"
+                  >
+                    {{ formatSpan(q.durationMs) }} · {{ timeAgo(q.at) }} · <code>{{ q.query }}</code>
+                  </div>
                   <v-table density="compact" class="table-stack mt-2">
                     <thead><tr><th>Largest tables</th><th class="text-end">Size</th><th class="text-end">~Rows</th></tr></thead>
                     <tbody>
@@ -449,8 +462,9 @@ import {
   formatBytes, formatDuration, formatNumber, formatPercent, formatMs,
   perMinute, peakOf, share, queueLabel, STREAM_STATE_COLORS,
   pingMode, formatSeconds, formatShare, shareColor, pingHeadroomText, pingTrendText,
-  formatSpan, jobNote
+  formatSpan, jobNote, slowQueryNote
 } from '@/models/system'
+import { timeAgo } from '@/models/activity'
 
 useWebSocket()
 const store = useSystemStore()
@@ -564,6 +578,14 @@ const fullTime = (iso) => (iso ? new Date(iso).toLocaleString() : '')
 </script>
 
 <style scoped>
+.slow-query {
+  overflow-wrap: anywhere;
+  margin-top: 4px;
+}
+.slow-query code {
+  font-size: inherit;
+}
+
 .identity {
   display: flex;
   flex-wrap: wrap;
