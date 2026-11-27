@@ -56,6 +56,12 @@
             <v-btn variant="text" size="small" :to="{ query: { tab: 'history' } }">History</v-btn>
           </v-card-title>
           <v-card-text>
+            <v-alert v-if="loadError" type="warning" variant="tonal" density="compact" class="mb-2">
+              Couldn't load availability: {{ loadError }}
+              <template #append>
+                <v-btn variant="text" size="small" @click="load">Retry</v-btn>
+              </template>
+            </v-alert>
             <v-table density="compact" class="table-stack">
               <thead>
                 <tr>
@@ -187,6 +193,8 @@ const notifications = useNotificationsStore()
 
 // connectedTo and availability come with GET /devices/:id, not with a list row
 const context = ref({ connectedTo: null, availability: null })
+// A failed load must not read as "no ping history": say so, with a retry
+const loadError = ref(null)
 let seq = 0
 async function load() {
   const mine = ++seq
@@ -195,10 +203,11 @@ async function load() {
     if (mine !== seq) return
     const row = response.data || {}
     context.value = { connectedTo: row.connectedTo || null, availability: row.availability || null }
+    loadError.value = null
     // The address may have followed the MAC since the page's row was loaded
     if (row.ipAddress && row.ipAddress !== props.device.ipAddress) emit('patch', { ipAddress: row.ipAddress })
-  } catch {
-    // The cards say "no data"; the page itself reports a failed load
+  } catch (error) {
+    if (mine === seq) loadError.value = error?.message || 'the request failed'
   }
 }
 watch(() => props.device.id, load, { immediate: true })

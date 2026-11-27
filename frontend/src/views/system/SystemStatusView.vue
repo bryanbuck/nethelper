@@ -328,7 +328,7 @@
                       · {{ formatNumber(ping.devices.offline) }} offline
                       <template v-if="ping.devices.watched">
                         <span class="text-medium-emphasis">
-                          ({{ formatNumber(ping.devices.watched) }} watched, {{ formatNumber(ping.devices.watchedOffline) }} offline)
+                          (including {{ formatNumber(ping.devices.watched) }} watched devices, {{ formatNumber(ping.devices.watchedOffline) }} of them offline)
                         </span>
                       </template>
                     </dd>
