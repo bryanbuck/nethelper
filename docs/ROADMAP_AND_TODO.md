@@ -776,7 +776,7 @@ Ruled out (2026-11-13): SNMP, vendor APIs (firewalls, hypervisors), agents, and 
 
 ### 23. Scale guards: what else struggles as the fleet grows
 
-**Status**: batches 1 and 2 built 2026-11-13 on `feat/scale-guards` (cut from `feat/watched-devices`; not merged, not released). Batch 3 not started. Batch 1 verified with unit tests, a Bull probe against the dev Redis, the Scheduled work card in a browser, and one alert on a real condition: `system.disk-low` raised when a test database filled the dev VM's disk and cleared when it was dropped. The other five rules have only their unit tests.
+**Status**: batches 1, 2 and 3 built 2026-11-13 on `feat/scale-guards` (cut from `feat/watched-devices`; not merged, not released). Batch 3 has unit tests only: no digest has been delivered to a real mailbox or webhook, and no batched broadcast seen in a browser. Batch 1 verified with unit tests, a Bull probe against the dev Redis, the Scheduled work card in a browser, and one alert on a real condition: `system.disk-low` raised when a test database filled the dev VM's disk and cleared when it was dropped. The other five rules have only their unit tests.
 
 A code audit on 2026-11-13 (queues and fan-out, database, in-memory state) after the ping work (item 22). Before it, only the two ping rules and the three app-backup rules were about NetHelper's own health; everything else on System Status was display-only, and the slower half sampled only while an admin had the page open.
 
@@ -801,10 +801,13 @@ A code audit on 2026-11-13 (queues and fan-out, database, in-memory state) after
 - **Device merge** runs in a 60 s transaction (was Prisma's 5 s default). `connection_limit` and `pool_timeout` are documented in `docs/CONFIGURATION.md`.
 - **Not done**: a statement timeout (a global one would also cut the prunes and the app-backup dump short; needs a per-path design); config backups still write a new file every run even when nothing changed.
 
-**Batch 3 (not started): bursts in a mass outage or recovery.**
-- Each `alert:new`/`alert:updated` runs a `summary()` groupBy first (1000 devices offline = 1000 groupBys); memoise it for about a second.
-- Every Always-monitored device at a recovered site reconnects in the same sweep (`retryNow`); stagger like the boot connects.
-- One notification job per alert per channel (no digest) and per-device global socket broadcasts: both change a contract, design separately (item 12, work item 5).
+**Batch 3 (built 2026-11-13): bursts in a mass outage or recovery.**
+- **Built: alert summary reads are shared** (`alert.service.js` `summary()`). Every `alert:new`/`alert:updated` carries the summary; at most one groupBy runs, and every caller that asks meanwhile shares the next one, which starts after their write. A burst of N alerts costs a handful of reads instead of N, and no broadcast carries a count from before its own alert (so no memo and no stale badge, unlike the one-second cache first planned).
+- **Built: reconnects brought forward are spaced** (`state-monitor.service.js` `reconnectDelay()`): when the ping monitor reports Always-monitored devices answering again, the first reconnects at once and the rest follow 250 ms apart, the boot spacing.
+- **Built: one `ports:updated` per switch** that lost clients to a move, not one per client (`port-client.service.js` `applyMoves`).
+- **Left as is**: `topology:progress` (one per device read, paced by the reads themselves, not a burst).
+- **Built: notification digest** (`notification-channel.service.js` `take()`/`flush()`, always on, no setting; decided 2026-11-13). Per channel, the first 5 notifications in a minute go out one by one; past that the channel holds what arrives, alerts and cloud alarms in the same window, and sends one digest a minute (counts per rule and state, the first 20 titles in the text, a link to `/alerts`) until a minute passes with nothing held. Webhooks get `event: alert.digest` with `total`, `counts` and an `alerts` array (the first 100). An alert that opens and resolves while held is in neither list; a single held notification goes out as itself. Held in memory (single instance): a restart mid-burst drops what was held.
+- **Built: batched status broadcasts** (`utils/status-broadcast.js`). A lone change is still `device:status:update` at once; changes that follow within 500 ms go out together as `device:status:updates` (`{ updates: [...] }`, at most 500 per event) from the ping monitor and the cloud status refresh. The frontend (`websocket.service.js` `handleDeviceStatusUpdates`) hands each entry to everything listening for the single event. `device:event` stays one per event (the Live and History tabs key on it); room-scoping it is item 12, work item 5.
 
 **Looked at and left**: the ping sweep's one row write per device per sweep and the hourly sync rewriting every device (within Postgres's reach; watch with the slow-query figure on System Status); whole-fleet responses (`GET /devices` without `limit`, the topology graph) and synchronous VLAN/VXLAN analysis per graph request (a redesign).
 

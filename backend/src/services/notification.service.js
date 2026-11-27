@@ -116,6 +116,48 @@ function formatCloudAlarm(event, alarm, baseUrl = appBaseUrl()) {
   return { subject, text: lines.join('\n'), payload };
 }
 
+const DIGEST_TITLES = 20;
+const DIGEST_STATE = { opened: 'opened', resolved: 'resolved', raised: 'raised by a cloud', cleared: 'cleared by a cloud' };
+
+/**
+ * Subject, plain text and webhook payload for a digest: what a channel
+ * would have sent one by one during a burst (notification-channel.service
+ * `take()`), as one message.
+ * @param {{ from: string, to: string, total: number,
+ *           counts: Array<{ label: string, event: string, count: number }>,
+ *           alerts: Array<{ kind: 'alert'|'cloud-alarm', event: string, id, label, severity, title, device }> }} digest
+ *   `alerts` may hold fewer entries than `total` (the first ones).
+ */
+function formatDigest(digest, baseUrl = appBaseUrl()) {
+  const url = baseUrl ? `${baseUrl}/alerts` : null;
+  const byEvent = {};
+  for (const row of digest.counts) byEvent[row.event] = (byEvent[row.event] || 0) + row.count;
+  const parts = Object.keys(DIGEST_STATE).filter((event) => byEvent[event]).map((event) => `${byEvent[event]} ${DIGEST_STATE[event]}`);
+  const subject = `[Digest] ${digest.total} alert notifications: ${parts.join(', ')}`;
+  const shown = digest.alerts.slice(0, DIGEST_TITLES);
+  const lines = [
+    `${digest.total} alert notifications between ${new Date(digest.from).toISOString()} and ${new Date(digest.to).toISOString()}, sent as one message because so many arrived together.`,
+    '',
+    ...digest.counts.map((row) => `${row.count} × ${row.label}: ${DIGEST_STATE[row.event] || row.event}`),
+    '',
+    ...shown.map((a) => `- ${a.event === 'resolved' || a.event === 'cleared' ? `${a.event[0].toUpperCase()}${a.event.slice(1)}: ` : ''}${a.title}`),
+    ...(digest.total > shown.length ? [`…and ${digest.total - shown.length} more`] : []),
+    ...(url ? ['', url] : []),
+  ];
+  const payload = {
+    event: 'alert.digest',
+    text: `${subject}\n${digest.counts.map((row) => `${row.count} × ${row.label}: ${DIGEST_STATE[row.event] || row.event}`).join('\n')}${url ? `\n${url}` : ''}`,
+    total: digest.total,
+    from: digest.from,
+    to: digest.to,
+    counts: digest.counts,
+    alerts: digest.alerts,
+    url,
+    sentAt: new Date().toISOString(),
+  };
+  return { subject, text: lines.join('\n'), payload };
+}
+
 class NotificationService {
   constructor() {
     this.transport = null;
@@ -170,5 +212,7 @@ class NotificationService {
 module.exports = new NotificationService();
 module.exports.formatAlert = formatAlert;
 module.exports.formatCloudAlarm = formatCloudAlarm;
+module.exports.formatDigest = formatDigest;
+module.exports.ruleLabel = ruleLabel;
 module.exports.appBaseUrl = appBaseUrl;
 module.exports.WEBHOOK_TIMEOUT_MS = WEBHOOK_TIMEOUT_MS;

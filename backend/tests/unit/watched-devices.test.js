@@ -61,6 +61,10 @@ beforeEach(() => {
   mockPrisma.portClient.findMany.mockResolvedValue([]);
 });
 
+// The ping monitor's status changes open a batch window (utils/status-broadcast.js):
+// close it, or its timer fires after Jest tears the suite down.
+afterEach(() => require('../../src/utils/status-broadcast').reset());
+
 describe('the gate', () => {
   test('a watched device is not network gear, and has no platform whatever its model says', () => {
     expect(isNetworkGear(printer())).toBe(false);

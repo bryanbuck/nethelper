@@ -362,6 +362,8 @@ class PortClientService {
     const prisma = getPrisma();
     const single = [...placements].filter(([, at]) => at.length === 1);
     let moved = 0;
+    // One broadcast per switch that lost a client, not one per client.
+    const switches = new Set();
     for (let i = 0; i < single.length; i += 1000) {
       const chunk = single.slice(i, i + 1000);
       const rows = await prisma.portClient.findMany({
@@ -375,11 +377,12 @@ class PortClientService {
       for (const [mac, [at]] of chunk) {
         for (const u of aging.movedUpdates(byMac.get(mac) || [], at, now)) {
           await prisma.portClient.update({ where: { id: u.id }, data: toDb(u.data) });
-          emit('ports:updated', { deviceId: (byMac.get(mac).find((r) => r.id === u.id) || {}).deviceId });
+          switches.add((byMac.get(mac).find((r) => r.id === u.id) || {}).deviceId);
           moved++;
         }
       }
     }
+    for (const deviceId of switches) emit('ports:updated', { deviceId });
     return moved;
   }
 

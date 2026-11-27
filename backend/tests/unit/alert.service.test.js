@@ -281,3 +281,26 @@ test('an automation acknowledges with its id and no user', async () => {
   await alerts.acknowledge([a.id], null, { automationId: 'auto1' });
   expect(mockAlerts[0]).toMatchObject({ status: 'acknowledged', acknowledgedById: null, acknowledgedByAutomationId: 'auto1' });
 });
+
+test('a burst of alerts shares summary reads, and each broadcast counts its own alert', async () => {
+  mockPrisma.alert.groupBy.mockClear();
+  const devices = Array.from({ length: 50 }, (_, i) => `d${i}`);
+  await Promise.all(devices.map((id) => alerts.raise('device.offline', offline({ subjectKey: id, deviceId: id }))));
+
+  expect(mockAlerts).toHaveLength(50);
+  expect(mockPrisma.alert.groupBy.mock.calls.length).toBeLessThan(10);
+  const sent = mockEmit.mock.calls.filter(([event]) => event === 'alert:new').map(([, payload]) => payload);
+  expect(sent).toHaveLength(50);
+  // No broadcast carries a count from before its own alert existed.
+  sent.forEach((payload, i) => expect(payload.summary.open).toBeGreaterThanOrEqual(i + 1));
+  expect(sent[sent.length - 1].summary.open).toBe(50);
+});
+
+test('a failed summary read fails only the callers that shared it', async () => {
+  mockPrisma.alert.groupBy.mockRejectedValueOnce(new Error('db down'));
+  const first = alerts.summary();
+  const second = alerts.summary();
+  await expect(first).rejects.toThrow('db down');
+  await expect(second).resolves.toMatchObject({ open: 0 });
+  await expect(alerts.summary()).resolves.toMatchObject({ open: 0 });
+});

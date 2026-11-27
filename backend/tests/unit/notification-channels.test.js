@@ -46,6 +46,7 @@ const channel = (over = {}) => ({
 beforeEach(() => {
   jest.clearAllMocks();
   channels.invalidate();
+  channels.stop(); // forgets every channel's burst state
 });
 
 describe('which channels an alert reaches', () => {
@@ -348,5 +349,110 @@ describe('cloud alarms', () => {
     } finally {
       delete mockPrisma.cloudAlarm;
     }
+  });
+});
+
+describe('bursts become digests', () => {
+  const { BURST_LIMIT, BURST_WINDOW_MS, DIGEST_MAX_ALERTS } = require('../../src/services/notification-channel.service');
+  const { formatDigest } = require('../../src/services/notification.service');
+  const offline = (i) => alert({ id: `a${i}`, title: `sw${i} is offline`, device: { id: `d${i}`, name: `sw${i}` } });
+  const jobs = () => mockQueue.add.mock.calls.map(([, data]) => data);
+
+  beforeEach(() => {
+    jest.useFakeTimers();
+    mockPrisma.notificationChannel.findMany.mockResolvedValue([channel()]);
+  });
+  afterEach(() => {
+    channels.stop();
+    jest.useRealTimers();
+  });
+
+  test('the first few go one by one, the rest of the minute as one digest', async () => {
+    for (let i = 0; i < 300; i += 1) await channels.dispatch('opened', offline(i));
+    expect(jobs()).toHaveLength(BURST_LIMIT);
+    expect(jobs().every((job) => job.alert && !job.digest)).toBe(true);
+
+    await jest.advanceTimersByTimeAsync(BURST_WINDOW_MS);
+    expect(jobs()).toHaveLength(BURST_LIMIT + 1);
+    const { digest, channelId } = jobs()[BURST_LIMIT];
+    expect(channelId).toBe('c1');
+    expect(digest.total).toBe(300 - BURST_LIMIT);
+    expect(digest.counts).toEqual([{ label: 'Device offline (ping)', event: 'opened', count: 300 - BURST_LIMIT }]);
+    expect(digest.alerts).toHaveLength(DIGEST_MAX_ALERTS);
+    expect(digest.alerts[0]).toMatchObject({ kind: 'alert', event: 'opened', id: `a${BURST_LIMIT}`, title: `sw${BURST_LIMIT} is offline` });
+  });
+
+  test('still a burst after a digest: the next minute is one more digest, then back to one by one', async () => {
+    for (let i = 0; i < 10; i += 1) await channels.dispatch('opened', offline(i));
+    await jest.advanceTimersByTimeAsync(BURST_WINDOW_MS);
+    mockQueue.add.mockClear();
+
+    await channels.dispatch('resolved', offline(0));
+    await channels.dispatch('resolved', offline(1));
+    expect(jobs()).toHaveLength(0);
+    await jest.advanceTimersByTimeAsync(BURST_WINDOW_MS);
+    expect(jobs()).toHaveLength(1);
+    expect(jobs()[0].digest.counts).toEqual([{ label: 'Device offline (ping)', event: 'resolved', count: 2 }]);
+
+    // A quiet minute later the burst is over.
+    await jest.advanceTimersByTimeAsync(BURST_WINDOW_MS);
+    await channels.dispatch('opened', offline(50));
+    expect(jobs()[1]).toMatchObject({ event: 'opened', alert: { id: 'a50' } });
+  });
+
+  test('an alert that opens and resolves while held is in neither list; a lone held one goes as itself', async () => {
+    for (let i = 0; i < BURST_LIMIT; i += 1) await channels.dispatch('opened', offline(i));
+    await channels.dispatch('opened', offline(7));
+    await channels.dispatch('opened', offline(8));
+    await channels.dispatch('resolved', offline(7));
+    mockQueue.add.mockClear();
+
+    await jest.advanceTimersByTimeAsync(BURST_WINDOW_MS);
+    expect(jobs()).toEqual([expect.objectContaining({ event: 'opened', alert: expect.objectContaining({ id: 'a8' }) })]);
+    expect(jobs()[0].digest).toBeUndefined();
+  });
+
+  test('cloud alarms share the channel\'s window, and each channel has its own', async () => {
+    mockPrisma.notificationChannel.findMany.mockResolvedValue([channel({ cloudAlarms: true }), channel({ id: 'c2', minSeverity: 'critical' })]);
+    const alarm = { id: 'ca1', externalId: 'x1', name: 'Port Flap', type: 'PORT_FLAP', severity: 'warning', siteName: 'HQ', device: null };
+    for (let i = 0; i < BURST_LIMIT; i += 1) await channels.dispatch('opened', offline(i));
+    mockQueue.add.mockClear();
+
+    await channels.dispatchCloudAlarm('raised', alarm); // c1 is past its limit; c2 doesn't take cloud alarms
+    await channels.dispatch('opened', offline(9)); // held on both: each sent its five
+    expect(jobs()).toHaveLength(0);
+    await jest.advanceTimersByTimeAsync(BURST_WINDOW_MS);
+    const c1 = jobs().find((job) => job.channelId === 'c1');
+    expect(c1.digest.alerts.map((a) => [a.kind, a.event, a.title])).toEqual([
+      ['cloud-alarm', 'raised', 'Port Flap at HQ'],
+      ['alert', 'opened', 'sw9 is offline'],
+    ]);
+    expect(jobs().find((job) => job.channelId === 'c2')).toMatchObject({ event: 'opened', alert: { id: 'a9' } });
+  });
+
+  test('a digest is delivered as one message: counts, the first titles, alert.digest for webhooks', async () => {
+    const digest = {
+      from: '2026-11-13T10:00:00.000Z', to: '2026-11-13T10:01:00.000Z', total: 30,
+      counts: [{ label: 'Device offline', event: 'opened', count: 28 }, { label: 'Device offline', event: 'resolved', count: 2 }],
+      alerts: [
+        ...Array.from({ length: 28 }, (_, i) => ({ kind: 'alert', event: 'opened', id: `a${i}`, label: 'Device offline', severity: 'critical', title: `sw${i} is offline`, device: null })),
+        { kind: 'alert', event: 'resolved', id: 'r1', label: 'Device offline', severity: 'critical', title: 'sw90 is offline', device: null },
+        { kind: 'alert', event: 'resolved', id: 'r2', label: 'Device offline', severity: 'critical', title: 'sw91 is offline', device: null },
+      ],
+    };
+    const { subject, text, payload } = formatDigest(digest, 'https://nethelper.example.com');
+    expect(subject).toBe('[Digest] 30 alert notifications: 28 opened, 2 resolved');
+    expect(text).toContain('28 × Device offline: opened');
+    expect(text).toContain('- sw0 is offline');
+    expect(text).toContain('…and 10 more');
+    expect(text).toContain('https://nethelper.example.com/alerts');
+    expect(payload).toMatchObject({ event: 'alert.digest', total: 30, counts: digest.counts });
+    expect(payload.alerts).toHaveLength(30);
+
+    mockPrisma.notificationChannel.findUnique.mockResolvedValue(channel());
+    axios.post.mockResolvedValue({ status: 200 });
+    await expect(channels.deliver({ channelId: 'c1', digest })).resolves.toEqual({ delivered: true });
+    expect(axios.post).toHaveBeenCalledWith('https://hooks.example.com/services/SECRET',
+      expect.objectContaining({ event: 'alert.digest', total: 30 }), expect.any(Object));
   });
 });

@@ -168,6 +168,7 @@ class WebSocketService {
   setupEventHandlers() {
     // Device status and sync events
     this.socket.on('device:status:update', (data) => this.handleDeviceStatusUpdate(data))
+    this.socket.on('device:status:updates', (data) => this.handleDeviceStatusUpdates(data))
     this.socket.on('cloud:status:checked', (data) => this.handleCloudStatusChecked(data))
     this.socket.on('device:sync:completed', (data) => this.handleDeviceSyncCompleted(data))
     this.socket.on('device:sync:failed', (data) => this.handleDeviceSyncFailed(data))
@@ -221,6 +222,30 @@ class WebSocketService {
       if (Object.keys(mapPatch).length) this.stores.topology?.applyDeviceStatus(deviceId, mapPatch)
     } catch (error) {
       console.error('Error handling device status update:', error)
+    }
+  }
+
+  /**
+   * Many devices changed together (a site going dark): the server sends their
+   * `device:status:update` payloads as one array. Each goes to everything
+   * listening for the single event (this service's handler above, and the
+   * views that subscribed through useWebSocket), in order.
+   */
+  handleDeviceStatusUpdates(data) {
+    const updates = Array.isArray(data?.updates) ? data.updates : []
+    const listeners = this.socket?.listeners?.('device:status:update')
+    for (const update of updates) {
+      if (!listeners?.length) {
+        this.handleDeviceStatusUpdate(update)
+        continue
+      }
+      for (const listener of listeners) {
+        try {
+          listener(update)
+        } catch (error) {
+          console.error('Error handling device status update:', error)
+        }
+      }
     }
   }
 

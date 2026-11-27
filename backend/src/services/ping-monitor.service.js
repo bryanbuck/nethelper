@@ -525,27 +525,17 @@ class PingMonitorService {
    * @param {Date} [pingLastSeen] - set when this check got a reply
    */
   emitStatusUpdate(deviceId, deviceName, status, responseTime, cloud = {}, pingLastSeen = undefined) {
-    try {
-      // Lazy load socket to avoid circular dependency issues
-      const { getIO } = require('../websocket/socket.handler');
-      const io = getIO();
-
-      if (io) {
-        io.emit('device:status:update', {
-          deviceId,
-          deviceName,
-          // What the device list shows (utils/device-status.js); pingStatus is the raw result.
-          status: effectiveStatus({ ...cloud, pingStatus: status }),
-          pingStatus: status,
-          pingResponseTime: responseTime,
-          pingLastChecked: new Date(),
-          ...(pingLastSeen && { pingLastSeen }),
-        });
-      }
-    } catch (error) {
-      logger.error('Error emitting WebSocket event:', error);
-      // Don't throw - WebSocket errors shouldn't break monitoring
-    }
+    // Batched when many devices change in one sweep (utils/status-broadcast.js).
+    require('../utils/status-broadcast').send({
+      deviceId,
+      deviceName,
+      // What the device list shows (utils/device-status.js); pingStatus is the raw result.
+      status: effectiveStatus({ ...cloud, pingStatus: status }),
+      pingStatus: status,
+      pingResponseTime: responseTime,
+      pingLastChecked: new Date(),
+      ...(pingLastSeen && { pingLastSeen }),
+    });
   }
 
   /**

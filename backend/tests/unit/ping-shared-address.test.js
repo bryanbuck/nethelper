@@ -57,7 +57,11 @@ describe('splitSharedAddresses', () => {
 });
 
 describe('the sweep', () => {
-  beforeEach(() => jest.clearAllMocks());
+  beforeEach(() => {
+    jest.clearAllMocks();
+    // Each test's first status change goes out at once (utils/status-broadcast.js).
+    require('../../src/utils/status-broadcast').reset();
+  });
 
   test('clears the stepping-aside device\'s ping result once and pings the rest', async () => {
     const old = dev('old', { cloudStatus: 'offline', cloudIntegration: { name: 'Central' } });

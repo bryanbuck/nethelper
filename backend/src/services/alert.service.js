@@ -54,6 +54,9 @@ class AlertService extends EventEmitter {
     this.pending = new Map(); // dedupKey -> { timer, ruleKey, payload }
     this.rulesCache = null;
     this.pruneTimer = null;
+    // summary() reads: the one running, and the one every later caller shares.
+    this.summaryRunning = null;
+    this.summaryQueued = null;
   }
 
   start() {
@@ -338,8 +341,33 @@ class AlertService extends EventEmitter {
     return this.pending.size;
   }
 
-  /** Counts of unresolved alerts: by status, and by severity (all, and not yet acknowledged). */
-  async summary() {
+  /**
+   * Counts of unresolved alerts: by status, and by severity (all, and not yet
+   * acknowledged). Every alert broadcast carries it, so a burst (a site going
+   * dark opens hundreds of alerts at once) shares reads: at most one runs,
+   * and everyone who asks meanwhile gets the next one, which starts after
+   * their write. Never a stale count, and never a read per alert.
+   */
+  summary() {
+    if (!this.summaryRunning) return this.startSummary();
+    if (!this.summaryQueued) {
+      this.summaryQueued = this.summaryRunning.catch(() => {}).then(() => {
+        this.summaryQueued = null;
+        return this.startSummary();
+      });
+    }
+    return this.summaryQueued;
+  }
+
+  startSummary() {
+    const run = this.readSummary().finally(() => {
+      if (this.summaryRunning === run) this.summaryRunning = null;
+    });
+    this.summaryRunning = run;
+    return run;
+  }
+
+  async readSummary() {
     const rows = await getPrisma().alert.groupBy({
       by: ['status', 'severity'],
       where: { status: UNRESOLVED },
