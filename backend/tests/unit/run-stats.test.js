@@ -130,3 +130,43 @@ test('a job that was never declared is timed but raises nothing', async () => {
   await stats.track('one-off', {}, async () => 1);
   expect(stats.conditions()).toEqual([]);
 });
+
+test('a run that never returns is abandoned at the stall threshold, and the next one goes ahead', async () => {
+  const { stats, clock } = setup();
+  const hung = deferred();
+  const first = stats.track('refreshStatuses', {}, () => hung.promise);
+  // Within the threshold: still skipped.
+  clock.at += 10 * MIN;
+  await expect(stats.track('refreshStatuses', {}, async () => 'early')).resolves.toMatchObject({ skipped: true });
+  // Past it (3 intervals, at least STALLED_MIN_MS): the mark is dropped.
+  clock.at += Math.max(3 * 5 * MIN, STALLED_MIN_MS);
+  const hold = deferred();
+  const second = stats.track('refreshStatuses', {}, () => hold.promise);
+  expect(stats.stats()[0]).toMatchObject({ abandoned: 1, running: { startedAt: new Date(clock.at).toISOString() } });
+  // The hung run finishing late doesn't clear the new run's mark.
+  hung.resolve('late');
+  await first;
+  expect(stats.stats()[0].running).toMatchObject({ startedAt: new Date(clock.at).toISOString() });
+  await expect(stats.track('refreshStatuses', {}, async () => 'third')).resolves.toMatchObject({ skipped: true });
+  hold.resolve('done');
+  await expect(second).resolves.toBe('done');
+});
+
+test('turning a job off and on during a run keeps the overlap guard', async () => {
+  const { stats } = setup();
+  const hold = deferred();
+  const first = stats.track('refreshStatuses', {}, () => hold.promise);
+  stats.forget('refreshStatuses');
+  // Off: out of stats and alerts while its last run finishes.
+  expect(stats.stats()).toEqual([]);
+  expect(stats.conditions()).toEqual([]);
+  stats.expect('refreshStatuses', { label: 'Cloud status refresh', intervalMs: 5 * MIN });
+  const fn = jest.fn(async () => 'beside');
+  await expect(stats.track('refreshStatuses', {}, fn)).resolves.toMatchObject({ skipped: true });
+  expect(fn).not.toHaveBeenCalled();
+  hold.resolve('done');
+  await first;
+  // Forgotten when idle: the entry goes.
+  stats.forget('refreshStatuses');
+  expect(stats.jobs.has('refreshStatuses')).toBe(false);
+});

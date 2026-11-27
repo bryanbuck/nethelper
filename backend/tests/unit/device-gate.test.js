@@ -65,6 +65,34 @@ describe('device gate', () => {
     }
   });
 
+  test('after a forced slot, the next release shrinks back to the limit instead of handing it on', async () => {
+    jest.useFakeTimers();
+    try {
+      const gate = new DeviceGate({ limit: 1, maxWaitMs: 1000 });
+      const stuck = deferred();
+      const slow = deferred();
+      const first = gate.run({ id: 'sw1' }, () => stuck.promise);
+      const second = gate.run({ id: 'sw1' }, () => slow.promise);
+      await jest.advanceTimersByTimeAsync(1000);
+      expect(gate.stats()).toMatchObject({ active: 2, forced: 1 });
+      // A third caller queues; the forced session ending must not let it in.
+      const started = [];
+      const third = gate.run({ id: 'sw1' }, async () => { started.push(3); });
+      slow.resolve();
+      await second;
+      await jest.advanceTimersByTimeAsync(0);
+      expect(started).toEqual([]);
+      expect(gate.stats()).toMatchObject({ active: 1, waiting: 1 });
+      stuck.resolve();
+      await first;
+      await third;
+      expect(started).toEqual([3]);
+      expect(gate.stats()).toMatchObject({ devices: 0, active: 0 });
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
   test('keys by id, else by address; a device with neither is not gated', async () => {
     const gate = new DeviceGate({ limit: 1 });
     expect(gate.keyFor({ id: 'a', ipAddress: '10.0.0.1' })).toBe('a');

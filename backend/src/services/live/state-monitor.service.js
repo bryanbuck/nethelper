@@ -115,6 +115,9 @@ class DeviceMonitor {
       clearInterval(handle);
     }
     this.timers.clear();
+    // A brought-forward reconnect was one of these timers: it is gone, so the
+    // next retryNow() may bring the monitor forward again.
+    this.broughtForward = false;
   }
 
   async start(delayMs = 0) {

@@ -51,6 +51,16 @@ describe('pingDeviceWithRetries', () => {
 });
 
 describe('the sweep', () => {
+  test('with nothing to ping it still counts as a finished run (no false "stopped" alert)', async () => {
+    const runStats = require('../../src/services/run-stats');
+    const before = runStats.job('ping-sweep').lastFinishedAt;
+    mockPrisma.device.findMany.mockResolvedValueOnce([]);
+    await pingMonitor.checkAllDevices();
+    const job = runStats.job('ping-sweep');
+    expect(job.lastFinishedAt).not.toBe(before);
+    expect(job.history.last()).toMatchObject({ durationMs: 0, items: 0, ok: true });
+  });
+
   test('a device already offline is pinged once, the others get the retries', async () => {
     mockPrisma.device.findMany.mockResolvedValueOnce([
       dev(1, { pingStatus: 'offline', consecutiveFailures: 9 }), dev(2), dev(3, { pingStatus: 'warning', consecutiveFailures: 1 }), dev(4, { pingStatus: null }),

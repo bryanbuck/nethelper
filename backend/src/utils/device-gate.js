@@ -67,6 +67,13 @@ class DeviceGate {
   release(key) {
     const gate = this.gates.get(key);
     if (!gate) return;
+    // Over the limit (a waiter went ahead after maxWaitMs): shrink back
+    // rather than hand the slot on, or the extra session would last as long
+    // as callers keep queuing.
+    if (gate.active > this.limit) {
+      gate.active -= 1;
+      return;
+    }
     const next = gate.waiters.shift();
     if (next) {
       next();

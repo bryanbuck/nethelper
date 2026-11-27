@@ -185,6 +185,8 @@ class PingMonitorService {
 
       if (devices.length === 0) {
         logger.debug('No devices with IP addresses found for ping monitoring');
+        // Still a finished run: an install with nothing to ping hasn't stalled (job.stalled).
+        runStats.record(RUN_STATS_JOB, { startedAt: Date.now(), durationMs: 0, manual, items: 0 });
         return;
       }
 

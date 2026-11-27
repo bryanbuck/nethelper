@@ -171,6 +171,7 @@ export function jobNote(job) {
   const parts = []
   if (job.overruns) parts.push(`${job.overruns} of ${job.runs} run(s) over the interval`)
   if (job.skipped) parts.push(`${job.skipped} skipped (the run before was still going)`)
+  if (job.abandoned) parts.push(`${job.abandoned} never finished (the next run went ahead)`)
   if (job.failed) parts.push(`${job.failed} failed`)
   if (parts.length) return { text: `${parts.join(' · ')}, last 24 h`, tone: 'warning' }
   if (!job.last) return { text: 'No run has finished since the server started', tone: null }

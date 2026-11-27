@@ -18,12 +18,15 @@ jest.mock('../../src/services/run-stats', () => mockRunStats);
 const mockStatus = { history: [], storageVolumes: jest.fn(async () => []) };
 jest.mock('../../src/services/system-status.service', () => mockStatus);
 
-const mockLive = { stats: jest.fn(() => ({ enabled: true, monitors: 3, connected: 3, always: 3, limit: 200 })) };
+const mockLive = {
+  stats: jest.fn(() => ({ enabled: true, monitors: 3, connected: 3, always: 3, limit: 200 })),
+  unsupportedReason: jest.fn((device) => (device.ipAddress ? null : 'Live state needs the device IP address')),
+};
 jest.mock('../../src/services/live/state-monitor.service', () => mockLive);
 
 const mockPrisma = {
   $queryRaw: jest.fn(async () => [{ connections: 10, maxConnections: 100 }]),
-  device: { count: jest.fn(async () => 3) },
+  device: { findMany: jest.fn(async () => []) },
 };
 jest.mock('../../src/config/database', () => ({ getPrisma: () => mockPrisma }));
 
@@ -41,7 +44,6 @@ beforeEach(() => {
   mockStatus.storageVolumes.mockResolvedValue([]);
   mockLive.stats.mockReturnValue({ enabled: true, monitors: 3, connected: 3, always: 3, limit: 200 });
   mockPrisma.$queryRaw.mockResolvedValue([{ connections: 10, maxConnections: 100 }]);
-  mockPrisma.device.count.mockResolvedValue(3);
 });
 
 describe('disk', () => {
@@ -204,15 +206,17 @@ describe('live monitor', () => {
 
   test('below the limit it clears without counting devices', async () => {
     await watch.checkLiveMonitor();
-    expect(mockPrisma.device.count).not.toHaveBeenCalled();
+    expect(mockPrisma.device.findMany).not.toHaveBeenCalled();
     expect(cleared('live.capacity')).toHaveLength(1);
   });
 
   test('at the limit it says how many are left out', async () => {
     mockLive.stats.mockReturnValue({ enabled: true, monitors: 200, connected: 200, always: 200, limit: 200 });
-    mockPrisma.device.count.mockResolvedValue(212);
+    // 212 Always rows, 5 of which the monitor could never hold (no IP): 7 left out for capacity.
+    const rows = Array.from({ length: 212 }, (_, i) => ({ id: `d${i}`, ipAddress: i < 207 ? `10.0.${Math.floor(i / 250)}.${i % 250}` : null }));
+    mockPrisma.device.findMany.mockResolvedValue(rows);
     await watch.checkLiveMonitor();
-    expect(raised('live.capacity')[0][1].message).toMatch(/^12 devices with Always monitor on are not being monitored/);
+    expect(raised('live.capacity')[0][1].message).toMatch(/^7 devices with Always monitor on are not being monitored/);
   });
 });
 

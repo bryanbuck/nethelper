@@ -93,6 +93,10 @@ const schema = Joi.object({
   // long one waits for a slot before going ahead anyway (utils/device-gate.js).
   DEVICE_SESSION_LIMIT: Joi.number().integer().min(1).max(16).default(2),
   DEVICE_SESSION_MAX_WAIT_MS: Joi.number().integer().min(1000).default(120000),
+  // A ping sweep that would outlast its interval loosens its own rules (services/ping-sweep-plan.js),
+  // up to this many pings at once on the loosest (unset: twice PING_MONITOR_BATCH_SIZE).
+  PING_MONITOR_ADAPTIVE: Joi.string().valid('true', 'false').default('true'),
+  PING_MONITOR_MAX_CONCURRENCY: Joi.number().integer().min(1),
   // Daily anonymous check of the public release list (services/update-check.service.js).
   UPDATE_CHECK_ENABLED: Joi.string().valid('true', 'false').default('true'),
 

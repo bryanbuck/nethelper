@@ -243,14 +243,18 @@ class HealthWatchService {
   }
 
   async checkLiveMonitor() {
-    const stats = require('./live/state-monitor.service').stats();
+    const liveMonitor = require('./live/state-monitor.service');
+    const stats = liveMonitor.stats();
     const subject = { subjectKey: 'live-monitor' };
     // Only at the limit is anything refused: skip the count otherwise.
     if (!stats.enabled || stats.monitors < stats.limit) {
       await alertService.clear('live.capacity', subject);
       return;
     }
-    const wanted = await require('../config/database').getPrisma().device.count({ where: { liveMonitoring: true } });
+    // Only the Always rows the monitor could hold (an IP and a live transport):
+    // the rest are refused for another reason, and a higher limit wouldn't help.
+    const rows = await require('../config/database').getPrisma().device.findMany({ where: { liveMonitoring: true } });
+    const wanted = rows.filter((device) => !liveMonitor.unsupportedReason(device)).length;
     const { verdict, missing } = liveVerdict(stats, wanted);
     if (verdict === 'clear') await alertService.clear('live.capacity', subject);
     else {

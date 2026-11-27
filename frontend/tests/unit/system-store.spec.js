@@ -173,6 +173,7 @@ describe('scheduled work', () => {
     expect(jobNote({ ...job, overruns: 3, skipped: 2 })).toEqual({
       text: '3 of 24 run(s) over the interval · 2 skipped (the run before was still going), last 24 h', tone: 'warning'
     })
+    expect(jobNote({ ...job, abandoned: 1 }).text).toBe('1 never finished (the next run went ahead), last 24 h')
     expect(jobNote({ ...job, last: { ok: false, error: 'cloud said no' } })).toEqual({ text: 'Last run failed: cloud said no', tone: 'error' })
     expect(jobNote({ ...job, runs: 0, last: null }).text).toBe('No run has finished since the server started')
   })

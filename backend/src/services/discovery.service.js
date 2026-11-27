@@ -81,6 +81,14 @@ const FINGERPRINT_PORTS = '22,80,443,4343,8080,8443';
 
 const CIDR_REGEX = /^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})\/(\d{1,2})$/;
 
+/** Why bulk Watch couldn't add one host, in words for the result list. */
+function watchFailure(error) {
+  if (error.code === 'device-exists') return 'Already in the inventory';
+  // importDevice's other 409: the scan entry was already ignored or imported.
+  if (error.statusCode === 409) return error.message.replace(/^Discovered device already /, 'Already ') + ' in this scan';
+  return error.message;
+}
+
 class DiscoveryService {
   constructor() {
     this.scanTimeout = parseInt(process.env.DISCOVERY_SCAN_TIMEOUT) || 300000; // 5 min per nmap run
@@ -532,6 +540,7 @@ class DiscoveryService {
           `Conflicts with existing device (${discovered.conflictType}). Pass updateExisting=true to merge scan data into it.`
         );
         error.statusCode = 409;
+        error.code = 'device-exists';
         throw error;
       }
       const updated = await prisma.device.update({
@@ -630,7 +639,7 @@ class DiscoveryService {
         watched.push({ id: device.id, name: device.name, ipAddress: device.ipAddress });
       } catch (error) {
         if (!error.statusCode) logger.error(`Could not watch discovered device ${id}:`, error);
-        failed.push({ id, error: error.statusCode === 409 ? 'Already in the inventory' : error.message });
+        failed.push({ id, error: watchFailure(error) });
       }
     }
     return { watched, failed };

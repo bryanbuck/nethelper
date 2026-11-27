@@ -132,6 +132,20 @@ describe('create, update and list', () => {
     expect(mockPrisma.device.update.mock.calls[0][0].data).toMatchObject({ vendor: 'other', platform: null, apiCredentialId: null, name: 'P' });
   });
 
+  test('turning a cloud switch into a watched device drops what sync and the live monitor key on', async () => {
+    mockPrisma.device.findUnique.mockResolvedValue({ type: 'switch', alertWhenOffline: false, apiCredentialId: 'c1' });
+    await deviceService.updateDevice('s1', { type: 'endpoint' });
+    expect(mockPrisma.device.update.mock.calls[0][0].data).toMatchObject({
+      type: 'endpoint', serial: null, liveMonitoring: false, managementMode: 'direct', cloudIntegrationId: null,
+      apiCredentialId: null, apiTestStatus: null, apiLastTested: null, category: 'other',
+    });
+  });
+
+  test('cloud sync never adopts a watched device by MAC', async () => {
+    await deviceService.findAdoptableDevice('aa:bb:cc:00:00:01');
+    expect(mockPrisma.device.findMany.mock.calls[0][0].where).toMatchObject({ serial: null, type: { not: 'endpoint' } });
+  });
+
   test('turning offline alerts off resolves the open alert', async () => {
     mockPrisma.device.findUnique.mockResolvedValue({ type: 'endpoint', alertWhenOffline: true, apiCredentialId: null });
     mockPrisma.device.update.mockResolvedValueOnce({ id: 'p1', type: 'endpoint', alertWhenOffline: false });
@@ -329,5 +343,12 @@ describe('backups and discovery', () => {
     const result = await discovery.watchDevices(['h1', 'h2'], { category: 'printer' }, 'u1');
     expect(result.watched).toHaveLength(1);
     expect(result.failed).toEqual([{ id: 'h2', error: 'Already in the inventory' }]);
+  });
+
+  test('bulk watch says when a host was ignored in the scan, not that it is in the inventory', async () => {
+    const discovery = require('../../src/services/discovery.service');
+    mockPrisma.discoveredDevice.findUnique.mockResolvedValueOnce(host({ status: 'ignored' }));
+    const result = await discovery.watchDevices(['h1'], { category: 'printer' }, 'u1');
+    expect(result.failed).toEqual([{ id: 'h1', error: 'Already ignored in this scan' }]);
   });
 });

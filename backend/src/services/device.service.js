@@ -41,6 +41,9 @@ function applyDeviceClass(data, type) {
   if (type === WATCHED_TYPE) {
     Object.assign(data, {
       vendor: 'other', platform: null, managementMode: 'direct', cloudIntegrationId: null, apiCredentialId: null,
+      // No serial: cloud sync matches by serial and would turn the row back into
+      // network gear. Nothing is live-monitored on a device that is only pinged.
+      serial: null, liveMonitoring: false,
     });
     if ('category' in data && !WATCHED_CATEGORIES.includes(data.category)) data.category = 'other';
   } else if (type) {
@@ -443,6 +446,8 @@ class DeviceService {
       if (type === WATCHED_TYPE) {
         applyDeviceClass(data, type);
         if (becameWatched && !data.category) data.category = 'other';
+        // Its credential is gone, so its last connection test no longer says anything.
+        if (becameWatched) Object.assign(data, { apiTestStatus: null, apiLastTested: null, apiResponseTime: null, apiError: null });
       } else if (before?.type === WATCHED_TYPE) {
         applyDeviceClass(data, type);
       } else {
@@ -855,7 +860,8 @@ class DeviceService {
     const mac = normalizeMac(macAddress);
     if (!mac) return null;
     const candidates = await getPrisma().device.findMany({
-      where: { serial: null, macAddress: { not: null } },
+      // Never a watched device: it is only pinged, and adopting it would make it cloud gear again.
+      where: { serial: null, macAddress: { not: null }, type: { not: WATCHED_TYPE } },
       select: { id: true, name: true, macAddress: true, metadata: true, cloudManagedSource: true },
     });
     const matches = candidates.filter((d) => normalizeMac(d.macAddress) === mac);

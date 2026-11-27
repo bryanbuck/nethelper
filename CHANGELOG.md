@@ -30,7 +30,7 @@ All notable changes to NetHelper. Versions follow [Semantic Versioning](https://
 - Pruning old device events no longer runs as one long delete, and the port client cleanup no longer re-sorts every sighting on each collection run.
 - Merging devices with a long history is given up to a minute to finish instead of five seconds.
 - **Calmer when many devices change at once.** When a site goes dark or comes back, the alert counts are read from the database a few times instead of once per alert, live monitoring reconnects to the returning switches four per second instead of all in the same instant, device status changes reach open pages in batches, and a switch whose clients moved sends one update instead of one per client.
-- A scheduled job that would start while its previous run is still going is now skipped (and counted on System Status) instead of running beside it.
+- A scheduled job that would start while its previous run is still going is now skipped (and counted on System Status) instead of running beside it. A run that has been going for three intervals (at least 10 minutes) no longer holds the job back: the next one starts and System Status counts the stuck one.
 - NetHelper holds at most two short-lived sessions on one device at a time across backups, topology, port clients and polls (`DEVICE_SESSION_LIMIT`), so its own jobs can't fill a switch's login slots. Polling many devices at once reads four at a time.
 - Aruba Central requests now time out after 30 seconds instead of waiting forever, and a rate-limited request (HTTP 429) to Central or Mist is retried once after the wait the cloud asks for.
 - A scheduled config backup run that fails partway is no longer started over from the first device up to two more times.

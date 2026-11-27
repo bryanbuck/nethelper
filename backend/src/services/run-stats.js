@@ -12,6 +12,7 @@
  * `job.overrun` and `job.stalled` alerts; `stats()` feeds System Status.
  */
 const { SweepHistory, overrunStreak, OVERRUN_STREAK, HOUR_MS } = require('./ping-sweep-stats');
+const logger = require('../utils/logger');
 
 // A job with no finished run for this many intervals has stalled (it stopped
 // firing, or one run never returned).
@@ -41,6 +42,7 @@ class RunStats {
         history: new SweepHistory(),
         running: null,
         skipped: 0,
+        abandoned: 0,
         lastSkippedAt: null,
         lastFinishedAt: null,
       };
@@ -60,9 +62,20 @@ class RunStats {
     return job;
   }
 
-  /** The job no longer runs (turned off, schedule deleted). */
+  /**
+   * The job no longer runs (turned off, schedule deleted). A run still going
+   * keeps its entry, out of stats and alerts, so a re-declared job (turned
+   * back on mid-run) still knows not to start a second run beside it.
+   */
   forget(name) {
-    this.jobs.delete(name);
+    const job = this.jobs.get(name);
+    if (job?.running) job.expected = false;
+    else this.jobs.delete(name);
+  }
+
+  /** How long a running mark holds before the run counts as abandoned (the stall threshold). */
+  static abandonAfterMs(job) {
+    return Math.max(STALLED_INTERVALS * (job.intervalMs || 0), STALLED_MIN_MS);
   }
 
   /** File a finished run. `manual` runs are timed but never count against the interval. */
@@ -95,6 +108,14 @@ class RunStats {
     const job = this.job(name);
     if (label) job.label = label;
     if (intervalMs) job.intervalMs = intervalMs;
+    // A run that never returned (a hung read) must not block the job for
+    // good: past the stall threshold its mark is dropped and this run goes
+    // ahead. If the old run returns later, it no longer owns the mark.
+    if (job.running && !manual && this.now() - job.running.startedAt > RunStats.abandonAfterMs(job)) {
+      job.abandoned += 1;
+      logger.warn(`${job.label}: the run started ${new Date(job.running.startedAt).toISOString()} never finished; starting a new one`);
+      job.running = null;
+    }
     if (job.running && !manual) {
       job.skipped += 1;
       job.lastSkippedAt = this.now();
@@ -176,6 +197,7 @@ class RunStats {
         overruns: day.filter((r) => r.overrun).length,
         failed: day.filter((r) => !r.ok).length,
         skipped: job.skipped,
+        abandoned: job.abandoned,
         lastSkippedAt: job.lastSkippedAt ? new Date(job.lastSkippedAt).toISOString() : null,
       };
     }).sort((a, b) => a.label.localeCompare(b.label));

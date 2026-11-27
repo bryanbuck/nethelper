@@ -200,6 +200,25 @@ describe('StateMonitorService', () => {
     }
   });
 
+  test('a brought-forward reconnect cancelled by another path can be brought forward again', async () => {
+    jest.useFakeTimers();
+    try {
+      await service.hold(cx(), 'always');
+      await api.handlers.onClose(1006);
+      const monitor = service.getMonitor('d1');
+      expect(await monitor.retryNow(250)).toBe(true);
+      expect(monitor.broughtForward).toBe(true);
+      // Something else (a disconnect, a recycle) clears the timers before it fires.
+      monitor.clearTimers();
+      monitor.retryPending = true;
+      expect(monitor.broughtForward).toBe(false);
+      expect(await monitor.retryNow(0)).toBe(true);
+      expect(monitor.connected).toBe(true);
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
   test('a ping change for a device nobody watches, or one already connected, does nothing', async () => {
     await service.reachabilityChanged('nobody', false);
     await service.hold(cx(), 'always');
