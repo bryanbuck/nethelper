@@ -2,7 +2,7 @@ import { describe, it, expect } from 'vitest'
 import { createRequire } from 'node:module'
 import {
   WATCHED_TYPE, WATCHED_CATEGORIES, DEVICE_CLASSES, WATCHED_OFFLINE_RULE, WATCHED_CATEGORY_INFO,
-  categoryInfo, guessCategory, uptimeInfo, isWatched, connectedText
+  categoryInfo, guessCategory, uptimeInfo, isWatched, connectedText, announcedAs
 } from '@/models/watched-devices'
 import { isNetworkGear, deviceTypeInfo, DeviceType, DeviceTypeInfo } from '@/models/Device'
 import { ALERT_RULE_LABELS } from '@/models/alerts'
@@ -69,10 +69,26 @@ describe('display', () => {
     expect(connectedText({ deviceName: 'sw-1', port: '1/1/5', portLabel: '1/1/5' })).toBe('sw-1 · 1/1/5')
     expect(connectedText(null)).toBe('')
   })
+  it('what a device announces over LLDP/CDP, and nothing for an empty entry', () => {
+    expect(announcedAs({ sysName: 'SEP001F9EABFA00.Buck.local', portDesc: 'SW PORT', capabilities: ['bridge', 'telephone'] }))
+      .toEqual({ name: 'SEP001F9EABFA00.Buck.local', detail: 'bridge, phone · its port SW PORT' })
+    expect(announcedAs({ sysName: 'Basement', portDesc: null, capabilities: ['station'] })).toEqual({ name: 'Basement', detail: 'end station' })
+    expect(announcedAs({ sysName: null, portDesc: null, capabilities: [] })).toBeNull()
+    expect(announcedAs(null)).toBeNull()
+  })
   it('an address change reads with the new address, in Activity too', () => {
     const e = { type: 'address.changed', data: { previous: '10.0.0.5', address: '10.0.0.9' } }
     expect(eventInfo(e).label).toBe('Address changed to 10.0.0.9')
     const item = { kind: 'event', category: 'watched', at: new Date().toISOString(), device: { id: 'd1', name: 'Printer' }, ...e }
     expect(activityInfo(item)).toMatchObject({ label: 'Address changed to 10.0.0.9', detail: 'was 10.0.0.5' })
+  })
+  it('a port move reads with the new switch port and the old one', () => {
+    const e = {
+      type: 'connection.moved',
+      data: { previous: 'Sw-CoreA 1/1/10', from: { switchName: 'Sw-CoreA', port: '1/1/10' }, to: { switchName: 'Sw-Studio', port: '1/1/5' } },
+    }
+    expect(eventInfo(e).label).toBe('Moved to Sw-Studio 1/1/5')
+    const item = { kind: 'event', category: 'watched', at: new Date().toISOString(), device: { id: 'd1', name: 'Pi' }, ...e }
+    expect(activityInfo(item)).toMatchObject({ label: 'Moved to Sw-Studio 1/1/5', detail: 'was Sw-CoreA 1/1/10' })
   })
 })

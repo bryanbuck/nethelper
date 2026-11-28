@@ -412,6 +412,10 @@ class DeviceService {
       });
 
       logger.success('Device created', { deviceId: device.id, serial: device.serial });
+      // A watched device added without a MAC takes the one a switch sees on its IP.
+      if (watched && !device.macAddress && device.ipAddress && await watchedDevices.learnMacs([device.id])) {
+        return prisma.device.findUnique({ where: { id: device.id } });
+      }
       return device;
     } catch (error) {
       logger.error('Create device error', { error: error.message, stack: error.stack });
@@ -469,6 +473,10 @@ class DeviceService {
       require('./live/state-monitor.service').refresh(device).catch((error) => {
         logger.warn('Live monitor refresh failed', { deviceId, error: error.message });
       });
+      // A watched device left without a MAC takes the one a switch sees on its IP.
+      if (device.type === WATCHED_TYPE && !device.macAddress && device.ipAddress && await watchedDevices.learnMacs([device.id])) {
+        return prisma.device.findUnique({ where: { id: device.id } });
+      }
       return device;
     } catch (error) {
       logger.error('Update device error', { error: error.message, stack: error.stack });

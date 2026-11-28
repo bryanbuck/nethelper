@@ -24,6 +24,13 @@
  * held is in neither list. Held in memory (single instance): a restart
  * mid-burst drops what was held.
  *
+ * NetHelper's own conditions (rules with deliverDirect: stalled or slow jobs,
+ * disk, event loop, database connections, live capacity, an overdue app
+ * backup) skip the queue: they are the alerts most likely to be true while
+ * Redis is down, so they are sent from this process with the same three
+ * attempts and backoff (deliverNow). A digest holding one goes the same way.
+ * A restart mid-retry drops it.
+ *
  * A failed delivery is recorded on the channel and logged, never raised as an
  * alert (that could loop). Webhook URLs and header values are secrets:
  * field-encrypted at rest, never returned, and a blank or masked value on
@@ -37,7 +44,7 @@ const cloudAlarmService = require('./cloud-alarm.service');
 const notifier = require('./notification.service');
 const { formatAlert, formatCloudAlarm, formatDigest, ruleLabel } = require('./notification.service');
 const encryption = require('../utils/encryption');
-const { ALERT_RULES, SEVERITIES } = require('../constants/alert-rules');
+const { ALERT_RULES, SEVERITIES, DIRECT_DELIVERY_RULES } = require('../constants/alert-rules');
 const logger = require('../utils/logger');
 
 const TYPES = ['email', 'webhook'];
@@ -59,6 +66,8 @@ const BURST_WINDOW_MS = 60 * 1000;
 // A digest names this many of its alerts (the webhook's `alerts` array); the counts cover all.
 const DIGEST_MAX_ALERTS = 100;
 const ENDS = { resolved: 'opened', cleared: 'raised' };
+// Held notifications that must not wait for the queue (see deliverNow).
+const direct = (items) => items.some((item) => item.alert && DIRECT_DELIVERY_RULES.has(item.alert.rule));
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const HEADER_NAME_RE = /^[A-Za-z0-9-]{1,64}$/;
 
@@ -162,6 +171,8 @@ class NotificationChannelService {
     this.cache = null;
     // channelId -> { start, sent, held: [], timer, holdUntil } (see take()).
     this.bursts = new Map();
+    // Retry timers of direct deliveries (deliverNow), cleared by stop().
+    this.retries = new Set();
     this.now = () => Date.now();
     this.onOpened = (alert) => this.dispatch('opened', alert);
     this.onResolved = (alert) => this.dispatch('resolved', alert);
@@ -183,11 +194,41 @@ class NotificationChannelService {
     cloudAlarmService.events.off('cleared', this.onAlarmCleared);
     for (const burst of this.bursts.values()) clearTimeout(burst.timer);
     this.bursts.clear();
+    for (const timer of this.retries) clearTimeout(timer);
+    this.retries.clear();
   }
 
   queue() {
     const { getQueue } = require('../config/bull');
     return getQueue('notification');
+  }
+
+  /** Hand one delivery job on: the queue, or this process for NetHelper's own conditions. */
+  async post(job, items) {
+    if (direct(items)) {
+      this.deliverNow(job);
+      return;
+    }
+    await this.queue().add('deliver', job, JOB_OPTIONS);
+  }
+
+  /**
+   * Deliver without the queue, retrying like JOB_OPTIONS (3 attempts, 10 s
+   * then 20 s apart). Returns at once; the outcome is recorded on the channel
+   * by deliver(). Never throws.
+   */
+  deliverNow(job, attempt = 1) {
+    const attempts = JOB_OPTIONS.attempts;
+    this.deliver(job, { finalAttempt: attempt >= attempts }).catch((error) => {
+      if (attempt >= attempts) return;
+      logger.debug(`Direct notification attempt ${attempt} failed, retrying: ${error.message}`);
+      const timer = setTimeout(() => {
+        this.retries.delete(timer);
+        this.deliverNow(job, attempt + 1);
+      }, JOB_OPTIONS.backoff.delay * 2 ** (attempt - 1));
+      timer.unref?.();
+      this.retries.add(timer);
+    });
   }
 
   /**
@@ -209,7 +250,7 @@ class NotificationChannelService {
     }
     if (!holding && burst.sent < BURST_LIMIT) {
       burst.sent += 1;
-      await this.queue().add('deliver', { channelId, ...item }, JOB_OPTIONS);
+      await this.post({ channelId, ...item }, [item]);
       return 'queued';
     }
 
@@ -254,7 +295,7 @@ class NotificationChannelService {
     burst.holdUntil = now + BURST_WINDOW_MS;
     try {
       const data = items.length === 1 ? items[0] : { digest: buildDigest(items, from, now) };
-      await this.queue().add('deliver', { channelId, ...data }, JOB_OPTIONS);
+      await this.post({ channelId, ...data }, items);
     } catch (error) {
       logger.warn(`Could not queue a notification digest (${items.length} held): ${error.message}`);
     }

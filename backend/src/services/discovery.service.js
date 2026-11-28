@@ -220,6 +220,8 @@ class DiscoveryService {
 
       // Phase 2: fill missing MACs from the kernel neighbor table (no root needed)
       await this.enrichFromNeighborTable(hosts);
+      // A routed host has no neighbor entry: take the one MAC a switch sees on its IP (Port Identity)
+      await this.enrichFromPortClients(hosts);
       for (const host of hosts.values()) {
         host.vendor = host.vendor || this.lookupVendor(host.macAddress);
         host.matchedVendor = this.lookupVendorId(host.macAddress);
@@ -385,6 +387,22 @@ class DiscoveryService {
       }
     } catch (error) {
       logger.warn('Could not read neighbor table for MAC enrichment:', error.message);
+    }
+  }
+
+  /**
+   * Fill MACs the neighbor table couldn't (hosts on another subnet) from Port
+   * Identity: the MAC a switch sees on the host's IP right now, when only one
+   * does (watched-device.service macsByIp). Best effort.
+   */
+  async enrichFromPortClients(hosts) {
+    try {
+      const missing = [...hosts.values()].filter((h) => !h.macAddress).map((h) => h.ipAddress);
+      if (!missing.length) return;
+      const byIp = await require('./watched-device.service').macsByIp(missing);
+      for (const [ip, mac] of byIp) hosts.get(ip).macAddress = mac;
+    } catch (error) {
+      logger.warn('Could not read Port Identity for MAC enrichment:', error.message);
     }
   }
 

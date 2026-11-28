@@ -390,6 +390,11 @@ class PortClientService {
   async collectAll({ deviceIds = null, trigger = 'scheduled' } = {}) {
     const prisma = getPrisma();
     const now = new Date();
+    // Where watched devices were before this read, to tell a move afterwards.
+    const watchedBefore = await require('../watched-device.service').locations().catch((error) => {
+      logger.warn(`port-clients: could not read watched-device locations: ${error.message}`);
+      return new Map();
+    });
     const [switches, inventory] = await Promise.all([
       prisma.device.findMany({ where: { type: 'switch', ...(deviceIds?.length && { id: { in: deviceIds } }) } }),
       prisma.device.findMany({ where: { macAddress: { not: null } }, select: { id: true, type: true, macAddress: true } }),
@@ -477,8 +482,12 @@ class PortClientService {
       completedAt: new Date().toISOString(),
     };
     emit('ports:collected', summary);
-    // A watched device whose MAC now has another IP follows it (best effort, never throws)
-    await require('../watched-device.service').followFromPortClients();
+    // Watched devices (best effort, none of these throw): a MAC for those
+    // without one, the address their MAC now has, and port moves.
+    const watched = require('../watched-device.service');
+    await watched.learnMacs();
+    await watched.followFromPortClients();
+    await watched.recordMoves(watchedBefore);
     logger.info(`port-clients: read ${summary.ok}/${summary.total} switch(es), ${summary.clients} client(s), ${summary.changed} change(s), ${moved} moved`);
     return { ...summary, results };
   }

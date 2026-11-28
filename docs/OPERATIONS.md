@@ -235,6 +235,8 @@ Once a minute NetHelper checks itself, whether or not anyone has System Status o
 | **Database near connection limit** | PostgreSQL has 85% or more of `max_connections` in use (every database on the server counts). | Under 70%. | Raise `max_connections`, or add `connection_limit=<n>` to `DATABASE_URL` when other applications share the server. |
 | **Live monitoring at its limit** | Devices with Always monitor on are not monitored because `LIVE_MAX_CONNECTIONS` sessions are in use. | Sessions are free again. | Turn Always monitor off where it isn't needed, or raise the limit. |
 
+Notifications for these alerts, and for **Application backup overdue**, are sent straight from the backend rather than through the job queue, so a notification channel still hears about stalled work while Redis is down. They are retried three times, like other notifications, and a restart during the retries drops them.
+
 A scheduled run that would start while the previous run of the same job is still going is skipped, not run beside it. **System Status → Scheduled work** shows each job's last run against its interval, runs in the last 24 hours, and how many were skipped. The history is kept in memory and starts over when the server restarts, so "stopped" is counted from the restart.
 
 ## Health probes

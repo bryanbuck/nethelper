@@ -249,6 +249,97 @@ describe('the address follows the MAC', () => {
   });
 });
 
+describe('a MAC from Port Identity', () => {
+  const mac = 'aa:bb:cc:00:00:09';
+  const camera = { id: 'c1', name: 'Camera', ipAddress: '10.17.0.11' };
+
+  test('one present MAC on the IP is taken; several, or 0.0.0.0, are not', async () => {
+    mockPrisma.portClient.findMany.mockResolvedValue([
+      { ip: '10.17.0.11', mac: 'AABB.CC00.0009' },
+      { ip: '10.17.0.12', mac: 'aa:bb:cc:00:00:0a' }, { ip: '10.17.0.12', mac: 'aa:bb:cc:00:00:0b' },
+    ]);
+    const byIp = await watched.macsByIp(['10.17.0.11', '10.17.0.12', '0.0.0.0', null]);
+    expect([...byIp]).toEqual([['10.17.0.11', mac]]);
+    expect(mockPrisma.portClient.findMany.mock.calls[0][0].where).toEqual({ ip: { in: ['10.17.0.11', '10.17.0.12'] }, state: 'present' });
+  });
+
+  test('a watched device without a MAC learns it', async () => {
+    mockPrisma.device.findMany.mockResolvedValue([camera]);
+    mockPrisma.portClient.findMany.mockResolvedValue([{ ip: camera.ipAddress, mac }]);
+    expect(await watched.learnMacs(['c1'])).toBe(1);
+    expect(mockPrisma.device.findMany.mock.calls[0][0].where).toEqual({
+      type: 'endpoint', macAddress: null, ipAddress: { not: null }, id: { in: ['c1'] },
+    });
+    expect(mockPrisma.device.update).toHaveBeenCalledWith({ where: { id: 'c1' }, data: { macAddress: mac } });
+  });
+
+  test('a MAC another device has is not taken', async () => {
+    mockPrisma.device.findMany.mockResolvedValue([camera]);
+    mockPrisma.portClient.findMany.mockResolvedValue([{ ip: camera.ipAddress, mac }]);
+    mockPrisma.device.findFirst.mockResolvedValue({ id: 'other' });
+    expect(await watched.learnMacs()).toBe(0);
+    expect(mockPrisma.device.findFirst.mock.calls[0][0].where.macAddress).toEqual({ in: expect.arrayContaining([mac, 'aabbcc000009']), mode: 'insensitive' });
+    expect(mockPrisma.device.update).not.toHaveBeenCalled();
+  });
+
+  test('creating a watched device without a MAC learns it at once', async () => {
+    mockPrisma.device.findMany.mockResolvedValue([{ id: 'new', name: 'Cam', ipAddress: '10.17.0.11' }]);
+    mockPrisma.portClient.findMany.mockResolvedValue([{ ip: '10.17.0.11', mac }]);
+    mockPrisma.device.findUnique.mockResolvedValue({ id: 'new', macAddress: mac });
+    const device = await deviceService.createDevice({ name: 'Cam', type: 'endpoint', ipAddress: '10.17.0.11' });
+    expect(device.macAddress).toBe(mac);
+  });
+
+  test('never throws', async () => {
+    mockPrisma.device.findMany.mockRejectedValueOnce(new Error('db down'));
+    expect(await watched.learnMacs()).toBe(0);
+  });
+});
+
+describe('moves to another port', () => {
+  const mac = 'aa:bb:cc:00:00:01';
+  const at = (deviceId, name, port, over = {}) => ({
+    mac, deviceId, port, vlan: 10, state: 'present', lastSeen: new Date('2026-11-27T10:00:00Z'), device: { id: deviceId, name }, ...over,
+  });
+  beforeEach(() => {
+    mockPrisma.device.findMany.mockResolvedValue([{ id: 'p1', name: 'Pi', macAddress: mac }]);
+  });
+
+  test('a device live on another port than before records connection.moved', async () => {
+    mockPrisma.portClient.findMany.mockResolvedValueOnce([at('sw1', 'Sw-CoreA', '1/1/10')]);
+    const before = await watched.locations();
+    mockPrisma.portClient.findMany.mockResolvedValueOnce([
+      at('sw1', 'Sw-CoreA', '1/1/10', { state: 'gone', goneAt: new Date('2026-11-27T11:00:00Z') }),
+      at('sw2', 'Sw-Studio', '1/1/5', { vlan: 20, lastSeen: new Date('2026-11-27T11:00:00Z') }),
+    ]);
+    expect(await watched.recordMoves(before)).toBe(1);
+    expect(mockPrisma.deviceEvent.create.mock.calls[0][0].data).toMatchObject({
+      deviceId: 'p1', type: 'connection.moved', source: 'port-identity',
+      data: {
+        previous: 'Sw-CoreA 1/1/10',
+        from: { switchId: 'sw1', switchName: 'Sw-CoreA', port: '1/1/10', vlan: 10 },
+        to: { switchId: 'sw2', switchName: 'Sw-Studio', port: '1/1/5', vlan: 20 },
+      },
+    });
+  });
+
+  test('the same port, a first sighting, or a device no longer live is not a move', async () => {
+    mockPrisma.portClient.findMany.mockResolvedValueOnce([at('sw1', 'Sw-CoreA', '1/1/10')]);
+    const before = await watched.locations();
+    mockPrisma.portClient.findMany.mockResolvedValueOnce([at('sw1', 'Sw-CoreA', '1/1/10')]);
+    expect(await watched.recordMoves(before)).toBe(0);
+    mockPrisma.portClient.findMany.mockResolvedValueOnce([at('sw2', 'Sw-Studio', '1/1/5', { state: 'gone', goneAt: new Date() })]);
+    expect(await watched.recordMoves(before)).toBe(0);
+    expect(await watched.recordMoves(new Map())).toBe(0);
+    expect(mockPrisma.deviceEvent.create).not.toHaveBeenCalled();
+  });
+
+  test('never throws', async () => {
+    mockPrisma.device.findMany.mockRejectedValueOnce(new Error('db down'));
+    expect(await watched.recordMoves(new Map([['p1', { switchId: 'sw1', port: '1' }]]))).toBe(0);
+  });
+});
+
 describe('connected to', () => {
   const sighting = (over) => ({
     mac: 'aa:bb:cc:00:00:01', deviceId: 's1', device: { id: 's1', name: 'sw-1' }, port: '1/1/5', portLabel: '1/1/5',
@@ -333,6 +424,19 @@ describe('backups and discovery', () => {
     });
     expect(device.metadata).toMatchObject({ macVendor: 'Brother Industries', hostname: 'lobby-printer', openPorts: [80, 9100] });
     expect(mockPrisma.discoveredDevice.update).toHaveBeenCalledWith({ where: { id: 'h1' }, data: { status: 'imported' } });
+  });
+
+  test('a scan fills a routed host\'s missing MAC from Port Identity', async () => {
+    const discovery = require('../../src/services/discovery.service');
+    mockPrisma.portClient.findMany.mockResolvedValue([{ ip: '10.17.0.11', mac: 'aa:bb:cc:00:00:09' }]);
+    const hosts = new Map([
+      ['10.17.0.11', { ipAddress: '10.17.0.11' }],
+      ['10.0.0.5', { ipAddress: '10.0.0.5', macAddress: '11:22:33:44:55:66' }],
+    ]);
+    await discovery.enrichFromPortClients(hosts);
+    expect(hosts.get('10.17.0.11').macAddress).toBe('aa:bb:cc:00:00:09');
+    expect(hosts.get('10.0.0.5').macAddress).toBe('11:22:33:44:55:66');
+    expect(mockPrisma.portClient.findMany.mock.calls[0][0].where.ip).toEqual({ in: ['10.17.0.11'] });
   });
 
   test('bulk watch reports a host already in the inventory instead of failing', async () => {

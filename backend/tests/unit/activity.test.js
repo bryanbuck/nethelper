@@ -31,7 +31,7 @@ beforeEach(() => {
 
 describe('parseOptions', () => {
   test('defaults leave port changes out', () => {
-    expect(parseOptions({}).categories).toEqual(['status', 'restart', 'config', 'alert', 'cloud-alarm', 'watched']);
+    expect(parseOptions({}).categories).toEqual(['status', 'restart', 'config', 'alert', 'cloud-alarm']);
   });
   test('bad input is refused', () => {
     expect(() => parseOptions({ categories: ['nope'] })).toThrow(/Unknown categories/);
@@ -102,6 +102,18 @@ describe('list', () => {
 
     await list({ categories: ['port'] });
     expect(JSON.stringify(mockPrisma.deviceEvent.findMany.mock.calls[1][0].where)).toContain('port.');
+  });
+
+  test("a watched device's address changes and port moves are in the watched category, off by default", async () => {
+    await list({});
+    expect(JSON.stringify(mockPrisma.deviceEvent.findMany.mock.calls[0][0].where)).not.toContain('connection.moved');
+    mockPrisma.device.findMany.mockResolvedValue([{ id: 'd1', name: 'Pi', type: 'endpoint', vendor: 'other', platform: null }]);
+    mockPrisma.deviceEvent.findMany.mockResolvedValue([
+      ev('e1', 'connection.moved', t('10:05'), { source: 'port-identity', data: { previous: 'SW1 1/1/10' } }),
+    ]);
+    const { items } = await list({ categories: ['watched'] });
+    expect(JSON.stringify(mockPrisma.deviceEvent.findMany.mock.calls[1][0].where)).toContain('connection.moved');
+    expect(items[0]).toMatchObject({ category: 'watched', type: 'connection.moved' });
   });
 
   test("a device's first successful backup is not a change", async () => {

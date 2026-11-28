@@ -456,3 +456,61 @@ describe('bursts become digests', () => {
       expect.objectContaining({ event: 'alert.digest', total: 30 }), expect.any(Object));
   });
 });
+
+describe("NetHelper's own conditions skip the queue", () => {
+  const { DIRECT_DELIVERY_RULES } = require('../../src/constants/alert-rules');
+  const stalled = (over = {}) => alert({ id: 's1', rule: 'job.stalled', severity: 'warning', title: 'Cloud sync stopped', device: null, ...over });
+
+  beforeEach(() => {
+    jest.useFakeTimers();
+    mockPrisma.notificationChannel.findMany.mockResolvedValue([channel()]);
+    mockPrisma.notificationChannel.findUnique.mockResolvedValue(channel());
+  });
+  afterEach(() => {
+    channels.stop();
+    jest.useRealTimers();
+  });
+
+  test('the health-watch rules and an overdue app backup, not device rules', () => {
+    expect([...DIRECT_DELIVERY_RULES].sort()).toEqual([
+      'app-backup.overdue', 'job.overrun', 'job.stalled', 'live.capacity', 'system.db-connections', 'system.disk-low', 'system.event-loop',
+    ]);
+  });
+
+  test('a stalled job is sent from the process, never queued (the queue may be what stopped)', async () => {
+    axios.post.mockResolvedValue({ status: 200 });
+    await channels.dispatch('opened', stalled());
+    await jest.advanceTimersByTimeAsync(0);
+    expect(mockQueue.add).not.toHaveBeenCalled();
+    expect(axios.post).toHaveBeenCalledWith('https://hooks.example.com/services/SECRET',
+      expect.objectContaining({ event: 'alert.opened' }), expect.any(Object));
+    expect(mockPrisma.notificationChannel.update.mock.calls.at(-1)[0].data).toMatchObject({ lastDeliveryStatus: 'success' });
+  });
+
+  test('retried like a queued job: three attempts, the failure recorded only on the last', async () => {
+    axios.post.mockRejectedValue(new Error('connect ECONNREFUSED'));
+    await channels.dispatch('opened', stalled());
+    await jest.advanceTimersByTimeAsync(0);
+    expect(axios.post).toHaveBeenCalledTimes(1);
+    expect(mockPrisma.notificationChannel.update).not.toHaveBeenCalled();
+    await jest.advanceTimersByTimeAsync(10000);
+    expect(axios.post).toHaveBeenCalledTimes(2);
+    await jest.advanceTimersByTimeAsync(20000);
+    expect(axios.post).toHaveBeenCalledTimes(3);
+    expect(mockPrisma.notificationChannel.update.mock.calls.at(-1)[0].data).toMatchObject({ lastDeliveryStatus: 'failed' });
+    await jest.advanceTimersByTimeAsync(60000);
+    expect(axios.post).toHaveBeenCalledTimes(3);
+  });
+
+  test('a digest that holds one is sent directly too; one without goes to the queue', async () => {
+    axios.post.mockResolvedValue({ status: 200 });
+    const { BURST_LIMIT, BURST_WINDOW_MS } = require('../../src/services/notification-channel.service');
+    for (let i = 0; i < BURST_LIMIT; i += 1) await channels.dispatch('opened', alert({ id: `a${i}` }));
+    await channels.dispatch('opened', alert({ id: 'a9' }));
+    await channels.dispatch('opened', stalled());
+    mockQueue.add.mockClear();
+    await jest.advanceTimersByTimeAsync(BURST_WINDOW_MS);
+    expect(mockQueue.add).not.toHaveBeenCalled();
+    expect(axios.post).toHaveBeenCalledWith(expect.any(String), expect.objectContaining({ event: 'alert.digest', total: 2 }), expect.any(Object));
+  });
+});

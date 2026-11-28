@@ -92,7 +92,7 @@
                 variant="outlined"
                 icon="mdi-timeline-text-outline"
                 label="Activity for this device"
-                :to="{ path: '/activity', query: { deviceId: device.id } }"
+                :to="activityLink"
               />
             </div>
             <div v-if="lastTestResult" class="text-caption text-grey">
@@ -208,7 +208,7 @@
         class="flex-shrink-0"
         prepend-icon="mdi-timeline-text-outline"
         title="Activity for this device"
-        :to="{ path: '/activity', query: { deviceId: device.id } }"
+        :to="activityLink"
       >
         Activity
       </v-btn>
@@ -756,6 +756,7 @@ import DeviceEditDialog from '@/components/devices/DeviceEditDialog.vue'
 import WatchDeviceDialog from '@/components/devices/WatchDeviceDialog.vue'
 import WatchedDeviceOverview from '@/components/devices/WatchedDeviceOverview.vue'
 import { isWatched } from '@/models/watched-devices'
+import { DEFAULT_ACTIVITY_CATEGORIES } from '@/models/activity'
 import ActionButton from '@/components/common/ActionButton.vue'
 import { useBackupsStore } from '@/stores/backups'
 import { useWebSocket } from '@/composables/useWebSocket'
@@ -801,6 +802,13 @@ const lastTest = ref(null)
 const TABS = ['live', 'ports', 'neighbors', 'history']
 // A watched device (printer, IoT...) is only pinged: it has an overview and a history.
 const watched = computed(() => isWatched(device.value))
+// Watched devices' events are off in the feed's default categories, so their link turns them on.
+const activityLink = computed(() => ({
+  path: '/activity',
+  query: watched.value
+    ? { deviceId: device.value.id, categories: [...DEFAULT_ACTIVITY_CATEGORIES, 'watched'].join(',') }
+    : { deviceId: device.value.id },
+}))
 const tabAllowed = (value) => {
   if (!TABS.includes(value)) return false
   if (watched.value) return value === 'history'

@@ -14,11 +14,11 @@ export const ACTIVITY_CATEGORIES = [
   { value: 'config', title: 'Config changes', icon: 'mdi-file-compare', hint: 'Backups that found a changed config' },
   { value: 'alert', title: 'Alerts', icon: 'mdi-bell-outline', hint: 'Device alerts opened and cleared' },
   { value: 'cloud-alarm', title: 'Cloud alarms', icon: 'mdi-cloud-alert-outline', hint: 'Alarms raised by Mist and Aruba Central' },
-  { value: 'watched', title: 'Watched devices', icon: 'mdi-eye-outline', hint: 'Status and address changes of watched devices' },
+  { value: 'watched', title: 'Watched devices', icon: 'mdi-eye-outline', hint: 'Status, address and port changes of watched devices' },
   { value: 'port', title: 'Ports', icon: 'mdi-ethernet', hint: 'Port link, PoE, and live-monitor changes (chatty)' },
 ]
 
-export const DEFAULT_ACTIVITY_CATEGORIES = ['status', 'restart', 'config', 'alert', 'cloud-alarm', 'watched']
+export const DEFAULT_ACTIVITY_CATEGORIES = ['status', 'restart', 'config', 'alert', 'cloud-alarm']
 
 const BACKUP_TRIGGERS = { manual: 'manual backup', scheduled: 'scheduled backup', automation: 'automation backup' }
 

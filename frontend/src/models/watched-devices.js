@@ -72,3 +72,20 @@ export function connectedText(c) {
   if (!c) return ''
   return `${c.deviceName} · ${c.portLabel || c.port}`
 }
+
+// LLDP/CDP capability names as people say them (backend topology/neighbor.js caps()).
+const CAPABILITY_LABELS = { telephone: 'phone', station: 'end station', 'wlan-ap': 'access point', bridge: 'bridge', router: 'router' }
+
+/**
+ * What the device says about itself over LLDP or CDP on its switch port
+ * (a sighting's `lldp`: { sysName, capabilities, portDesc }), or null when it
+ * said nothing useful. { name, detail }: "SEP001F9EABFA00.Buck.local",
+ * "phone, bridge · its port SW PORT".
+ */
+export function announcedAs(lldp) {
+  if (!lldp) return null
+  const caps = (lldp.capabilities || []).map((c) => CAPABILITY_LABELS[c] || c)
+  const detail = [caps.join(', '), lldp.portDesc && `its port ${lldp.portDesc}`].filter(Boolean).join(' · ')
+  if (!lldp.sysName && !detail) return null
+  return { name: lldp.sysName || 'No name given', detail }
+}

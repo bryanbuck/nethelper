@@ -48,11 +48,12 @@ const STATUS_WHERE = {
   ],
 };
 
-// A watched device's ping changes and address changes are their own category.
+// A watched device's ping changes, address changes and port moves are their own category.
+const WATCHED_EVENT_TYPES = ['address.changed', 'connection.moved'];
 const WATCHED_WHERE = {
   AND: [
     { device: { type: WATCHED_TYPE } },
-    { OR: [{ type: { startsWith: 'ping.' } }, { type: 'address.changed' }] },
+    { OR: [{ type: { startsWith: 'ping.' } }, { type: { in: WATCHED_EVENT_TYPES } }] },
     { NOT: { data: { path: ['previous'], equals: Prisma.AnyNull } } },
   ],
 };
@@ -66,7 +67,7 @@ const EVENT_WHERE = {
 
 function categoryOf(type, deviceType) {
   if (type === 'device.restarted') return 'restart';
-  if (type === 'address.changed') return 'watched';
+  if (WATCHED_EVENT_TYPES.includes(type)) return 'watched';
   if (type.startsWith('ping.') || type.startsWith('cloud.')) return deviceType === WATCHED_TYPE ? 'watched' : 'status';
   return 'port';
 }

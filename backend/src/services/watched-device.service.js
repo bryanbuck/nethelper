@@ -8,12 +8,18 @@
  *    devices (watchedByMac);
  *  - its address: when Port Identity's ARP data or a discovery scan shows the
  *    MAC on another IP, the watched address follows it (followFromPortClients,
- *    followFromScan), so a DHCP device that moved doesn't just read offline.
+ *    followFromScan), so a DHCP device that moved doesn't just read offline;
+ *  - its MAC, when it was added without one (a host on another subnet, which
+ *    a discovery scan sees without a MAC): the one MAC a switch sees on its
+ *    IP right now (macsByIp, learnMacs);
+ *  - when it moves to another switch port: each Port Identity collection
+ *    compares where every watched device was before and after the read
+ *    (locations, recordMoves; event `connection.moved`).
  *
  * Nothing here contacts a device.
  */
 const { getPrisma } = require('../config/database');
-const { normalizeMac } = require('../utils/device-key');
+const { normalizeMac, macVariants } = require('../utils/device-key');
 const { normalizePortName } = require('./topology/neighbor');
 const { effectiveStatus } = require('../utils/device-status');
 const deviceEvents = require('./device-events.service');
@@ -186,6 +192,121 @@ function followFromScan(hosts) {
   return followAddresses(groupAddresses([...hosts].map((h) => [normalizeMac(h.macAddress), h.ipAddress])), 'discovery');
 }
 
+/**
+ * MACs switches see on these IPs right now: Map ip -> MAC, only for an IP
+ * that exactly one present sighting MAC has (an IP several MACs answer for,
+ * e.g. a stale ARP entry beside a new lease, is left out).
+ */
+async function macsByIp(ips) {
+  const wanted = [...new Set((ips || []).filter((ip) => ip && ip !== '0.0.0.0'))];
+  if (!wanted.length) return new Map();
+  const rows = await getPrisma().portClient.findMany({
+    where: { ip: { in: wanted }, state: 'present' },
+    select: { ip: true, mac: true },
+  });
+  const seen = new Map();
+  for (const r of rows) {
+    const mac = normalizeMac(r.mac);
+    if (!mac) continue;
+    if (!seen.has(r.ip)) seen.set(r.ip, new Set());
+    seen.get(r.ip).add(mac);
+  }
+  return new Map([...seen].filter(([, macs]) => macs.size === 1).map(([ip, macs]) => [ip, [...macs][0]]));
+}
+
+/**
+ * Give watched devices that have no MAC the one a switch sees on their IP
+ * (macsByIp), unless another device already has that MAC. Without a MAC a
+ * watched device gets no "Connected to", no address following and no move
+ * events. `deviceIds` limits it to those devices. Never throws.
+ * @returns {Promise<number>} how many devices got a MAC
+ */
+async function learnMacs(deviceIds = null) {
+  let learned = 0;
+  try {
+    const prisma = getPrisma();
+    const devices = await prisma.device.findMany({
+      where: { type: WATCHED_TYPE, macAddress: null, ipAddress: { not: null }, ...(deviceIds && { id: { in: deviceIds } }) },
+      select: { id: true, name: true, ipAddress: true },
+    });
+    if (!devices.length) return 0;
+    const byIp = await macsByIp(devices.map((d) => d.ipAddress));
+    for (const device of devices) {
+      const mac = byIp.get(device.ipAddress);
+      if (!mac) continue;
+      const holder = await prisma.device.findFirst({
+        where: { id: { not: device.id }, macAddress: { in: macVariants(mac), mode: 'insensitive' } },
+        select: { id: true },
+      });
+      if (holder) continue;
+      await prisma.device.update({ where: { id: device.id }, data: { macAddress: mac } });
+      logger.info(`Watched device ${device.name}: MAC ${mac} from Port Identity (seen on ${device.ipAddress})`);
+      learned += 1;
+    }
+  } catch (error) {
+    logger.warn(`Could not learn watched-device MACs: ${error.message}`);
+  }
+  return learned;
+}
+
+const placeName = (at) => `${at.switchName} ${at.port}`;
+
+/**
+ * Where each watched device with a MAC is: Map device id -> { switchId,
+ * switchName, port, vlan, live } from its best sighting (the newest live
+ * one, else the newest gone one).
+ */
+async function locations() {
+  const devices = await getPrisma().device.findMany({
+    where: { type: WATCHED_TYPE, macAddress: { not: null } },
+    select: { id: true, macAddress: true },
+  });
+  const byMac = await sightingsByMac(devices.map((d) => d.macAddress));
+  const out = new Map();
+  for (const d of devices) {
+    const row = byMac.get(normalizeMac(d.macAddress));
+    if (row) out.set(d.id, { switchId: row.device.id, switchName: row.device.name, port: row.port, vlan: row.vlan, live: live(row) });
+  }
+  return out;
+}
+
+/**
+ * After a Port Identity collection: record `connection.moved` for each
+ * watched device now live on another switch port than before the read
+ * (`before` = locations() taken before it). A device seen for the first time
+ * is not a move. data: { previous: 'Switch port', from, to } with
+ * from/to = { switchId, switchName, port, vlan }. Never throws.
+ * @returns {Promise<number>} how many moves were recorded
+ */
+async function recordMoves(before) {
+  let moves = 0;
+  try {
+    if (!before?.size) return 0;
+    const after = await locations();
+    const names = await getPrisma().device.findMany({
+      where: { id: { in: [...after.keys()] } },
+      select: { id: true, name: true },
+    });
+    const nameOf = new Map(names.map((d) => [d.id, d.name]));
+    for (const [id, now] of after) {
+      const was = before.get(id);
+      if (!was || !now.live) continue;
+      if (was.switchId === now.switchId && normalizePortName(was.port) === normalizePortName(now.port)) continue;
+      const strip = ({ live: _live, ...at }) => at;
+      const device = { id, name: nameOf.get(id) };
+      await deviceEvents.record(device, {
+        type: 'connection.moved',
+        data: { previous: placeName(was), from: strip(was), to: strip(now) },
+      }, 'port-identity');
+      logger.info(`Watched device ${device.name}: moved from ${placeName(was)} to ${placeName(now)}`);
+      moves += 1;
+    }
+  } catch (error) {
+    logger.warn(`Could not record watched-device moves: ${error.message}`);
+  }
+  return moves;
+}
+
 function groupAddresses(pairs) {
   const out = new Map();
   for (const [mac, ip] of pairs) {
@@ -198,4 +319,5 @@ function groupAddresses(pairs) {
 
 module.exports = {
   connectedTo, connections, watchedByMac, followAddresses, followFromPortClients, followFromScan, bestSighting, groupAddresses,
+  macsByIp, learnMacs, locations, recordMoves,
 };

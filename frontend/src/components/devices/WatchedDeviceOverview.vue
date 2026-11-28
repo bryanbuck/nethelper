@@ -113,6 +113,10 @@
                 :subtitle="timeAgo(connectedTo.state === 'gone' ? connectedTo.goneAt || connectedTo.lastSeen : connectedTo.lastSeen)"
               />
               <v-list-item v-if="connectedTo.hostname" class="px-0" title="Hostname seen" :subtitle="connectedTo.hostname" />
+              <v-list-item v-if="announced" class="px-0" title="Announces itself as (LLDP/CDP)">
+                <v-list-item-subtitle>{{ announced.name }}</v-list-item-subtitle>
+                <v-list-item-subtitle v-if="announced.detail">{{ announced.detail }}</v-list-item-subtitle>
+              </v-list-item>
             </v-list>
           </v-card-text>
           <v-card-text v-else class="text-body-2 text-medium-emphasis">
@@ -181,7 +185,7 @@ import deviceService from '@/services/device.service'
 import { useNotificationsStore } from '@/stores/notifications'
 import { useWebSocket } from '@/composables/useWebSocket'
 import { timeAgo, durationLabel } from '@/models/activity'
-import { categoryInfo, uptimeInfo } from '@/models/watched-devices'
+import { categoryInfo, uptimeInfo, announcedAs } from '@/models/watched-devices'
 import { poeChip } from '@/models/port-clients'
 
 const props = defineProps({
@@ -214,7 +218,7 @@ watch(() => props.device.id, load, { immediate: true })
 
 const { on, off } = useWebSocket()
 const onEvent = (e) => {
-  if (e?.deviceId === props.device.id && (e.type?.startsWith('ping.') || e.type === 'address.changed')) load()
+  if (e?.deviceId === props.device.id && (e.type?.startsWith('ping.') || e.type === 'address.changed' || e.type === 'connection.moved')) load()
 }
 const onPorts = (e) => {
   if (!e?.deviceId || e.deviceId === context.value.connectedTo?.deviceId || !context.value.connectedTo) load()
@@ -231,6 +235,7 @@ const meta = computed(() => props.device.metadata || {})
 const lastReply = computed(() => props.device.pingLastSeen || null)
 const connectedTo = computed(() => context.value.connectedTo)
 const poe = computed(() => poeChip(connectedTo.value?.poe))
+const announced = computed(() => announcedAs(connectedTo.value?.lldp))
 const portLink = computed(() => ({
   path: `/devices/${connectedTo.value.deviceId}`,
   query: { tab: 'ports', port: connectedTo.value.portLabel || connectedTo.value.port }
