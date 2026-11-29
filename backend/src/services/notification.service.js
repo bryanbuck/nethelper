@@ -4,8 +4,9 @@
  * goes where; this module only sends, and throws on failure so the Bull job
  * can retry and the channel can show why.
  *
- * Email uses SMTP_* from the environment (an unauthenticated relay needs only
- * SMTP_HOST). Webhook URLs carry their secret in the path (Slack, Teams), so
+ * Email goes through the mail server email-server.service.js says applies:
+ * SMTP_* from the environment when SMTP_HOST is set, else the one saved in
+ * Settings → Notifications (an unauthenticated relay needs only a host). Webhook URLs carry their secret in the path (Slack, Teams), so
  * they are never logged.
  */
 
@@ -13,6 +14,8 @@ const nodemailer = require('nodemailer');
 const axios = require('axios');
 const { ALERT_RULES } = require('../constants/alert-rules');
 const logger = require('../utils/logger');
+const emailServer = require('./email-server.service');
+const { transportOptions, fromAddress, smtpError } = require('./email-server.service');
 
 const WEBHOOK_TIMEOUT_MS = 5000;
 
@@ -161,36 +164,37 @@ function formatDigest(digest, baseUrl = appBaseUrl()) {
 class NotificationService {
   constructor() {
     this.transport = null;
+    this.transportKey = null;
   }
 
-  /** SMTP is usable: SMTP_HOST is set (credentials optional). */
-  emailConfigured() {
-    return Boolean(process.env.SMTP_HOST);
+  /** Email can go out: SMTP_HOST is set, or a mail server was saved in Settings. */
+  async emailConfigured() {
+    return emailServer.configured();
   }
 
-  emailTransport() {
-    if (!this.emailConfigured()) {
-      throw new Error('Email is not configured on the server (set SMTP_HOST, see docs/CONFIGURATION.md)');
+  /** A transport for the mail server that applies now, rebuilt when it changes. */
+  async emailTransport() {
+    const config = await emailServer.current();
+    if (!config) {
+      throw new Error('Email is not set up: add the mail server in Settings → Notifications → Email server');
     }
-    if (!this.transport) {
-      const port = parseInt(process.env.SMTP_PORT, 10) || 587;
-      this.transport = nodemailer.createTransport({
-        host: process.env.SMTP_HOST,
-        port,
-        secure: process.env.SMTP_SECURE ? process.env.SMTP_SECURE === 'true' : port === 465,
-        ...(process.env.SMTP_USER && { auth: { user: process.env.SMTP_USER, pass: process.env.SMTP_PASS } }),
-      });
+    const key = JSON.stringify(config);
+    if (!this.transport || this.transportKey !== key) {
+      this.transport?.close?.();
+      this.transport = nodemailer.createTransport(transportOptions(config));
+      this.transportKey = key;
     }
-    return this.transport;
+    return { transport: this.transport, config };
   }
 
   async sendEmail(recipients, subject, text) {
-    const result = await this.emailTransport().sendMail({
-      from: process.env.SMTP_FROM || 'nethelper@localhost',
-      to: recipients.join(', '),
-      subject,
-      text,
-    });
+    const { transport, config } = await this.emailTransport();
+    let result;
+    try {
+      result = await transport.sendMail({ from: fromAddress(config), to: recipients.join(', '), subject, text });
+    } catch (error) {
+      throw smtpError(error, config);
+    }
     logger.info('Notification email sent', { recipients: recipients.length, messageId: result.messageId });
   }
 

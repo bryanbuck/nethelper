@@ -3,13 +3,20 @@ const { VENDORS, PLATFORMS } = require('../constants/vendors');
 const { ALERT_RULES, SEVERITIES, MAX_SETTLE_SECONDS } = require('../constants/alert-rules');
 const { ACTIVITY_CATEGORIES } = require('../constants/activity');
 
-const { WATCHED_TYPE, WATCHED_CATEGORIES, DEVICE_CLASSES } = require('../constants/watched-devices');
+const { WATCHED_TYPE, WATCHED_CATEGORIES, DEVICE_CLASSES, ALERT_DELAYS } = require('../constants/watched-devices');
 
 const DEVICE_TYPES = ['access_point', 'switch', 'gateway', 'controller', 'other', WATCHED_TYPE];
+// A watched device's alert delay: one of ALERT_DELAYS, or null for the rule's settle time.
+function alertDelayField() {
+  return body('alertDelaySeconds').optional({ values: 'undefined' })
+    .custom((v) => v === null || ALERT_DELAYS.includes(v))
+    .withMessage(`alertDelaySeconds must be null or one of ${ALERT_DELAYS.join(', ')}`);
+}
 // A watched device (type endpoint) names what kind of thing it is.
 const watchedFields = [
   body('category').optional({ values: 'falsy' }).isIn(WATCHED_CATEGORIES).withMessage('Invalid category'),
   body('alertWhenOffline').optional().isBoolean().withMessage('alertWhenOffline must be true or false').toBoolean(),
+  alertDelayField(),
 ];
 const VENDOR_IDS = Object.keys(VENDORS);
 const PLATFORM_IDS = Object.keys(PLATFORMS);
@@ -88,7 +95,10 @@ const validateDevice = {
   offlineAlerts: [
     body('ids').isArray({ min: 1, max: 500 }).withMessage('ids must list 1 to 500 devices'),
     body('ids.*').isUUID().withMessage('Invalid device ID'),
-    body('enabled').isBoolean().withMessage('enabled must be true or false').toBoolean(),
+    body('enabled').optional().isBoolean().withMessage('enabled must be true or false').toBoolean(),
+    alertDelayField(),
+    body().custom((b) => b.enabled !== undefined || b.alertDelaySeconds !== undefined)
+      .withMessage('Send enabled, alertDelaySeconds, or both'),
     handleValidationErrors,
   ],
 };
@@ -321,6 +331,7 @@ const validateDiscovery = {
     body('ids.*').isUUID().withMessage('Invalid discovered device ID'),
     body('category').isIn(WATCHED_CATEGORIES).withMessage('Invalid category'),
     body('alertWhenOffline').optional().isBoolean().withMessage('alertWhenOffline must be true or false').toBoolean(),
+    alertDelayField(),
     body('location').optional().trim(),
     handleValidationErrors,
   ],

@@ -258,14 +258,17 @@
             <span v-else class="text-medium-emphasis">—</span>
           </template>
 
-          <template #item.conflictType="{ item }">
+          <template #item.inventory="{ item }">
             <v-chip
-              v-if="item.conflictType"
+              v-if="inventoryInfo(item)"
               size="small"
               variant="tonal"
-              color="warning"
+              :color="inventoryInfo(item).color"
+              :prepend-icon="inventoryInfo(item).icon"
+              :to="`/devices/${item.inventory.id}`"
             >
-              {{ formatConflict(item.conflictType) }}
+              {{ inventoryInfo(item).label }}
+              <v-tooltip activator="parent" location="top">{{ inventoryInfo(item).tooltip }}</v-tooltip>
             </v-chip>
             <span v-else class="text-medium-emphasis">—</span>
           </template>
@@ -281,7 +284,16 @@
           </template>
 
           <template #item.actions="{ item }">
-            <template v-if="item.status === 'new' && canEdit">
+            <v-btn
+              v-if="inventoryInfo(item)?.known"
+              size="small"
+              variant="text"
+              prepend-icon="mdi-open-in-app"
+              :to="`/devices/${item.inventory.id}`"
+            >
+              Open
+            </v-btn>
+            <template v-else-if="item.status === 'new' && canEdit">
               <v-btn
                 size="small"
                 color="primary"
@@ -462,6 +474,7 @@ import ImportDiscoveredDialog from '@/components/discovery/ImportDiscoveredDialo
 import WatchDeviceDialog from '@/components/devices/WatchDeviceDialog.vue'
 import ActionButton from '@/components/common/ActionButton.vue'
 import { cloudProviderLabel } from '@/models/vendors'
+import { inventoryInfo } from '@/models/discovered-inventory'
 import { usePhoneColumns } from '@/composables/usePhoneColumns'
 
 const authStore = useAuthStore()
@@ -519,11 +532,11 @@ const resultHeaders = [
   { title: 'Open Ports', key: 'openPorts', sortable: false },
   { title: 'Suggested Type', key: 'suggestedType' },
   { title: 'Cloud Match', key: 'centralMatch', sortable: false },
-  { title: 'Conflict', key: 'conflictType' },
+  { title: 'In inventory', key: 'inventory', sortable: false },
   { title: 'Status', key: 'status' },
   { title: 'Actions', key: 'actions', sortable: false, align: 'end', cellProps: { class: 'text-no-wrap' } }
 ]
-const shownResultHeaders = usePhoneColumns(resultHeaders, ['ipAddress', 'vendor', 'hostname', 'centralMatch', 'status', 'actions'])
+const shownResultHeaders = usePhoneColumns(resultHeaders, ['ipAddress', 'vendor', 'hostname', 'inventory', 'status', 'actions'])
 
 const isAdmin = computed(() => authStore.user?.role === 'admin')
 // Scan, import and ignore are operator+
@@ -566,16 +579,6 @@ const formatDeviceType = (type) => {
     gateway: 'Gateway'
   }
   return labels[type] || type
-}
-
-const formatConflict = (conflictType) => {
-  const labels = {
-    ip_conflict: 'IP Conflict',
-    mac_conflict: 'MAC Conflict',
-    serial_conflict: 'Serial Conflict',
-    central_managed: 'Cloud Managed'
-  }
-  return labels[conflictType] || conflictType
 }
 
 const getScanStatusColor = (status) => {

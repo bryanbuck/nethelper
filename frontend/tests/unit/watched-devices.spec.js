@@ -2,7 +2,8 @@ import { describe, it, expect } from 'vitest'
 import { createRequire } from 'node:module'
 import {
   WATCHED_TYPE, WATCHED_CATEGORIES, DEVICE_CLASSES, WATCHED_OFFLINE_RULE, WATCHED_CATEGORY_INFO,
-  categoryInfo, guessCategory, uptimeInfo, isWatched, connectedText, announcedAs
+  categoryInfo, guessCategory, uptimeInfo, isWatched, connectedText, announcedAs,
+  ALERT_DELAYS, ALERT_DELAY_OPTIONS, RULE_DELAY, delayToPicker, pickerToDelay, alertDelayInfo
 } from '@/models/watched-devices'
 import { isNetworkGear, deviceTypeInfo, DeviceType, DeviceTypeInfo } from '@/models/Device'
 import { ALERT_RULE_LABELS } from '@/models/alerts'
@@ -19,6 +20,19 @@ describe('watched devices: parity with the backend', () => {
     expect(DEVICE_CLASSES).toEqual(backend.DEVICE_CLASSES)
     expect(WATCHED_OFFLINE_RULE).toBe(backend.WATCHED_OFFLINE_RULE)
     expect(DeviceType.ENDPOINT).toBe(backend.WATCHED_TYPE)
+    expect(ALERT_DELAYS).toEqual(backend.ALERT_DELAYS)
+  })
+
+  it('offers every alert delay plus the rule default, and maps null to the rule', () => {
+    expect(ALERT_DELAY_OPTIONS.map((o) => o.value)).toEqual([RULE_DELAY, ...ALERT_DELAYS])
+    expect(delayToPicker(null)).toBe(RULE_DELAY)
+    expect(delayToPicker(undefined)).toBe(RULE_DELAY)
+    expect(delayToPicker(0)).toBe(0)
+    expect(delayToPicker(42)).toBe(RULE_DELAY)
+    expect(pickerToDelay(RULE_DELAY)).toBeNull()
+    expect(pickerToDelay(900)).toBe(900)
+    expect(alertDelayInfo(0).short).toBe('at once')
+    expect(alertDelayInfo(null).short).toBe('')
   })
 
   it('labels every category and the alert rule', () => {

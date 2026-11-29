@@ -58,8 +58,8 @@ class DiscoveryController {
 
   async watchDevices(req, res, next) {
     try {
-      const { ids, category, alertWhenOffline, location } = req.body;
-      const result = await discoveryService.watchDevices(ids, { category, alertWhenOffline, location }, req.user.id);
+      const { ids, category, alertWhenOffline, alertDelaySeconds, location } = req.body;
+      const result = await discoveryService.watchDevices(ids, { category, alertWhenOffline, alertDelaySeconds, location }, req.user.id);
       res.status(201).json({ success: true, data: result });
     } catch (error) {
       next(error);

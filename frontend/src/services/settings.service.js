@@ -232,6 +232,58 @@ const settingsService = {
   },
 
   /**
+   * The mail server email goes out through (admin only): `{ source: 'environment'|'settings'|null, config }`,
+   * the password as '***'. Environment settings are read-only.
+   */
+  async getEmailServer() {
+    try {
+      const response = await api.get('/settings/email-server')
+      return response.data.data
+    } catch (error) {
+      throw handleApiError(error, 'loading the email server settings')
+    }
+  },
+
+  /** Save the mail server; a blank or '***' password keeps the stored one. */
+  async saveEmailServer(settings) {
+    try {
+      const response = await api.put('/settings/email-server', settings)
+      return response.data.data
+    } catch (error) {
+      throw handleApiError(error, 'saving the email server settings')
+    }
+  },
+
+  async deleteEmailServer() {
+    try {
+      const response = await api.delete('/settings/email-server')
+      return response.data.data
+    } catch (error) {
+      throw handleApiError(error, 'removing the email server settings')
+    }
+  },
+
+  /** Connect and log in without sending. `settings` checks unsaved fields. @returns {Promise<{ ok, error?, sendsFrom? }>} */
+  async verifyEmailServer(settings) {
+    try {
+      const response = await api.post('/settings/email-server/verify', { settings })
+      return response.data.data
+    } catch (error) {
+      throw handleApiError(error, 'checking the email server')
+    }
+  },
+
+  /** Send one test message. @returns {Promise<{ ok, error?, sendsFrom? }>} */
+  async sendTestEmail(to, settings) {
+    try {
+      const response = await api.post('/settings/email-server/test', { to, settings })
+      return response.data.data
+    } catch (error) {
+      throw handleApiError(error, 'sending the test email')
+    }
+  },
+
+  /**
    * Get the Git backup mirror configuration (secrets masked) and its field catalog.
    */
   async getGitBackupConfig() {

@@ -86,10 +86,12 @@ class DiscoveryService {
    * Add discovered hosts as watched devices (ping only).
    * @returns {Promise<{ watched: object[], failed: Array<{ id, error }> }>}
    */
-  async watchDevices(ids, { category, alertWhenOffline = false, location } = {}) {
+  async watchDevices(ids, { category, alertWhenOffline = false, alertDelaySeconds, location } = {}) {
     try {
       const response = await api.post('/discovery/watch', {
-        ids, category, alertWhenOffline, ...(location && { location })
+        ids, category, alertWhenOffline,
+        ...(alertDelaySeconds !== undefined && { alertDelaySeconds }),
+        ...(location && { location })
       })
       return response.data.data
     } catch (error) {

@@ -157,6 +157,25 @@ test('a condition that holds past the settle window opens', async () => {
   expect(mockAlerts[0]).toMatchObject({ port: '1/1/4', occurrences: 1 });
 });
 
+test("a caller's settle time overrides the rule's for that raise (a watched device's own delay)", async () => {
+  jest.useFakeTimers();
+  const fault = { subjectKey: 'd1', deviceId: 'd1', port: '1/1/4', title: 'PoE fault', message: 'fault' };
+  await alerts.raise('live.poe-fault', fault, { settleSeconds: 0 }); // rule: 30 s
+  expect(mockAlerts).toHaveLength(1);
+
+  const other = { ...fault, subjectKey: 'd2', deviceId: 'd2' };
+  await alerts.raise('live.poe-fault', other, { settleSeconds: 120 });
+  await jest.advanceTimersByTimeAsync(60000);
+  expect(mockAlerts).toHaveLength(1);
+  await jest.advanceTimersByTimeAsync(61000);
+  expect(mockAlerts).toHaveLength(2);
+
+  const third = { ...fault, subjectKey: 'd3', deviceId: 'd3' };
+  await alerts.raise('live.poe-fault', third, { settleSeconds: null }); // null = the rule's
+  await jest.advanceTimersByTimeAsync(31000);
+  expect(mockAlerts).toHaveLength(3);
+});
+
 test('rule overrides: disabled rules do nothing, severity and settle apply', async () => {
   await alerts.updateRule('device.offline', { enabled: false });
   expect(await alerts.raise('device.offline', offline())).toBeNull();

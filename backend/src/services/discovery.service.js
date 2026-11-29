@@ -89,6 +89,34 @@ function watchFailure(error) {
   return error.message;
 }
 
+/**
+ * How a scanned host relates to the inventory device it matched, read now
+ * (the device may have changed since the scan, e.g. a watched device that
+ * followed its MAC to a new address). null when it matched nothing or the
+ * device is gone.
+ *   same          the device you already have (same MAC, or same IP with no
+ *                 MAC to tell them apart, or its cloud serial)
+ *   moved         same MAC, but the inventory has it at another address
+ *   address-taken same IP, but a different MAC: something else may hold it
+ */
+function inventoryMatch(row, device, normalizeMac) {
+  if (!row.existingDeviceId || !device) return null;
+  const mine = normalizeMac(row.macAddress);
+  const theirs = normalizeMac(device.macAddress);
+  let match = 'same';
+  if (mine && theirs && mine === theirs) {
+    if (device.ipAddress && device.ipAddress !== row.ipAddress) match = 'moved';
+  } else if (row.conflictType === 'ip_conflict' && mine && theirs && mine !== theirs) {
+    match = 'address-taken';
+  } else if (row.conflictType === 'serial_conflict' && device.ipAddress && device.ipAddress !== row.ipAddress) {
+    match = 'moved';
+  }
+  return {
+    id: device.id, name: device.name, type: device.type, watched: device.type === WATCHED_TYPE,
+    ipAddress: device.ipAddress, macAddress: device.macAddress, match,
+  };
+}
+
 class DiscoveryService {
   constructor() {
     this.scanTimeout = parseInt(process.env.DISCOVERY_SCAN_TIMEOUT) || 300000; // 5 min per nmap run
@@ -525,6 +553,14 @@ class DiscoveryService {
       error.statusCode = 404;
       throw error;
     }
+    const ids = [...new Set(scan.discoveredDevices.map((d) => d.existingDeviceId).filter(Boolean))];
+    const devices = ids.length
+      ? await prisma.device.findMany({ where: { id: { in: ids } }, select: { id: true, name: true, type: true, ipAddress: true, macAddress: true } })
+      : [];
+    const byId = new Map(devices.map((d) => [d.id, d]));
+    for (const row of scan.discoveredDevices) {
+      row.inventory = inventoryMatch(row, byId.get(row.existingDeviceId), this.normalizeMac.bind(this));
+    }
     return scan;
   }
 
@@ -627,6 +663,7 @@ class DiscoveryService {
       type: WATCHED_TYPE,
       category: overrides.category || 'other',
       alertWhenOffline: overrides.alertWhenOffline === true,
+      alertDelaySeconds: overrides.alertDelaySeconds ?? null,
       model: overrides.model || '',
       ipAddress: discovered.ipAddress,
       macAddress: discovered.macAddress,
@@ -648,12 +685,12 @@ class DiscoveryService {
    * already in the inventory, already imported, gone) is reported, not fatal.
    * @returns {Promise<{ watched: object[], failed: Array<{ id, ipAddress, error }> }>}
    */
-  async watchDevices(ids, { category, alertWhenOffline, location } = {}, userId) {
+  async watchDevices(ids, { category, alertWhenOffline, alertDelaySeconds, location } = {}, userId) {
     const watched = [];
     const failed = [];
     for (const id of ids) {
       try {
-        const { device } = await this.importDevice(id, { type: WATCHED_TYPE, category, alertWhenOffline, location }, userId);
+        const { device } = await this.importDevice(id, { type: WATCHED_TYPE, category, alertWhenOffline, alertDelaySeconds, location }, userId);
         watched.push({ id: device.id, name: device.name, ipAddress: device.ipAddress });
       } catch (error) {
         if (!error.statusCode) logger.error(`Could not watch discovered device ${id}:`, error);
@@ -679,3 +716,4 @@ class DiscoveryService {
 }
 
 module.exports = new DiscoveryService();
+module.exports.inventoryMatch = inventoryMatch;

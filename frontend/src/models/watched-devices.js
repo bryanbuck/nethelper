@@ -14,6 +14,22 @@ export const DEVICE_CLASSES = ['network', 'watched']
 
 export const WATCHED_OFFLINE_RULE = 'device.watched-offline'
 
+// A watched device's own alert delay (Device.alertDelaySeconds), counted from
+// when it reads offline (3 missed 60 s sweeps, about 3 min). null = the rule's
+// settle time. The pickers use RULE_DELAY for null: a select can't hold null.
+export const ALERT_DELAYS = [0, 900, 3600]
+export const RULE_DELAY = 'rule'
+export const ALERT_DELAY_OPTIONS = [
+  { value: RULE_DELAY, title: 'Rule default', short: '', subtitle: '5 more minutes unless changed under Settings → Alerts' },
+  { value: 0, title: 'As soon as it is offline', short: 'at once', subtitle: 'About 3 min after it stops answering' },
+  { value: 900, title: 'After 15 minutes offline', short: '15 min', subtitle: 'About 18 min after it stops answering' },
+  { value: 3600, title: 'After an hour offline', short: '1 h', subtitle: 'About 63 min after it stops answering' }
+]
+/** Picker value ↔ Device.alertDelaySeconds. */
+export const delayToPicker = (seconds) => (ALERT_DELAYS.includes(seconds) ? seconds : RULE_DELAY)
+export const pickerToDelay = (value) => (value === RULE_DELAY ? null : value)
+export const alertDelayInfo = (seconds) => ALERT_DELAY_OPTIONS.find((o) => o.value === delayToPicker(seconds))
+
 export const WATCHED_CATEGORY_INFO = {
   printer: { label: 'Printer', icon: 'mdi-printer' },
   camera: { label: 'Camera', icon: 'mdi-cctv' },

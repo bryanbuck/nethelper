@@ -6,8 +6,8 @@
  * CloudIntegration.credentials (per constants/vendors.js), the secret
  * fields inside GitBackupConfig.credentials (per git-backup.service.js), a
  * webhook NotificationChannel's URL and header values, AppBackupConfig's
- * passphrase and SFTP secrets, and the header values of HTTP Request steps
- * inside Automation.elements (services/automation/secrets.js).
+ * passphrase and SFTP secrets, EmailServerConfig's password, and the header
+ * values of HTTP Request steps inside Automation.elements (services/automation/secrets.js).
  *
  * Usage (from backend/, with the NEW key already in .env as ENCRYPTION_KEY):
  *   OLD_ENCRYPTION_KEY='<old key>' node scripts/rotate-encryption-key.js [--dry-run]
@@ -186,6 +186,16 @@ async function main() {
       }
       if (Object.keys(data).length) {
         updates.push((tx) => tx.appBackupConfig.update({ where: { id: config.id }, data }));
+      }
+    }
+
+    // EmailServerConfig.password: the mail server login saved in Settings
+    for (const config of await prisma.emailServerConfig.findMany()) {
+      if (!config.password) continue;
+      const result = planValue(config.password);
+      record('EmailServerConfig.password', result);
+      if (result.status === 'rotate') {
+        updates.push((tx) => tx.emailServerConfig.update({ where: { id: config.id }, data: { password: result.value } }));
       }
     }
 

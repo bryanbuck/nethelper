@@ -180,6 +180,7 @@ class PingMonitorService {
           // A watched device (type endpoint) alerts under its own rule, and only when asked to
           type: true,
           alertWhenOffline: true,
+          alertDelaySeconds: true,
         },
       });
 
@@ -356,7 +357,7 @@ class PingMonitorService {
    * @param {number} currentFailures - Current consecutive failures count
    * @param {string|null} currentStatus - Current ping status
    * @param {Object} [cloud] - the device row: { managementMode, cloudStatus,
-   *   cloudIntegration: { name }, type, alertWhenOffline }
+   *   cloudIntegration: { name }, type, alertWhenOffline, alertDelaySeconds }
    */
   async updateDeviceStatus(deviceId, deviceName, alive, responseTime, currentFailures, currentStatus, cloud = {}) {
     const prisma = getPrisma();
@@ -428,7 +429,7 @@ class PingMonitorService {
             title: `${deviceName} is offline`,
             message: `Stopped answering ping (${this.config.failureThreshold} or more missed checks in a row).`,
             data: { consecutiveFailures: newConsecutiveFailures },
-          }, { bump: currentStatus !== 'offline' });
+          }, { bump: currentStatus !== 'offline', settleSeconds: cloud.alertDelaySeconds });
         }
       } else if (newStatus === 'offline') {
         // Its cloud still hearing from it means the device is up and

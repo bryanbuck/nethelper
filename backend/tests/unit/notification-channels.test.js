@@ -18,6 +18,7 @@ const mockPrisma = {
     update: jest.fn(async ({ where, data }) => ({ id: where.id, ...data })),
     delete: jest.fn(),
   },
+  emailServerConfig: { findFirst: jest.fn(async () => null) },
 };
 jest.mock('../../src/config/database', () => ({ getPrisma: () => mockPrisma }));
 
@@ -202,7 +203,7 @@ describe('delivery', () => {
     delete process.env.SMTP_HOST;
     mockPrisma.notificationChannel.findUnique.mockResolvedValue(channel({ type: 'email', config: { recipients: ['a@x.io'] } }));
     try {
-      await expect(channels.test('c1')).resolves.toEqual({ success: false, error: expect.stringMatching(/SMTP_HOST/) });
+      await expect(channels.test('c1')).resolves.toEqual({ success: false, error: expect.stringMatching(/Email server/) });
     } finally {
       if (before !== undefined) process.env.SMTP_HOST = before;
     }
@@ -226,7 +227,10 @@ describe('delivery', () => {
     mockPrisma.notificationChannel.findUnique.mockResolvedValue(channel({ type: 'email', config: { recipients: ['a@x.io', 'b@x.io'] } }));
     try {
       await channels.deliver({ channelId: 'c1', event: 'opened', alert: alert() });
-      expect(nodemailer.createTransport).toHaveBeenCalledWith({ host: 'relay.local', port: 25, secure: false });
+      const options = nodemailer.createTransport.mock.calls[0][0];
+      expect(options).toMatchObject({ host: 'relay.local', port: 25, secure: false });
+      expect(options).not.toHaveProperty('auth');
+      expect(options).not.toHaveProperty('requireTLS');
       expect(mockSendMail).toHaveBeenCalledWith(expect.objectContaining({
         from: 'nh@x.io', to: 'a@x.io, b@x.io', subject: '[CRITICAL] sw1 is offline',
       }));
@@ -236,13 +240,50 @@ describe('delivery', () => {
     }
   });
 
-  test('emailConfigured needs only SMTP_HOST', () => {
+  test('emailConfigured: SMTP_HOST alone, or a mail server saved in Settings', async () => {
+    const emailServer = require('../../src/services/email-server.service');
     const before = process.env.SMTP_HOST;
-    process.env.SMTP_HOST = 'relay.local';
-    expect(notifier.emailConfigured()).toBe(true);
+    try {
+      process.env.SMTP_HOST = 'relay.local';
+      await expect(notifier.emailConfigured()).resolves.toBe(true);
+      delete process.env.SMTP_HOST;
+      emailServer.invalidate();
+      await expect(notifier.emailConfigured()).resolves.toBe(false);
+      mockPrisma.emailServerConfig.findFirst.mockResolvedValueOnce({ host: 'smtp.example.com', port: 587, security: 'starttls' });
+      emailServer.invalidate();
+      await expect(notifier.emailConfigured()).resolves.toBe(true);
+    } finally {
+      emailServer.invalidate();
+      if (before !== undefined) process.env.SMTP_HOST = before;
+    }
+  });
+
+  test('a saved mail server: STARTTLS required, its login, From defaults to the login; failures in plain words', async () => {
+    const emailServer = require('../../src/services/email-server.service');
+    const before = process.env.SMTP_HOST;
     delete process.env.SMTP_HOST;
-    expect(notifier.emailConfigured()).toBe(false);
-    if (before !== undefined) process.env.SMTP_HOST = before;
+    emailServer.invalidate();
+    notifier.transport = null;
+    mockPrisma.emailServerConfig.findFirst.mockResolvedValueOnce({
+      host: 'smtp.gmail.com', port: 587, security: 'starttls', username: 'me@gmail.com', password: encryption.encrypt('app-pass'), fromAddress: null,
+    });
+    mockPrisma.notificationChannel.findUnique.mockResolvedValue(channel({ type: 'email', config: { recipients: ['a@x.io'] } }));
+    try {
+      await channels.deliver({ channelId: 'c1', event: 'opened', alert: alert() });
+      expect(nodemailer.createTransport.mock.calls[0][0]).toMatchObject({
+        host: 'smtp.gmail.com', port: 587, secure: false, requireTLS: true, auth: { user: 'me@gmail.com', pass: 'app-pass' },
+      });
+      expect(mockSendMail).toHaveBeenCalledWith(expect.objectContaining({ from: 'me@gmail.com', to: 'a@x.io' }));
+
+      mockSendMail.mockRejectedValueOnce(Object.assign(new Error('Invalid login: 535-5.7.8 Username and Password not accepted'), {
+        code: 'EAUTH', responseCode: 535, response: '535-5.7.8 Username and Password not accepted',
+      }));
+      await expect(channels.test('c1')).resolves.toEqual({ success: false, error: expect.stringMatching(/app password/) });
+    } finally {
+      emailServer.invalidate();
+      notifier.transport = null;
+      if (before !== undefined) process.env.SMTP_HOST = before;
+    }
   });
 });
 

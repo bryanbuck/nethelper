@@ -19,4 +19,9 @@ const DEVICE_CLASSES = ['network', 'watched'];
 // when the device has alertWhenOffline on (constants/alert-rules.js).
 const WATCHED_OFFLINE_RULE = 'device.watched-offline';
 
-module.exports = { WATCHED_TYPE, WATCHED_CATEGORIES, DEVICE_CLASSES, WATCHED_OFFLINE_RULE };
+// How long a watched device stays offline before its alert opens, per device
+// (Device.alertDelaySeconds; null = the rule's settle time, Settings -> Alerts).
+// 0 = as soon as the ping monitor calls it offline (3 missed sweeps, about 3 min).
+const ALERT_DELAYS = [0, 900, 3600];
+
+module.exports = { WATCHED_TYPE, WATCHED_CATEGORIES, DEVICE_CLASSES, WATCHED_OFFLINE_RULE, ALERT_DELAYS };

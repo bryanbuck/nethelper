@@ -67,6 +67,22 @@
               <v-btn variant="outlined" size="small" prepend-icon="mdi-bell-off-outline" :loading="alertsBusy" @click="setAlerts(selected, false)">
                 Alerts off
               </v-btn>
+              <v-menu>
+                <template #activator="{ props: menuProps }">
+                  <v-btn v-bind="menuProps" variant="outlined" size="small" prepend-icon="mdi-timer-outline" append-icon="mdi-menu-down" :loading="alertsBusy">
+                    Alert delay
+                  </v-btn>
+                </template>
+                <v-list density="compact">
+                  <v-list-item
+                    v-for="option in ALERT_DELAY_OPTIONS"
+                    :key="option.value"
+                    :title="option.title"
+                    :subtitle="option.subtitle"
+                    @click="setDelay(selected, option.value)"
+                  />
+                </v-list>
+              </v-menu>
               <v-btn variant="outlined" size="small" prepend-icon="mdi-folder-plus-outline" @click="groupDialog = true">Group</v-btn>
             </div>
           </div>
@@ -138,6 +154,11 @@
             :aria-label="item.alertWhenOffline ? 'Turn offline alerts off' : 'Turn offline alerts on'"
             @click="setAlerts([item.id], !item.alertWhenOffline)"
           />
+          <span
+            v-if="item.alertWhenOffline && alertDelayInfo(item.alertDelaySeconds).short"
+            class="text-caption text-medium-emphasis"
+            :title="alertDelayInfo(item.alertDelaySeconds).title"
+          >{{ alertDelayInfo(item.alertDelaySeconds).short }}</span>
         </template>
         <template #[`item.actions`]="{ item }">
           <v-btn v-if="canEdit" icon="mdi-pencil" variant="text" size="small" aria-label="Edit" title="Edit" @click="edit(item)" />
@@ -182,7 +203,7 @@ import { useWebSocket } from '@/composables/useWebSocket'
 import { usePhoneColumns } from '@/composables/usePhoneColumns'
 import { DeviceStatusInfo } from '@/models/Device'
 import { timeAgo } from '@/models/activity'
-import { categoryInfo, categoryOptions, uptimeInfo, connectedText } from '@/models/watched-devices'
+import { categoryInfo, categoryOptions, uptimeInfo, connectedText, ALERT_DELAY_OPTIONS, alertDelayInfo, pickerToDelay } from '@/models/watched-devices'
 import ActionButton from '@/components/common/ActionButton.vue'
 import WatchDeviceDialog from './WatchDeviceDialog.vue'
 import DeviceGroupMembershipDialog from './DeviceGroupMembershipDialog.vue'
@@ -297,6 +318,21 @@ async function setAlerts(ids, enabled) {
     notifications.showSuccess(`Offline alerts ${enabled ? 'on' : 'off'} for ${updated} device${updated === 1 ? '' : 's'}`)
   } catch (e) {
     notifications.showError(e.userMessage || 'Could not change offline alerts')
+  } finally {
+    alertsBusy.value = false
+  }
+}
+
+async function setDelay(ids, value) {
+  const seconds = pickerToDelay(value)
+  alertsBusy.value = true
+  try {
+    const { updated } = await deviceService.setOfflineAlerts(ids, undefined, seconds)
+    for (const row of rows.value) if (ids.includes(row.id)) row.alertDelaySeconds = seconds
+    const option = alertDelayInfo(seconds)
+    notifications.showSuccess(`Alert delay "${option.title}" for ${updated} device${updated === 1 ? '' : 's'}`)
+  } catch (e) {
+    notifications.showError(e.userMessage || 'Could not change the alert delay')
   } finally {
     alertsBusy.value = false
   }

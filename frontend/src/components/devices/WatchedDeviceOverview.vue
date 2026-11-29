@@ -154,6 +154,25 @@
                 ? 'An alert opens when this device stays offline (rule "Watched device offline").'
                 : 'Outages are recorded in the History tab only.' }}
             </div>
+            <v-select
+              v-if="device.alertWhenOffline"
+              :model-value="delayToPicker(device.alertDelaySeconds)"
+              :items="ALERT_DELAY_OPTIONS"
+              item-title="title"
+              item-value="value"
+              label="Alert"
+              variant="outlined"
+              density="compact"
+              class="mt-4 delay-select"
+              :hint="alertDelayInfo(device.alertDelaySeconds).subtitle"
+              persistent-hint
+              :disabled="!canEdit || savingAlert"
+              @update:model-value="setDelay"
+            >
+              <template #item="{ props: itemProps, item }">
+                <v-list-item v-bind="itemProps" :subtitle="item.raw.subtitle" />
+              </template>
+            </v-select>
           </v-card-text>
         </v-card>
       </v-col>
@@ -185,7 +204,7 @@ import deviceService from '@/services/device.service'
 import { useNotificationsStore } from '@/stores/notifications'
 import { useWebSocket } from '@/composables/useWebSocket'
 import { timeAgo, durationLabel } from '@/models/activity'
-import { categoryInfo, uptimeInfo, announcedAs } from '@/models/watched-devices'
+import { categoryInfo, uptimeInfo, announcedAs, ALERT_DELAY_OPTIONS, delayToPicker, pickerToDelay, alertDelayInfo } from '@/models/watched-devices'
 import { poeChip } from '@/models/port-clients'
 
 const props = defineProps({
@@ -246,6 +265,19 @@ const windows = computed(() => [['24h', 'Last 24 hours'], ['7d', 'Last 7 days'],
 }))
 
 const savingAlert = ref(false)
+async function setDelay(value) {
+  const seconds = pickerToDelay(value)
+  savingAlert.value = true
+  try {
+    await deviceService.setOfflineAlerts([props.device.id], undefined, seconds)
+    emit('patch', { alertDelaySeconds: seconds })
+    notifications.showSuccess(`Alert delay: ${alertDelayInfo(seconds).title.toLowerCase()}`)
+  } catch (e) {
+    notifications.showError(e.userMessage || 'Could not change the alert delay')
+  } finally {
+    savingAlert.value = false
+  }
+}
 async function setAlert(enabled) {
   savingAlert.value = true
   try {
@@ -259,3 +291,8 @@ async function setAlert(enabled) {
   }
 }
 </script>
+
+<style scoped>
+.delay-select { max-width: 320px; }
+@media (max-width: 599.98px) { .delay-select { max-width: none; } }
+</style>

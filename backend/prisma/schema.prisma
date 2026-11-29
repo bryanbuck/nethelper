@@ -152,24 +152,25 @@ model User {
 }
 
 model Device {
-  id         String     @id @default(uuid())
-  serial     String?    @unique // optional: direct devices may have none (see utils/device-key.js)
-  name       String
-  type       DeviceType
-  vendor     Vendor     @default(aruba)
+  id                String     @id @default(uuid())
+  serial            String?    @unique // optional: direct devices may have none (see utils/device-key.js)
+  name              String
+  type              DeviceType
+  vendor            Vendor     @default(aruba)
   // OS/platform family: 'aos-cx' | 'aos-s' | 'junos' | 'ios-xe' | 'meraki'.
   // null = unknown/never classified (legacy rows keep pre-vendor default behavior).
   // Valid values per vendor are defined in src/constants/vendors.js.
-  platform   String?
-  model      String
-  ipAddress  String?
-  macAddress String?
-  location   String?
+  platform          String?
+  model             String
+  ipAddress         String?
+  macAddress        String?
+  location          String?
   // Watched devices only (type endpoint): what kind of thing it is
   // (constants/watched-devices.js WATCHED_CATEGORIES), and whether going
   // offline raises the device.watched-offline alert (off = History only).
-  category         String?
-  alertWhenOffline Boolean @default(false)
+  category          String?
+  alertDelaySeconds Int? // watched only: seconds offline before its alert opens; null = the rule's settle time
+  alertWhenOffline  Boolean    @default(false)
 
   // ICMP Ping Monitoring Fields
   pingStatus          DeviceStatus? // Real-time ping-based status (primary status)
@@ -967,6 +968,22 @@ model PortClient {
 // Port Identity collection settings (single row; Settings -> Data collection).
 // No row = the PORT_CLIENTS_ENABLED / PORT_CLIENT_INTERVAL defaults.
 // PORT_CLIENTS_ENABLED=false on the server is a hard off whatever this says.
+// Settings -> Notifications -> Email server (single row): the SMTP server email
+// channels and the automation Email step send through. SMTP_HOST in the
+// environment takes precedence (the card is then read-only).
+model EmailServerConfig {
+  id          String   @id @default(uuid())
+  host        String
+  port        Int      @default(587)
+  security    String   @default("starttls") // starttls | tls | auto (STARTTLS when offered)
+  username    String?
+  password    String? // field-encrypted
+  fromAddress String?
+  updatedById String? // plain column: nothing to hand over when the user is deleted
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+}
+
 model PortClientConfig {
   id          String   @id @default(uuid())
   enabled     Boolean  @default(true)

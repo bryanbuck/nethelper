@@ -171,8 +171,30 @@ describe('create, update and list', () => {
   test('bulk offline alerts touch only watched devices that change', async () => {
     mockPrisma.device.findMany.mockResolvedValueOnce([{ id: 'p1' }]);
     expect(await deviceService.setOfflineAlerts(['p1', 's1'], false)).toEqual({ updated: 1 });
-    expect(mockPrisma.device.findMany.mock.calls[0][0].where).toEqual({ id: { in: ['p1', 's1'] }, type: 'endpoint', alertWhenOffline: true });
+    expect(mockPrisma.device.findMany.mock.calls[0][0].where).toEqual({ id: { in: ['p1', 's1'] }, type: 'endpoint', OR: [{ alertWhenOffline: true }] });
     expect(alertService.clear).toHaveBeenCalledWith(WATCHED_OFFLINE_RULE, { subjectKey: 'p1', deviceId: 'p1' });
+  });
+
+  test('bulk alert delay: only rows with another delay change; setting it alone leaves alerts as they are', async () => {
+    mockPrisma.device.findMany.mockResolvedValueOnce([{ id: 'c1' }, { id: 'c2' }]);
+    expect(await deviceService.setOfflineAlerts(['c1', 'c2'], undefined, 0)).toEqual({ updated: 2 });
+    expect(mockPrisma.device.findMany.mock.calls[0][0].where).toEqual({
+      id: { in: ['c1', 'c2'] }, type: 'endpoint', OR: [{ alertDelaySeconds: { not: 0 } }, { alertDelaySeconds: null }],
+    });
+    expect(mockPrisma.device.updateMany).toHaveBeenCalledWith({ where: { id: { in: ['c1', 'c2'] } }, data: { alertDelaySeconds: 0 } });
+    expect(alertService.clear).not.toHaveBeenCalled();
+
+    mockPrisma.device.findMany.mockResolvedValueOnce([{ id: 'c1' }]);
+    await deviceService.setOfflineAlerts(['c1'], true, null);
+    expect(mockPrisma.device.findMany.mock.calls[1][0].where.OR).toEqual([{ alertWhenOffline: false }, { alertDelaySeconds: { not: null } }]);
+    expect(mockPrisma.device.updateMany.mock.calls[1][0].data).toEqual({ alertWhenOffline: true, alertDelaySeconds: null });
+
+    expect(await deviceService.setOfflineAlerts(['c1'])).toEqual({ updated: 0 });
+  });
+
+  test('network gear never keeps an alert delay', async () => {
+    await deviceService.createDevice({ name: 'sw', type: 'switch', ipAddress: '10.0.0.2', alertDelaySeconds: 0 });
+    expect(mockPrisma.device.create.mock.calls.at(-1)[0].data.alertDelaySeconds).toBeUndefined();
   });
 });
 
@@ -191,10 +213,13 @@ describe('offline alert', () => {
     expect(alertService.raise).not.toHaveBeenCalled();
   });
 
-  test('with alerts on it raises its own rule', async () => {
+  test('with alerts on it raises its own rule, with its own delay (null = the rule\'s)', async () => {
     await offline(printer({ alertWhenOffline: true }));
     expect(alertService.raise).toHaveBeenCalledTimes(1);
     expect(alertService.raise.mock.calls[0][0]).toBe(WATCHED_OFFLINE_RULE);
+    expect(alertService.raise.mock.calls[0][2]).toMatchObject({ settleSeconds: undefined });
+    await offline(printer({ alertWhenOffline: true, alertDelaySeconds: 0 }));
+    expect(alertService.raise.mock.calls[1][2]).toMatchObject({ settleSeconds: 0 });
   });
 
   test('network gear still raises device.offline', async () => {

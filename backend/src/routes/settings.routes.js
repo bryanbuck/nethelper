@@ -2,6 +2,7 @@ const express = require('express');
 const router = express.Router();
 const settingsController = require('../controllers/settings.controller');
 const notificationChannels = require('../controllers/notification-channel.controller');
+const emailServer = require('../controllers/email-server.controller');
 const portController = require('../controllers/port.controller');
 const { authenticate, authorize } = require('../middleware/auth.middleware');
 const { validateApiCredential, validateUUID } = require('../middleware/validation.middleware');
@@ -131,6 +132,14 @@ router.delete('/git-backup', authorize('admin'), settingsController.deleteGitBac
 router.get('/port-clients', authorize('admin'), portController.getConfig);
 router.put('/port-clients', authorize('admin'), portController.saveConfig);
 router.delete('/port-clients/clients', authorize('admin'), portController.purgeClients);
+
+// The mail server email channels send through (admin only; SMTP_HOST in the
+// environment takes precedence and makes these read-only).
+router.get('/email-server', authorize('admin'), emailServer.get);
+router.put('/email-server', authorize('admin'), emailServer.save);
+router.delete('/email-server', authorize('admin'), emailServer.remove);
+router.post('/email-server/verify', authorize('admin'), emailServer.verify);
+router.post('/email-server/test', authorize('admin'), emailServer.test);
 
 // Alert notification channels (email / webhook), admin only: webhook URLs
 // and recipients are sensitive, and channels apply to everyone's alerts.

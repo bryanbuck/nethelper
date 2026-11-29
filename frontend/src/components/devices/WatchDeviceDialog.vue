@@ -22,6 +22,7 @@
 
         <v-alert v-if="bulk" type="info" variant="tonal" density="compact" class="mb-4">
           {{ discovered.length }} discovered hosts will be watched, each named after its hostname or address.
+          <div v-if="form.category === GUESS_EACH" class="mt-1">Categories: {{ guessSummary }}</div>
         </v-alert>
 
         <v-form ref="formRef" @submit.prevent="save">
@@ -39,7 +40,7 @@
               <v-select
                 v-model="form.category"
                 label="Category"
-                :items="categories"
+                :items="bulk ? bulkCategories : categories"
                 variant="outlined"
               >
                 <template #item="{ props: itemProps, item }">
@@ -85,6 +86,22 @@
               <div class="text-caption text-medium-emphasis">
                 Off: outages are only recorded in its history. On: an alert opens when it stays offline.
               </div>
+              <v-select
+                v-if="form.alertWhenOffline"
+                v-model="form.alertDelay"
+                :items="ALERT_DELAY_OPTIONS"
+                item-title="title"
+                item-value="value"
+                label="Alert"
+                variant="outlined"
+                class="mt-4"
+                :hint="ALERT_DELAY_OPTIONS.find((o) => o.value === form.alertDelay)?.subtitle"
+                persistent-hint
+              >
+                <template #item="{ props: itemProps, item }">
+                  <v-list-item v-bind="itemProps" :subtitle="item.raw.subtitle" />
+                </template>
+              </v-select>
             </v-col>
           </v-row>
         </v-form>
@@ -106,7 +123,7 @@ import { ref, computed, watch } from 'vue'
 import deviceService from '@/services/device.service'
 import discoveryService from '@/services/discovery.service'
 import { useNotificationsStore } from '@/stores/notifications'
-import { WATCHED_TYPE, categoryOptions, guessCategory } from '@/models/watched-devices'
+import { WATCHED_TYPE, categoryOptions, guessCategory, ALERT_DELAY_OPTIONS, delayToPicker, pickerToDelay } from '@/models/watched-devices'
 
 const props = defineProps({
   modelValue: { type: Boolean, default: false },
@@ -121,6 +138,17 @@ const emit = defineEmits(['update:modelValue', 'watched', 'saved'])
 
 const notifications = useNotificationsStore()
 const categories = categoryOptions()
+// Bulk only: each host keeps its own guess (vendor, hostname) instead of one category for all
+const GUESS_EACH = 'guess-each'
+const bulkCategories = [{ value: GUESS_EACH, title: 'Guess for each host', icon: 'mdi-auto-fix' }, ...categories]
+const guessGroups = () => {
+  const groups = {}
+  for (const host of props.discovered) (groups[guessCategory(host)] ||= []).push(host.id)
+  return groups
+}
+const guessSummary = computed(() => Object.entries(guessGroups())
+  .map(([category, ids]) => `${ids.length} ${categories.find((c) => c.value === category)?.title || category}`)
+  .join(', '))
 const formRef = ref(null)
 const form = ref({})
 const saving = ref(false)
@@ -149,12 +177,13 @@ watch(() => props.modelValue, (open) => {
   const seed = d || one || props.seed || {}
   form.value = {
     name: d?.name || seed.name || seed.hostname || seed.ipAddress || '',
-    category: d?.category || guessCategory(seed),
+    category: d?.category || (props.discovered.length > 1 ? GUESS_EACH : guessCategory(seed)),
     ipAddress: seed.ipAddress || '',
     macAddress: seed.macAddress || '',
     model: d?.model || '',
     location: d?.location || '',
-    alertWhenOffline: d?.alertWhenOffline === true
+    alertWhenOffline: d?.alertWhenOffline === true,
+    alertDelay: delayToPicker(d?.alertDelaySeconds)
   }
 }, { immediate: true })
 
@@ -168,17 +197,23 @@ async function save() {
     if (props.device) {
       const response = await deviceService.updateDevice(props.device.id, {
         name: f.name.trim(), category: f.category, ipAddress: f.ipAddress.trim(), macAddress: f.macAddress.trim(),
-        model: f.model.trim(), location: f.location.trim(), alertWhenOffline: f.alertWhenOffline
+        model: f.model.trim(), location: f.location.trim(), alertWhenOffline: f.alertWhenOffline, alertDelaySeconds: pickerToDelay(f.alertDelay)
       })
       notifications.showSuccess(`${f.name} saved`)
       emit('saved', response.data)
     } else if (bulk.value) {
-      const result = await discoveryService.watchDevices(props.discovered.map((h) => h.id), f)
+      const groups = f.category === GUESS_EACH ? guessGroups() : { [f.category]: props.discovered.map((h) => h.id) }
+      const result = { watched: [], failed: [] }
+      for (const [category, ids] of Object.entries(groups)) {
+        const part = await discoveryService.watchDevices(ids, { ...f, category, alertDelaySeconds: pickerToDelay(f.alertDelay) })
+        result.watched.push(...part.watched)
+        result.failed.push(...part.failed)
+      }
       report(result)
       emit('watched', result)
     } else if (fromDiscovery.value) {
       const response = await discoveryService.importDevice(props.discovered[0].id, {
-        type: WATCHED_TYPE, name: f.name.trim(), category: f.category, alertWhenOffline: f.alertWhenOffline,
+        type: WATCHED_TYPE, name: f.name.trim(), category: f.category, alertWhenOffline: f.alertWhenOffline, alertDelaySeconds: pickerToDelay(f.alertDelay),
         ...(f.model.trim() && { model: f.model.trim() }), ...(f.location.trim() && { location: f.location.trim() })
       })
       notifications.showSuccess(`Now watching ${response.data.name}`)
@@ -187,7 +222,7 @@ async function save() {
       const response = await deviceService.createDevice({
         type: WATCHED_TYPE, name: f.name.trim(), category: f.category, ipAddress: f.ipAddress.trim(),
         macAddress: f.macAddress.trim() || undefined, model: f.model.trim(), location: f.location.trim() || null,
-        alertWhenOffline: f.alertWhenOffline
+        alertWhenOffline: f.alertWhenOffline, alertDelaySeconds: pickerToDelay(f.alertDelay)
       })
       notifications.showSuccess(`Now watching ${response.data.name}`)
       emit('watched', { watched: [response.data], failed: [] })

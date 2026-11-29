@@ -21,7 +21,7 @@ const logger = debugLog.createLogger(Services.DEVICE);
 const EDITABLE_FIELDS = [
   'name', 'type', 'vendor', 'platform', 'model', 'ipAddress', 'macAddress', 'location',
   'serial', 'managementMode', 'cloudIntegrationId', 'apiCredentialId',
-  'category', 'alertWhenOffline',
+  'category', 'alertWhenOffline', 'alertDelaySeconds',
 ];
 
 /** The Devices list `class` filter as a where clause: network gear, or watched devices. */
@@ -47,7 +47,7 @@ function applyDeviceClass(data, type) {
     });
     if ('category' in data && !WATCHED_CATEGORIES.includes(data.category)) data.category = 'other';
   } else if (type) {
-    Object.assign(data, { category: null, alertWhenOffline: false });
+    Object.assign(data, { category: null, alertWhenOffline: false, alertDelaySeconds: null });
   }
   return data;
 }
@@ -403,7 +403,11 @@ class DeviceService {
           firmwareVersion: deviceData.firmwareVersion,
           apiCredentialId: deviceData.apiCredentialId || null,
           metadata: deviceData.metadata || {},
-          ...(watched && { category: deviceData.category || 'other', alertWhenOffline: deviceData.alertWhenOffline === true }),
+          ...(watched && {
+            category: deviceData.category || 'other',
+            alertWhenOffline: deviceData.alertWhenOffline === true,
+            alertDelaySeconds: deviceData.alertDelaySeconds ?? null,
+          }),
           // From cloud sync only (the routes pass editableFields()), which
           // reports these for a new device as it does for a known one.
           ...(deviceData.lastSeen && { lastSeen: deviceData.lastSeen }),
@@ -457,6 +461,7 @@ class DeviceService {
       } else {
         delete data.category;
         delete data.alertWhenOffline;
+        delete data.alertDelaySeconds;
       }
 
       const device = await prisma.device.update({
@@ -501,19 +506,33 @@ class DeviceService {
   }
 
   /**
-   * Turn "alert when offline" on or off for many watched devices at once
-   * (rows of another class are left alone). Returns { updated }.
+   * Set "alert when offline" and/or the alert delay for many watched devices
+   * at once (rows of another class are left alone). `enabled` or
+   * `delaySeconds` may be left undefined to keep each device's own; a
+   * delaySeconds of null means the rule's settle time. Returns { updated }.
+   * A new delay applies from the next outage: one already counting down
+   * keeps its deadline.
    */
-  async setOfflineAlerts(ids, enabled) {
+  async setOfflineAlerts(ids, enabled, delaySeconds) {
     const prisma = getPrisma();
+    const setEnabled = typeof enabled === 'boolean';
+    const setDelay = delaySeconds !== undefined;
+    if (!setEnabled && !setDelay) return { updated: 0 };
+    const differs = [
+      ...(setEnabled ? [{ alertWhenOffline: !enabled }] : []),
+      ...(setDelay ? [{ alertDelaySeconds: delaySeconds === null ? { not: null } : { not: delaySeconds } }, ...(delaySeconds === null ? [] : [{ alertDelaySeconds: null }])] : []),
+    ];
     const rows = await prisma.device.findMany({
-      where: { id: { in: ids }, type: WATCHED_TYPE, alertWhenOffline: !enabled },
+      where: { id: { in: ids }, type: WATCHED_TYPE, OR: differs },
       select: { id: true },
     });
     if (!rows.length) return { updated: 0 };
     const changed = rows.map((r) => r.id);
-    await prisma.device.updateMany({ where: { id: { in: changed } }, data: { alertWhenOffline: enabled } });
-    if (!enabled) for (const id of changed) alertService.clear(WATCHED_OFFLINE_RULE, { subjectKey: id, deviceId: id });
+    await prisma.device.updateMany({
+      where: { id: { in: changed } },
+      data: { ...(setEnabled && { alertWhenOffline: enabled }), ...(setDelay && { alertDelaySeconds: delaySeconds }) },
+    });
+    if (setEnabled && !enabled) for (const id of changed) alertService.clear(WATCHED_OFFLINE_RULE, { subjectKey: id, deviceId: id });
     return { updated: changed.length };
   }
 

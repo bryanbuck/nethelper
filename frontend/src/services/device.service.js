@@ -109,10 +109,17 @@ class DeviceService {
     }
   }
 
-  /** Turn "alert when offline" on or off for watched devices: { updated }. */
-  async setOfflineAlerts(ids, enabled) {
+  /**
+   * "Alert when offline" and/or its delay for watched devices: { updated }.
+   * Leave either undefined to keep each device's own; a delay of null = the rule's.
+   */
+  async setOfflineAlerts(ids, enabled, alertDelaySeconds) {
     try {
-      const response = await api.post('/devices/watch-alerts', { ids, enabled })
+      const response = await api.post('/devices/watch-alerts', {
+        ids,
+        ...(enabled !== undefined && { enabled }),
+        ...(alertDelaySeconds !== undefined && { alertDelaySeconds })
+      })
       return response.data.data
     } catch (error) {
       throw handleApiError(error, 'changing offline alerts')

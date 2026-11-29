@@ -160,7 +160,7 @@ class DeviceController {
 
   async setOfflineAlerts(req, res, next) {
     try {
-      const result = await deviceService.setOfflineAlerts(req.body.ids, req.body.enabled);
+      const result = await deviceService.setOfflineAlerts(req.body.ids, req.body.enabled, req.body.alertDelaySeconds);
       res.json({ success: true, data: result });
     } catch (error) {
       next(error);
