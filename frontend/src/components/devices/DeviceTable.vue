@@ -417,16 +417,16 @@
             <template #activator="{ props }">
               <v-chip
                 v-bind="props"
-                :color="getStatusColor(item.status)"
+                :color="getStatusColor(displayStatus(item))"
                 size="small"
                 variant="flat"
               >
                 <v-icon
                   start
-                  :icon="getStatusIcon(item.status)"
+                  :icon="getStatusIcon(displayStatus(item))"
                   size="small"
                 ></v-icon>
-                {{ item.status }}
+                {{ displayStatus(item) }}
               </v-chip>
             </template>
             <div class="text-caption">
@@ -664,7 +664,7 @@ import DeviceGroupMembershipDialog from './DeviceGroupMembershipDialog.vue'
 import { useGroupsStore } from '@/stores/groups'
 import { useBackupsStore } from '@/stores/backups'
 import { cloudProviderLabel, platformOptions } from '@/models/vendors'
-import { unreachableFromHere, answersPingButCloudOffline, DeviceTypeInfo, deviceTypeInfo } from '@/models/Device'
+import { unreachableFromHere, answersPingButCloudOffline, displayStatus, DeviceTypeInfo, deviceTypeInfo } from '@/models/Device'
 import { VendorInfo, PlatformInfo } from '@/models/vendors'
 import { toCsv, downloadCsv } from '@/utils/csv'
 import { useSettingsStore } from '@/stores/settings'
@@ -1184,7 +1184,8 @@ const getStatusColor = (status) => {
     online: 'success',
     offline: 'error',
     warning: 'warning',
-    maintenance: 'info'
+    maintenance: 'info',
+    acknowledged: 'grey'
   }
   return colors[status] || 'grey'
 }
@@ -1194,7 +1195,8 @@ const getStatusIcon = (status) => {
     online: 'mdi-check-circle',
     offline: 'mdi-close-circle',
     warning: 'mdi-alert-circle',
-    maintenance: 'mdi-wrench'
+    maintenance: 'mdi-wrench',
+    acknowledged: 'mdi-check-circle-outline'
   }
   return icons[status] || 'mdi-help-circle'
 }

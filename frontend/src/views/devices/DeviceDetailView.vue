@@ -24,11 +24,11 @@
               {{ device?.name || 'Loading...' }}
               <v-chip
                 v-if="device"
-                :color="getStatusColor(device.status)"
+                :color="getStatusColor(displayStatus(device))"
                 size="small"
                 class="ml-2"
               >
-                {{ device.status }}
+                {{ displayStatus(device) }}
               </v-chip>
               <v-chip v-if="watched" size="small" variant="tonal" class="ml-2" prepend-icon="mdi-eye-outline">
                 Watched
@@ -764,7 +764,7 @@ import { backupEntryId } from '@/services/websocket.service'
 import deviceService from '@/services/device.service'
 import deviceApiService from '@/services/deviceApi.service'
 import { cloudProviderLabel, VendorInfo, PlatformInfo } from '@/models/vendors'
-import { unreachableFromHere, answersPingButCloudOffline, deviceTypeInfo } from '@/models/Device'
+import { unreachableFromHere, answersPingButCloudOffline, displayStatus, deviceTypeInfo } from '@/models/Device'
 
 const route = useRoute()
 const router = useRouter()
@@ -893,7 +893,8 @@ const getStatusColor = (status) => {
     online: 'success',
     offline: 'error',
     warning: 'warning',
-    maintenance: 'info'
+    maintenance: 'info',
+    acknowledged: 'grey'
   }
   return colors[status] || 'grey'
 }

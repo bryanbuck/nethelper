@@ -349,7 +349,10 @@ import { vendorOptions, platformOptions } from '@/models/vendors'
 import { useDeviceForm, deviceTypes, managementModeOptions, deviceFormRules as rules } from '@/composables/useDeviceForm'
 import {
   defaultView, normalizeView, viewFromQuery, viewToQuery, hasViewQuery, otherQuery, sameView,
-  readLastView, writeLastView
+  readLastView, writeLastView,
+  readLastClass,
+  writeLastClass,
+  classForQuery
 } from '@/models/device-view'
 
 const route = useRoute()
@@ -531,6 +534,11 @@ const view = ref(initialView())
 
 const syncUrl = (v) => {
   const query = { ...otherQuery(route.query), ...viewToQuery(v) }
+  // A bare /devices reopens the class the user was last on (this session)
+  const wanted = classForQuery(route.query, readLastClass(userId))
+  writeLastClass(userId, wanted)
+  if (wanted === 'watched') query.class = 'watched'
+  else delete query.class
   if (JSON.stringify(query) !== JSON.stringify(route.query)) router.replace({ query })
 }
 // Immediate: a view that came from a link becomes the remembered one too
@@ -556,6 +564,7 @@ watch(() => route.query, (query) => {
 const deviceClass = computed(() => (route.query.class === 'watched' ? 'watched' : 'network'))
 const setDeviceClass = (value) => {
   if (value === deviceClass.value) return
+  writeLastClass(userId, value)
   const query = { ...route.query }
   if (value === 'watched') query.class = 'watched'
   else delete query.class

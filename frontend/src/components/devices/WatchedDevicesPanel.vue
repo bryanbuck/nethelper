@@ -117,8 +117,8 @@
           </span>
         </template>
         <template #[`item.status`]="{ item }">
-          <v-chip size="small" variant="tonal" :color="statusInfo(item.status).color" :prepend-icon="statusInfo(item.status).icon">
-            {{ statusInfo(item.status).label }}
+          <v-chip size="small" variant="tonal" :color="statusInfo(displayStatus(item)).color" :prepend-icon="statusInfo(displayStatus(item)).icon">
+            {{ statusInfo(displayStatus(item)).label }}
           </v-chip>
         </template>
         <template #[`item.ipAddress`]="{ item }">
@@ -201,7 +201,7 @@ import { useAuthStore } from '@/stores/auth'
 import { useNotificationsStore } from '@/stores/notifications'
 import { useWebSocket } from '@/composables/useWebSocket'
 import { usePhoneColumns } from '@/composables/usePhoneColumns'
-import { DeviceStatusInfo } from '@/models/Device'
+import { DeviceStatusInfo, displayStatus } from '@/models/Device'
 import { timeAgo } from '@/models/activity'
 import { categoryInfo, categoryOptions, uptimeInfo, connectedText, ALERT_DELAY_OPTIONS, alertDelayInfo, pickerToDelay } from '@/models/watched-devices'
 import ActionButton from '@/components/common/ActionButton.vue'
@@ -302,9 +302,11 @@ const onStatus = (e) => {
 }
 on('device:status:update', onStatus)
 on('ports:updated', reloadSoon)
+on('alert:updated', reloadSoon)
 onUnmounted(() => {
   off('device:status:update', onStatus)
   off('ports:updated', reloadSoon)
+  off('alert:updated', reloadSoon)
   reloadSoon.cancel()
   onSearch.cancel()
 })

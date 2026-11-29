@@ -64,6 +64,7 @@ const mockPrisma = {
       });
     }),
   },
+  device: { updateMany: jest.fn(async () => ({ count: 1 })) },
   alertRule: {
     findMany: jest.fn(async () => [...mockRules.values()]),
     upsert: jest.fn(async ({ where: w, create, update }) => {
@@ -135,6 +136,20 @@ test('clear also resolves an acknowledged alert', async () => {
   expect(mockAlerts[0]).toMatchObject({ status: 'acknowledged', acknowledgedById: 'u1' });
   await alerts.clear('device.offline', { subjectKey: 'd1' });
   expect(mockAlerts[0].status).toBe('resolved');
+});
+
+test('acknowledging an offline alert marks the device, and clearing it unmarks it', async () => {
+  const first = await alerts.raise('device.offline', offline());
+  await alerts.acknowledge([first.id], { id: 'u1' });
+  expect(mockPrisma.device.updateMany).toHaveBeenLastCalledWith({
+    where: { id: 'd1' },
+    data: { offlineAckedAt: expect.any(Date) },
+  });
+  await alerts.clear('device.offline', { subjectKey: 'd1' });
+  expect(mockPrisma.device.updateMany).toHaveBeenLastCalledWith({
+    where: { id: 'd1', offlineAckedAt: { not: null } },
+    data: { offlineAckedAt: null },
+  });
 });
 
 test('a condition that clears inside the settle window never becomes an alert', async () => {

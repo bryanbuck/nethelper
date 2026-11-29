@@ -71,7 +71,22 @@ const SORT_FIELDS = {
   lastSeen: (dir) => [{ lastSeen: { sort: dir, nulls: 'last' } }],
   status: (dir) => [{ pingStatus: { sort: dir, nulls: 'last' } }, { cloudStatus: dir }],
 };
-const DEFAULT_ORDER = [{ pingStatus: 'asc' }, { name: 'asc' }];
+const DEFAULT_ORDER = [{ name: 'asc' }];
+
+// Without a chosen sort the list shows what needs attention first: offline
+// nobody has acknowledged, then warning, then offline that is expected
+// (acknowledged), then everything else. Prisma can't order by a derived rank,
+// so the page is cut from these groups in turn.
+function defaultOrderGroups() {
+  const offline = statusWhere('offline');
+  const warning = statusWhere('warning');
+  return [
+    { AND: [offline, { offlineAckedAt: null }] },
+    warning,
+    { AND: [offline, { offlineAckedAt: { not: null } }] },
+    { NOT: { OR: [offline, warning] } },
+  ];
+}
 
 // Why an active integration couldn't be loaded, in words an admin can act on.
 function skippedReason(error) {
@@ -154,9 +169,7 @@ class DeviceService {
       const { page, limit, sortBy, sortOrder } = options;
       const paged = Number.isInteger(limit) && limit > 0;
 
-      const devices = await prisma.device.findMany({
-        where,
-        ...(paged && { skip: (Math.max(page || 1, 1) - 1) * limit, take: limit }),
+      const query = {
         include: {
           apiCredential: {
             select: {
@@ -184,7 +197,11 @@ class DeviceService {
           },
         },
         orderBy: deviceOrderBy(sortBy, sortOrder),
-      });
+      };
+      const skip = paged ? (Math.max(page || 1, 1) - 1) * limit : 0;
+      const devices = Object.hasOwn(SORT_FIELDS, sortBy)
+        ? await prisma.device.findMany({ where, ...query, ...(paged && { skip, take: limit }) })
+        : await this.findInDefaultOrder(where, query, paged ? { skip, take: limit } : null);
 
       // Map pingStatus to status field for frontend compatibility
       const rows = (await this.withCloudChecks(devices)).map(device => ({
@@ -207,6 +224,35 @@ class DeviceService {
       logger.error('Get devices error', { error: error.message, stack: error.stack });
       throw error;
     }
+  }
+
+  /** The rows in the default attention order (see defaultOrderGroups), one page of them when `page` is given. */
+  async findInDefaultOrder(where, query, page) {
+    const prisma = getPrisma();
+    const groups = defaultOrderGroups().map((group) => ({ AND: [where, group] }));
+    if (!page) {
+      const all = [];
+      for (const group of groups) all.push(...await prisma.device.findMany({ where: group, ...query }));
+      return all;
+    }
+    const counts = await Promise.all(groups.map((g) => prisma.device.count({ where: g })));
+    const rows = [];
+    let offset = 0; // rows before this group
+    for (let i = 0; i < groups.length; i += 1) {
+      const from = Math.max(page.skip - offset, 0);
+      const room = page.take - rows.length;
+      if (counts[i] > from && room > 0) {
+        rows.push(...await prisma.device.findMany({
+          where: groups[i],
+          ...query,
+          skip: from,
+          take: room,
+        }));
+      }
+      offset += counts[i];
+      if (rows.length >= page.take) break;
+    }
+    return rows;
   }
 
   /**

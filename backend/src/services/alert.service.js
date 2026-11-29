@@ -25,6 +25,10 @@ const { EventEmitter } = require('events');
 const { getPrisma } = require('../config/database');
 const { ALERT_RULES, SEVERITIES } = require('../constants/alert-rules');
 const logger = require('../utils/logger');
+const { WATCHED_OFFLINE_RULE } = require('../constants/watched-devices');
+
+// The alerts whose acknowledgement means "this device is offline and that is expected".
+const OFFLINE_RULES = ['device.offline', WATCHED_OFFLINE_RULE];
 
 const UNRESOLVED = { not: 'resolved' };
 const DEVICE_SELECT = { id: true, name: true, vendor: true, platform: true, type: true, ipAddress: true };
@@ -465,7 +469,35 @@ class AlertService extends EventEmitter {
     });
   }
 
+  /**
+   * Keep Device.offlineAckedAt (what the device lists sort and label by) in
+   * step with the device's offline alert: set while it is acknowledged,
+   * cleared when it is open again or gone. Best effort, never throws.
+   */
+  async syncOfflineAck(alerts) {
+    try {
+      const prisma = getPrisma();
+      for (const alert of alerts) {
+        if (!alert.deviceId || !OFFLINE_RULES.includes(alert.rule)) continue;
+        if (alert.status === 'acknowledged') {
+          await prisma.device.updateMany({
+            where: { id: alert.deviceId },
+            data: { offlineAckedAt: alert.acknowledgedAt || new Date() },
+          });
+        } else {
+          await prisma.device.updateMany({
+            where: { id: alert.deviceId, offlineAckedAt: { not: null } },
+            data: { offlineAckedAt: null },
+          });
+        }
+      }
+    } catch (error) {
+      logger.warn(`Could not sync offline acknowledgement: ${error.message}`);
+    }
+  }
+
   async emitUpdated(alerts) {
+    await this.syncOfflineAck(alerts);
     emit('alert:updated', { alerts, summary: await this.summary() });
   }
 

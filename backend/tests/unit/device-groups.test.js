@@ -18,12 +18,12 @@ test.each([
   ['g1', { some: { id: 'g1' } }],
 ])('group filter %s', async (group, expected) => {
   await deviceService.getDevices({ group });
-  expect(mockPrisma.device.findMany.mock.calls[0][0].where.deviceGroups).toEqual(expected);
+  expect(mockPrisma.device.findMany.mock.calls[0][0].where.AND[0].deviceGroups).toEqual(expected);
 });
 
 test('no group filter leaves groups out of the query', async () => {
   await deviceService.getDevices({});
-  expect(mockPrisma.device.findMany.mock.calls[0][0].where.deviceGroups).toBeUndefined();
+  expect(mockPrisma.device.findMany.mock.calls[0][0].where.AND[0].deviceGroups).toBeUndefined();
 });
 
 test('updateGroupMembers connects and disconnects only the named devices', async () => {

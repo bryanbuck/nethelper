@@ -38,6 +38,7 @@
       :headers="shownHeaders"
       :items="links"
       :loading="loading"
+      :sort-by="[{ key: 'localPort', order: 'asc' }]"
       density="compact"
       :items-per-page="50"
       no-data-text="No neighbors recorded"
@@ -101,10 +102,14 @@ const reading = ref(false)
 
 const canEdit = computed(() => ['admin', 'operator'].includes(authStore.userRole))
 
+// Natural order: 1/1/2 before 1/1/19
+const portCompare = (a, b) =>
+  String(a ?? '').localeCompare(String(b ?? ''), undefined, { numeric: true, sensitivity: 'base' })
+
 const headers = [
-  { title: 'Local port', key: 'localPort' },
+  { title: 'Local port', key: 'localPort', sort: portCompare },
   { title: 'Neighbor', key: 'remote', sortable: false },
-  { title: 'Remote port', key: 'remotePortId' },
+  { title: 'Remote port', key: 'remotePortId', sort: portCompare },
   { title: 'Management IP', key: 'remoteMgmtIp' },
   { title: 'Capabilities', key: 'remoteCapabilities', sortable: false },
   { title: 'Protocol', key: 'source' },

@@ -154,11 +154,11 @@ describe('create, update and list', () => {
   });
 
   test('the class filter keeps one class, and a type filter cannot widen it', async () => {
-    await deviceService.getDevices({ class: 'network' });
+    await deviceService.getDevices({ class: 'network' }, { sortBy: 'name' });
     expect(mockPrisma.device.findMany.mock.calls[0][0].where).toEqual({ type: { not: 'endpoint' } });
-    await deviceService.getDevices({ class: 'network', type: 'endpoint' });
+    await deviceService.getDevices({ class: 'network', type: 'endpoint' }, { sortBy: 'name' });
     expect(mockPrisma.device.findMany.mock.calls[1][0].where).toEqual({ type: { not: 'endpoint' }, AND: [{ type: 'endpoint' }] });
-    await deviceService.getDevices({ class: 'watched' });
+    await deviceService.getDevices({ class: 'watched' }, { sortBy: 'name' });
     expect(mockPrisma.device.findMany.mock.calls[2][0].where).toEqual({ type: 'endpoint' });
   });
 

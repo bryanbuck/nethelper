@@ -104,6 +104,13 @@ export const DeviceStatusInfo = {
     color: 'info',
     icon: 'mdi-wrench',
     description: 'Device is under maintenance'
+  },
+  // Not a DeviceStatus value: an offline device whose offline alert someone acknowledged
+  acknowledged: {
+    label: 'Acknowledged',
+    color: 'grey',
+    icon: 'mdi-check-circle-outline',
+    description: 'Device is offline and the alert was acknowledged'
   }
 }
 
@@ -121,6 +128,15 @@ export function effectiveStatus(device) {
     if (pingStatus === 'online' && cloudStatus === 'offline') return DeviceStatus.WARNING
   }
   return pingStatus || cloudStatus || DeviceStatus.OFFLINE
+}
+
+/**
+ * What the status chip shows: effectiveStatus(), except an offline device
+ * whose offline alert is acknowledged reads 'acknowledged' (not red).
+ */
+export function displayStatus(device) {
+  const status = effectiveStatus(device)
+  return status === DeviceStatus.OFFLINE && device?.offlineAckedAt ? 'acknowledged' : status
 }
 
 /** True when the cloud reports a device offline but its address answers ping. */

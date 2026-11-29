@@ -106,3 +106,12 @@ describe('display', () => {
     expect(activityInfo(item)).toMatchObject({ label: 'Moved to Sw-Studio 1/1/5', detail: 'was Sw-CoreA 1/1/10' })
   })
 })
+
+describe('displayStatus', () => {
+  test('an offline device with an acknowledged alert reads acknowledged', async () => {
+    const { displayStatus } = await import('@/models/Device')
+    expect(displayStatus({ pingStatus: 'offline', offlineAckedAt: '2026-11-30T10:00:00Z' })).toBe('acknowledged')
+    expect(displayStatus({ pingStatus: 'offline' })).toBe('offline')
+    expect(displayStatus({ pingStatus: 'online', offlineAckedAt: '2026-11-30T10:00:00Z' })).toBe('online')
+  })
+})
