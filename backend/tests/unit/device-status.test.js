@@ -69,7 +69,14 @@ describe('statusWhere matches effectiveStatus', () => {
 });
 
 describe('ping monitor', () => {
-  beforeEach(() => jest.clearAllMocks());
+  beforeEach(() => {
+    jest.clearAllMocks();
+    // Each test's first status change goes out at once (utils/status-broadcast.js).
+    require('../../src/utils/status-broadcast').reset();
+  });
+
+  // Close the batch window the test opened, or its timer fires after Jest tears down.
+  afterEach(() => require('../../src/utils/status-broadcast').reset());
 
   test('a device its cloud reports online "is not answering ping", and the event carries warning', async () => {
     await pingMonitor.updateDeviceStatus('d1', 'JNEX-01', false, null, 5, 'warning', {

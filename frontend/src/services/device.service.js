@@ -109,6 +109,23 @@ class DeviceService {
     }
   }
 
+  /**
+   * "Alert when offline" and/or its delay for watched devices: { updated }.
+   * Leave either undefined to keep each device's own; a delay of null = the rule's.
+   */
+  async setOfflineAlerts(ids, enabled, alertDelaySeconds) {
+    try {
+      const response = await api.post('/devices/watch-alerts', {
+        ids,
+        ...(enabled !== undefined && { enabled }),
+        ...(alertDelaySeconds !== undefined && { alertDelaySeconds })
+      })
+      return response.data.data
+    } catch (error) {
+      throw handleApiError(error, 'changing offline alerts')
+    }
+  }
+
   async getDevices(params = {}) {
     try {
       const response = await api.get('/devices', { params })
@@ -167,9 +184,10 @@ class DeviceService {
   }
 
   /** Fleet-wide status counts ({ total, online, offline, warning }) without the rows. */
-  async getStatusSummary() {
+  /** Counts by status of one device class: 'network' (the fleet) or 'watched'. */
+  async getStatusSummary(deviceClass = 'network') {
     try {
-      const response = await api.get('/devices', { params: { limit: 1 } })
+      const response = await api.get('/devices', { params: { limit: 1, class: deviceClass } })
       return response.data.summary || null
     } catch (error) {
       console.error('Error fetching the device status summary:', error)

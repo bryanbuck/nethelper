@@ -304,6 +304,8 @@ class SystemStatusService {
         const rows = toNumber(t.rows);
         return { name: t.name, bytes: toNumber(t.bytes), rows: rows !== null && rows >= 0 ? rows : null };
       }),
+      // Queries slower than SLOW_QUERY_MS since this process started (utils/query-stats.js)
+      queries: require('../utils/query-stats').stats(),
     };
   }
 
@@ -322,18 +324,43 @@ class SystemStatusService {
     };
   }
 
-  async storageStats() {
-    const prisma = require('../config/database').getPrisma();
+  /**
+   * Where NetHelper writes files that grow: config backups, application
+   * backups, the Git mirror (when one is set up) and log files (unless
+   * LOG_FILES=false). The page's Storage card and the `system.disk-low`
+   * alert (health-watch.service.js) read the same list.
+   */
+  async storageLocations() {
     const configBackupService = require('./config-backup.service');
+    const { backupDir } = require('../utils/app-backup-common');
     const locations = [
       { label: 'Config backups', path: configBackupService.storageDir },
-      { label: 'Logs', path: path.resolve(process.env.LOG_DIR || 'logs') },
+      { label: 'Application backups', path: backupDir() },
     ];
-    const volumes = await Promise.all(locations.map(async (location) => {
+    try {
+      const mirror = await require('./git-backup.service').getActiveConfig();
+      if (mirror?.repoPath) locations.push({ label: 'Git mirror', path: mirror.repoPath });
+    } catch {
+      // The mirror's settings can't be read: the other locations still answer.
+    }
+    if (process.env.LOG_FILES !== 'false') {
+      locations.push({ label: 'Logs', path: path.resolve(process.env.LOG_DIR || 'logs') });
+    }
+    return locations;
+  }
+
+  /**
+   * Size and free space of each location's filesystem. `dev` identifies the
+   * filesystem, so locations on one volume can be told apart from separate ones.
+   */
+  async storageVolumes() {
+    const locations = await this.storageLocations();
+    return Promise.all(locations.map(async (location) => {
       try {
-        const stats = await fs.promises.statfs(location.path);
+        const [stats, { dev }] = await Promise.all([fs.promises.statfs(location.path), fs.promises.stat(location.path)]);
         return {
           ...location,
+          dev,
           total: stats.blocks * stats.bsize,
           free: stats.bavail * stats.bsize,
         };
@@ -341,6 +368,11 @@ class SystemStatusService {
         return { ...location, error: error.code === 'ENOENT' ? 'Not created yet' : error.message };
       }
     }));
+  }
+
+  async storageStats() {
+    const prisma = require('../config/database').getPrisma();
+    const volumes = await this.storageVolumes();
     const [artifacts, scopes] = await Promise.all([
       prisma.configBackupArtifact.aggregate({ _sum: { sizeBytes: true }, _count: { _all: true } }),
       prisma.scopeBackup.aggregate({ _sum: { sizeBytes: true }, _count: { _all: true } }),
@@ -394,12 +426,16 @@ class SystemStatusService {
     }));
   }
 
-  subsystemStats() {
+  async subsystemStats() {
     return {
+      pingMonitor: await read('ping monitor', () => require('./ping-monitor.service').stats()),
       liveMonitor: require('./live/state-monitor.service').stats(),
       liveView: require('./live/live-view.service').stats(),
       cloudStreams: require('./cloud/cloud-stream.service').stats(),
       alertSettles: require('./alert.service').pendingCount(),
+      // Recurring background work: last run against its interval, skipped runs.
+      jobs: require('./run-stats').stats(),
+      deviceSessions: require('../utils/device-gate').stats(),
     };
   }
 

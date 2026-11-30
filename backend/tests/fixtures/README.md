@@ -130,3 +130,15 @@ per chunk), replayed by `tests/unit/ssh-shell.test.js`.
 `show-running-config-skeleton.txt` is the real header and first lines of the
 config followed by a few made-up lines: the full config holds secrets and is
 not kept. See `docs/hardware/IOS_NOTES.md`.
+
+`aos-s-live/port-clients/` (2930F, WC.16.11, an operator login, 2026-11-12) and
+`junos-live/port-clients/` (EX4000-12MP, 24.4R2, a read-only class, 2026-11-12)
+are the **live** Port Identity tables: for AOS-S the output of each `show`
+command after the shell's echo and prompt were stripped, for Junos the six
+NETCONF replies plus three of the same tables from the CLI with
+`| display xml` (`cli-*.xml`, the SSH fallback). MACs keep their vendor prefix
+and have the rest replaced; private IPs are remapped. Neither switch had a LAG,
+a port delivering PoE or a DHCP snooping binding, so the tests add those rows
+by hand (marked spec-derived). The Cisco IOS client tables in
+`tests/unit/port-client-parsers.test.js` are **spec-derived** except
+`ios-live/show-interfaces-status.txt` and `show-power-inline.txt`.

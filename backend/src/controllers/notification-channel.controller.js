@@ -5,8 +5,8 @@ const notifier = require('../services/notification.service');
 const notificationChannelController = {
   async list(req, res, next) {
     try {
-      // emailConfigured: whether SMTP is set up, so the UI can warn on email channels
-      res.json({ success: true, data: await notificationChannels.list(), emailConfigured: notifier.emailConfigured() });
+      // emailConfigured: whether a mail server is set up (env or Settings), so the UI can warn on email channels
+      res.json({ success: true, data: await notificationChannels.list(), emailConfigured: await notifier.emailConfigured() });
     } catch (error) {
       next(error);
     }

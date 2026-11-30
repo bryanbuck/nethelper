@@ -1,0 +1,19 @@
+<nc:rpc-reply xmlns:nc="urn:ietf:params:xml:ns:netconf:base:1.0" xmlns:junos="http://xml.juniper.net/junos/24.4R2.25/junos"  message-id="1">
+<l2ng-l2ald-rtb-macdb>
+<l2ng-l2ald-mac-entry-vlan junos:style="brief-rtb">
+<mac-count-global>1</mac-count-global>
+<learnt-mac-count>1</learnt-mac-count>
+<l2ng-l2-mac-routing-instance>default-switch</l2ng-l2-mac-routing-instance>
+<l2ng-l2-vlan-id>1</l2ng-l2-vlan-id>
+<l2ng-mac-entry>
+<l2ng-l2-mac-vlan-name>default</l2ng-l2-mac-vlan-name>
+<l2ng-l2-mac-address>f4:03:43:9a:15:c0</l2ng-l2-mac-address>
+<l2ng-l2-mac-flags>D</l2ng-l2-mac-flags>
+<l2ng-l2-mac-age>-</l2ng-l2-mac-age>
+<l2ng-l2-mac-logical-interface>ge-0/0/11.0</l2ng-l2-mac-logical-interface>
+<l2ng-l2-mac-fwd-next-hop>0</l2ng-l2-mac-fwd-next-hop>
+<l2ng-l2-mac-rtr-id>0</l2ng-l2-mac-rtr-id>
+</l2ng-mac-entry>
+</l2ng-l2ald-mac-entry-vlan>
+</l2ng-l2ald-rtb-macdb>
+</nc:rpc-reply>

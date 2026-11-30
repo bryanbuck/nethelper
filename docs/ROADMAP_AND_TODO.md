@@ -19,7 +19,7 @@ Hands-on checks that need real equipment, a real host, or a browser login, which
   - Icons on the device page buttons have their gap back (#27).
   - After the Vite 8 / vue-router 5 upgrade: sign-in redirect back to the page you asked for, admin-only pages, `/schedule` and `/settings/device-api-testing` redirects, the dev server's live reload.
 - [ ] **App backup to a real SFTP server** (item 16 below, added 2026-11-11): tested against an in-process ssh2 SFTP server only. Point Settings → App Backup at a NAS or Linux host (OpenSSH `internal-sftp`), Save and test connection, Run now, and check the archive and its `.json` arrive and are byte-identical; then lower "Archives to keep" and check the remote is pruned, and try a private-key login.
-- [ ] **E2E workflow's first run** (`.github/workflows/e2e.yml`, added 2026-11-11): it has only run against a local stack (no Docker on the dev host). The first PR or push to master runs it on GitHub; check it passes, and how long the image builds take.
+- [x] **E2E workflow's first run** (`.github/workflows/e2e.yml`, added 2026-11-11; done 2026-11-12): passed on GitHub on the `v0.9.1-beta.2` push to master (2m14s).
 - [ ] **Alert notifications, live** (item 2 below): a Test send to a real mailbox and to a Slack or Teams webhook; then unplug a ping-monitored device and check one message on open and one on resolve.
 - [ ] **Upgrade commands on real hosts** (item 18 below, added 2026-11-11; needs two published releases that both have the command, so the release after the one that ships it): `./install.sh --upgrade` on a Docker host and `nethelper-admin upgrade` on bare metal; check the backup is taken, the old tree is kept as `<tree>.previous`, and the System Status Updates card and status bar marker show the newer release beforehand and clear afterwards. Also run `shellcheck deploy/upgrade-lib.sh` once (CI does; the dev host has no shellcheck).
 - [ ] **First. `deploy/install.sh` on a real Docker host** ("Simpler install" below): a bridge install, a `--host-network` install, and a re-run as an upgrade; check that `docker compose exec -e NAME` passes the variable through. Optionally `nethelper-admin` on bare metal.
@@ -29,6 +29,11 @@ Hands-on checks that need real equipment, a real host, or a browser login, which
 - [ ] **First. Application backup on a real Docker host** (item 16 below, added 2026-11-04): build the backend image (it now installs `postgresql-client-17` from the PGDG apt repo) and check `pg_dump --version` in it; Run now from Settings → App Backup against the Compose `postgres:15`; then restore that archive into a fresh stack with `docker compose run --rm backend node scripts/app-restore.js`. Bare metal was tested on the dev host (pg_dump 15) only.
 - [ ] **Meraki first contact** (`wip/meraki`, added 2026-11-10): walk the beta tester through `docs/MERAKI.md` (build from the branch, add the integration, run the probe) and collect the `.anon.json` captures privately. Nothing has touched a real Meraki organization yet.
 - [ ] **Junos SSH CLI fallback on hardware** (Phase 7 below): connection test, polls and a backup with NETCONF disabled.
+- [ ] **Ping monitor under a real outage** (item 22 below, added 2026-11-13): open System Status → Ping monitor and check the last sweep, the chart and the device counts against the fleet. Then make a few hundred devices silent at once (watch a range of unused addresses, or pull an uplink) and check the card and the log show the sweep switching rules, sweeps stay under the interval, the devices that are up stay online, and the silent ones go offline after 3 sweeps.
+- [x] **Watched devices on a real network** (item 21 below, added 2026-11-13; ✅ done 2026-11-29 before `v0.9.1-beta.3`: Discovery Watch, alerts per device and delay, a laptop moved between ports and to another switch and subnet, Network counts unchanged; fixes are in the beta.3 CHANGELOG): run a Discovery scan and **Watch** a few hosts together (a printer, a camera); watch a client from a switch's **Ports** tab and from **Where is…**; check its **Connected to** card against the switch. Unplug one with "Alert when offline" on and one with it off (History shows both; only the first alerts, after 5 minutes). Move a DHCP device to another address and check the watched address follows it after the next Port Identity read or scan (an `Address changed` entry in Activity). Check the Network counts on the Devices page and dashboard did not change.
+- [ ] **Port Identity on a Cisco IOS switch** (item 19 below, added 2026-11-12): the IOS reader was built from Cisco's documented output because the 3560E could not be reached. With the switch back: link its credential, **Read now** on its Ports tab, and compare with `show mac address-table` and `show interfaces status` on the switch (ports, VLANs, the uplink left out, descriptions). The list of things to look at is in `docs/hardware/IOS_NOTES.md`.
+- [ ] **Port Identity settings and the new readers in the UI** (item 19 below, added 2026-11-12): Settings → Data collection: turn collection off (the Ports tab says so, Read now is gone), on with another interval, and **Delete collected devices** (sightings go, notes stay, the next read refills). On a directly managed AOS-S or Junos switch with a powered device, check the PoE chip against the switch.
+- [ ] **Port Identity on real data** (item 19 below, added 2026-11-12): over a few days, check the aging on the Ports tab: a quiet client goes unconfirmed and comes back, a cable pulled ends its sighting at once, and a device moved by hand to another port shows as moved. As an operator, save, edit and clear a note and check its history; as a viewer, check the note opens read-only and **Read now** is hidden. Try **Where is…** with a MAC fragment, an IP prefix and a hostname.
 
 ---
 
@@ -49,6 +54,15 @@ Deferred past 0.9.0 (decided 2026-11-09):
 - Dev-only Dependabot alerts, dismissed as tolerable risk on 2026-11-09: `minimatch` 10.2 (moderate; nodemon in the backend, ESLint plugins and `@vue/test-utils` in the frontend) and `deepmerge` 4.3.1 (low, under Jest 29; no fixed release). Neither ships in the images.
 - Accepted: a moderate `uuid` advisory inside `bull` (the fix is a breaking bull major, and bull doesn't pass the affected argument).
 - Considered and not done: a browser first-run setup (a one-time token from the log), which would add new auth surface. Revisit if the installer isn't enough.
+
+**Major-feature targets** (decided 2026-11-12; the version is the earliest, not a promise):
+| Version | Feature | Where |
+|---|---|---|
+| 0.9.2 | Not chosen yet (candidate: Meraki going live once a tester has an org). Port Identity for Junos/AOS-S/IOS with its Settings toggle was built 2026-11-12 for the next beta; watched devices (ping-only non-network devices) built 2026-11-13 | items 19, 21 |
+| 0.9.3 or later | **Config restore & rollback** (direct AOS-CX, Junos first) | item 20 |
+| 0.9.4 or later | **Compliance & drift engine** | item 10 |
+| 1.0.0 or later | **Scale-out** (multiple backend instances) | item 12 |
+| 1.0.0 | **Automation engine GA** (drops the "experimental" label) | item 3b, "GA criteria" |
 
 ---
 
@@ -97,6 +111,7 @@ Shipped (`services/alert.service.js`, rules in `constants/alert-rules.js`, page 
   - Email: `services/notification.service.js` (rewritten; the old uncalled helpers that swallowed errors and logged webhook URLs are gone): nodemailer from `SMTP_HOST`/`PORT`/`SECURE`/`USER`/`PASS`/`FROM`, only `SMTP_HOST` required. Webhook: JSON POST (`event` `alert.opened|resolved|test`, `text` for Slack/Teams, `alert{…}` with a link built from `APP_BASE_URL`, else the first `CORS_ORIGINS`), 5 s timeout, no redirects, http(s) only (http flagged in the UI). Errors never carry the URL.
   - API (admin only): `GET`/`POST /settings/notification-channels`, `PUT`/`DELETE /:id`, `POST /:id/test` (sends a sample now; not retried or recorded). UI `components/settings/NotificationChannels.vue` (store `stores/notificationChannels.js`): list with last delivery, add/edit, enable switch, Test, and a warning when email channels exist but SMTP isn't set.
   - Docker Compose passes the SMTP vars and `APP_BASE_URL` from `deploy/.env`; the bare-metal env template lists them.
+  - ✅ **Email server in the app** (2026-11-27, `feat/scale-guards`, for beta.3; prompted by step 5's first test, where the dev `.env`'s template SMTP values met Gmail's 535): Settings → Notifications → **Email server** card (`components/settings/EmailServerSettings.vue`, presets in `models/email-server.js`: Gmail, Microsoft 365, other), single-row `EmailServerConfig` (migration `20261127200000_email_server_config`; password field-encrypted, in `key:rotate`), `services/email-server.service.js`: `SMTP_HOST` in the environment wins and the card is read-only; else the saved row, applied without a restart (the transport is rebuilt when the settings change). Security `starttls` (required) | `tls` | `auto` (when offered; the env default). From defaults to the login when it is an address. **Check sign-in** (`transport.verify()`) and **Send test** check the card's unsaved fields (the stored password when left blank). `explainSmtpError()` maps nodemailer errors to what to change (535/534 with Gmail and Microsoft 365 hints, 530, refused From/recipient, DNS, refused, TLS on a STARTTLS port, STARTTLS on 465, no STARTTLS offered, certificate, timeout), keeping the server's words; channel deliveries and tests use it too. Timeouts 15 s/15 s/30 s instead of nodemailer's two minutes. Measured against smtp.gmail.com: 535 on 587 and 465, "wrong version number" for TLS on 587, and STARTTLS on 465 closing after ~10 s ("Connection closed unexpectedly").
   - ⏳ Live check (the maintainer, 2026-10-23): a test send to a real mailbox and a Slack/Teams webhook, then a `device.offline` alert notifying once on open and once on resolve. Checked so far against a local HTTP listener only.
 - ✅ Cloud alarms through the same channels (2026-10-25, the maintainer's choice over a NetHelper port-flap rule; migration `20261025180000_notification_cloud_alarms`): a channel with **Also send cloud alarms** gets one message when a cloud alarm is raised and one when a stateful one clears, at its minimum severity, optionally only for named alarms (`cloudAlarmNames`, matched ignoring case/spaces/underscores, so "Port flap" covers Central's Port Flap and Mist's Marvis `port_flap`). Only alarms raised or cleared in the last hour are sent, so a backfill doesn't flood. Background: both clouds already detect port flaps (Central Port Flap, default 40 in 10 min; Mist only with a Marvis licence), but cloud alarms never became NetHelper alerts, so nothing delivered them. Deferred: a NetHelper flap rule for cloud-less AOS-CX (live monitor events), only if asked.
 - ⏳ Later: SMS/PagerDuty, per-user subscriptions, digests/quiet hours.
@@ -245,6 +260,15 @@ Deferred:
 - ⏳ The device-writing actions (reboot, configure, command, firmware) are out of scope until the restore direction (`MULTI_VENDOR_ROADMAP.md` §8b). Also not runnable: Device Status/Threshold/Webhook triggers, User Approval/Custom Script/Device Count conditions, Generate Report/Run Script actions, SMS. The old Slack/Teams/Webhook/Dashboard/Log notification subtypes left the palette (a channel covers them); a saved draft still shows its own.
 - ⏳ Alert-trigger runs are capped only by alert dedup; no per-automation rate limit yet.
 
+**GA criteria (target 1.0.0, decided 2026-11-12)**: the "experimental" badge comes off when all of these hold:
+- No palette node pretends to run: every node is runnable or removed from the palette (the parity test already enforces the registry).
+- Device-writing actions exist only on top of restore (item 20), with an approval step; none ship before it.
+- Event triggers (device status, port/PoE `DeviceEvent`s) apply a settle time, since live and cloud events are raw.
+- Guard rails: a per-automation rate limit for alert-triggered runs, a run-history retention setting in the UI, and a cap on concurrent runs.
+- Compliance outcomes (item 10) are usable as a trigger or condition.
+- Run history, cancel and failure reporting stay as they are; unattended runs speak only on failure.
+- The builder is checked on hardware-backed flows end to end, and docs describe each node.
+
 ---
 
 ### 3a. Network Map (topology from LLDP/CDP)
@@ -316,7 +340,7 @@ Scheduled configuration backups with:
 - Real-time: WebSocket events `backup:completed` / `backup:failed` / `backup:run:completed`
 
 **Deferred follow-ups (next iteration):**
-- Automated restore/rollback. Direction set 2026-10-16 (`MULTI_VENDOR_ROADMAP.md` §8b): a `restore` transport operation, **only** where the apply is atomic with rollback (Junos NETCONF `commit confirmed`; direct AOS-CX REST `PUT /fullconfigs/running-config` from the JSON artifact after a checkpoint). Hard refusal for `managementMode === 'cloud'` or `cloudManaged`. No SSH-paste restore. Admin-only, with a preview diff, an audit entry, and a pre-restore backup.
+- Automated restore/rollback (now item 20, target 0.9.3 or later). Direction set 2026-10-16 (`MULTI_VENDOR_ROADMAP.md` §8b): a `restore` transport operation, **only** where the apply is atomic with rollback (Junos NETCONF `commit confirmed`; direct AOS-CX REST `PUT /fullconfigs/running-config` from the JSON artifact after a checkpoint). Hard refusal for `managementMode === 'cloud'` or `cloudManaged`. No SSH-paste restore. Admin-only, with a preview diff, an audit entry, and a pre-restore backup.
 - Cloud configuration writes (edit Central profiles / Mist templates through the API). A separate feature from device restore, not started.
 - Central scope backups: per-device effective config (`view-type=EFFECTIVE` returns 400 on 2026-10-16) and device-level scopes are not captured. Revisit if Central documents an effective-config read.
 - S3-compatible and NFS export targets
@@ -465,16 +489,21 @@ Advanced device organization:
 
 ---
 
-### 10. Audit Log & Compliance Reporting
-**Priority**: Low
-**Status**: Not Started
+### 10. Compliance & drift engine (with audit reporting)
+**Priority**: High
+**Status**: Not Started. **Target: 0.9.4 or later** (decided 2026-11-12). Read-only, so it needs no device writes; it comes after restore (item 20) so a violation can later offer "restore the baseline".
 
-Comprehensive audit trail:
-- User action logging
-- Device configuration change history
-- API credential access logs
-- Exportable compliance reports
-- Retention policies
+Check stored configs against what they should be, and say when a device moves away from it. Builds on data NetHelper already has: versioned backups (`cli` text and `structured` JSON per device), change detection, the Configuration Change trigger, alerts, notification channels and the Activity feed.
+
+Design to settle first (plan before code):
+- **Rule model.** Per platform, over both artifact kinds: required/forbidden lines or patterns for CLI text (with `cleanConfig`-stable text, ignoring volatile lines), path/value checks for structured JSON. A rule set applies to devices by group, vendor or platform. Secrets in configs are already redacted or fingerprinted; evaluation must never log matched secret text.
+- **Baselines and drift.** A device's baseline is a chosen backup or a golden template; drift is the diff from it (reuse the unified diff), and acknowledging a deliberate change moves the baseline.
+- **Outputs.** A compliance state per device (compliant / violating / unknown, never a guess when no backup exists), a fleet view with filters, an alert rule (`config.noncompliant`, a condition cleared when fixed, via `alertService.raise`/`clear`), Activity entries, notification channels, and an automation condition node.
+- **Evaluation.** Runs when a backup finds a change (the existing `changed` event) and on a schedule; never contacts devices.
+- **Reports.** Exportable per device and fleet-wide (CSV/JSON).
+- **Audit log** (kept from the old item): user-action logging, API credential access logs, retention policies. `AuditLog` exists; widen coverage and add a viewer and export.
+
+Open questions: a rule language that works for both CLI text and JSON without becoming a scripting language; where templates live (database vs. Git mirror); whether Meraki-style settings snapshots are in scope.
 
 ---
 
@@ -495,16 +524,16 @@ Built-in themes only. Users can't define their own. Palettes are in `frontend/sr
 
 ### 12. Scale-out (larger fleets, multiple backend instances)
 **Priority**: High
-**Status**: Not Started (planned 2026-10-22)
+**Status**: Not Started (planned 2026-10-22). **Target: 1.0.0 or later** (decided 2026-11-12); start when a concrete fleet-size need appears, since nothing user-visible ships until multi-instance readiness is done.
 **Estimated effort**: Large (phased; each work item below ships on its own)
 
-**Targets**: thousands of switches and APs, 10,000s of connected network clients (end-user devices on the managed network), and at most 100–200 signed-in NetHelper users, usually far fewer. NetHelper stores no network clients; only the on-demand address lookup reads them.
+**Targets**: thousands of switches and APs, 10,000s of connected network clients (end-user devices on the managed network), and at most 100–200 signed-in NetHelper users, usually far fewer. NetHelper stores no wireless clients (the on-demand address lookup reads them); wired clients on switch ports are stored by Port Identity (item 19), bounded by ports because uplinks and AP ports keep only a count.
 
 **Architecture decision**: keep nginx (or a load balancer/ingress) in front of Express. Express could serve the SPA (hashed, immutable-cached assets are not a load problem), but nginx does TLS and slow-client buffering, and becomes the load balancer once there is more than one backend (WebSocket upgrade, sticky sessions).
 
 **Work items**, in priority order:
 1. **Multi-instance readiness** (the blocker). Several parts hold single-instance state in memory: the live monitor (`live/state-monitor.service.js`), alert settle timers (`alert.service.js`), cloud event streams (`cloud/cloud-stream.service.js`), the API rate-limit store (`middleware/rate-limit.js`, express-rate-limit's default MemoryStore), the System Status sampler (`system-status.service.js`, item 13: each instance would report only itself), and Socket.io (no adapter, so an emit reaches only that instance's clients). Needs `@socket.io/redis-adapter`, a Redis rate-limit store, leader election or sharding (a Redis lock) for the monitor, streams and alert timers, and sticky sessions in nginx.
-2. **Ping monitor throughput** (`ping-monitor.service.js`): lockstep batches of 20, a 5 s timeout, a 500 ms pause between batches, and one `ping` process per check. One offline device holds its whole batch for the timeout. Options: a bounded concurrency pool instead of lockstep batches, a shorter timeout for devices already known offline, skipping a cycle while the previous one still runs, or a raw-ICMP/fping-style sweep.
+2. **Ping monitor throughput** (`ping-monitor.service.js`). ✅ First pass 2026-11-12: a pool of 20 instead of lockstep batches, a 2 s timeout (was 5 s), and a single attempt for a device already offline (others keep 3). Before it, one silent device held its whole batch for about 17 s (3 attempts × 5 s plus the waits), measured as an 18 s sweep for 24 devices with 10 silent, so a 60 s cycle held only about 60–70 devices in the worst case. ⏳ Still one `ping` process per check; a raw-ICMP/fping-style sweep is the next step if fleets pass a few thousand.
 3. **API / worker split**: Bull processors run in the API process, on the event loop that answers HTTP. Add a worker entrypoint (e.g. `WORKER_ROLE=api|worker|all`, default `all`) so jobs scale separately; the queues are already shared through Redis.
 4. **Per-device job distribution**: a config backup run handles one device at a time (the run loop in `config-backup.service.js`); give it a concurrency setting like `TOPOLOGY_CONCURRENCY`. Live monitoring is capped at `LIVE_MAX_CONNECTIONS` (200) per process; spread it across workers once item 1 exists.
 5. **Socket fan-out** (Low at ≤200 sessions): `device:status:update` and `device:event` are global broadcasts. Scope them to subscribed clients only if large fleets make them noisy.
@@ -515,11 +544,12 @@ Replace an estimate with a measured value when one exists.
 | Area | Practical limit today | Why | Tunable |
 |---|---|---|---|
 | Backend instances | **1** | In-memory state (item 1) | — |
-| Ping monitoring (60 s cycle) | **~500 devices** dependable; ~2,000 if all answer, ~220 if every batch holds an offline device | Batches of 20; an offline device costs the 5 s timeout; 500 ms between batches | `PING_MONITOR_BATCH_SIZE`, `PING_MONITOR_TIMEOUT`, `PING_MONITOR_INTERVAL` |
+| Ping monitoring (60 s cycle; network gear and watched devices share the sweep) | **~600 devices** if every one is offline (20 at a time × 2 s) at the normal rules, ~2,400 once the sweep loosens them (item 22); several thousand when most answer. A device that has just stopped answering costs about 8 s of one slot for its first three sweeps at the normal rules | Pool of 20; one `ping` process per check | `PING_MONITOR_BATCH_SIZE`, `PING_MONITOR_TIMEOUT`, `PING_MONITOR_INTERVAL` |
 | Config backup run | **~1,000–2,000 devices** in a 6 h window, at ~10–20 s per device | One device at a time | none yet (item 4) |
 | Live monitoring | **200 devices** | Hard cap; one WebSocket per device, one process | `LIVE_MAX_CONNECTIONS` |
 | Topology collection | thousands per 6 h cycle | 4 devices in parallel; cloud neighbors read in bulk per integration | `TOPOLOGY_CONCURRENCY` (max 32), `TOPOLOGY_INTERVAL` |
-| Central address lookup | **20,000 clients** | Walks the whole client list sequentially, 20 pages × 1000; clients past the cap are missed without a warning | code constant (`aruba-central.provider.js` `findByAddress`) |
+| Central client list (address lookup, Port Identity) | **20,000 clients** | Walks the whole client list sequentially, 20 pages × 1000; past the cap a warning is logged and the rest are missed | code constant (`aruba-central.provider.js` `CLIENT_MAX_PAGES`) |
+| Port Identity collection | thousands of switches per 30 min | 4 switches in parallel, one session each (four GETs on AOS-CX, six RPCs on Junos, one SSH login with about seven `show` commands on AOS-S and IOS; an SSH read is the slowest, a few seconds); one client-list read per cloud integration per run | `PORT_CLIENT_CONCURRENCY` (max 32), the interval in Settings → Data collection (`PORT_CLIENT_INTERVAL`) |
 | Mist address lookup | no client-count limit | IP-filtered searches (`limit: 20`) | — |
 | Mist API budget | 5,000 requests/hour per org | The status refresh is one paged read (1000 per page) every 5 min; per-device calls (config backups) count against the budget | `CLOUD_STATUS_INTERVAL`, `CLOUD_SYNC_INTERVAL` |
 | Mist list pagination | 100,000 items per list | 100 pages × 1000, then a logged warning | code constant (`mist.provider.js`) |
@@ -527,7 +557,8 @@ Replace an estimate with a measured value when one exists.
 | Network Map | a few hundred nodes per view | vue-flow + dagre render every node | the map's site filter |
 | Full-inventory pickers | ~5,000 devices | `devicesStore.ensureAllDevices()` loads every row; the device table itself is server-paginated | — |
 | Signed-in users | 100–200 is fine | Stateless JWTs; 1000 requests per 15 min per user | `RATE_LIMIT_MAX_REQUESTS` |
-| Database connections | Prisma's default pool (CPUs × 2 + 1) | Can contend under heavy job load | `connection_limit` in `DATABASE_URL` |
+| Database connections | Prisma's default pool (CPUs × 2 + 1) | Can contend under heavy job load; `system.db-connections` alerts at 85% of the server's `max_connections` (item 23) | `connection_limit` in `DATABASE_URL` |
+| Sessions on one device | **2 short-lived sessions at a time** per device, across backups, topology, port clients and polls (item 23) | A switch takes few logins (AOS-CX: 6 per user) | `DEVICE_SESSION_LIMIT` |
 
 ---
 
@@ -654,6 +685,148 @@ The primary/secondary partitions, the default image and the booted image used to
 
 ---
 
+### 19. Port Identity (what is plugged into each switch port)
+**Priority**: High
+**Status**: ✅ Phase 1 merged 2026-11-12 for `0.9.1-beta.2` (developed on `wip/port-identity` from 2026-11-09). ✅ Junos/AOS-S/IOS readers, PoE, DHCP snooping IPs and the Settings toggle built 2026-11-12 on `feat/port-identity-phase2`, ✅ shipped in `v0.9.1-beta.3` (2026-11-29); the opt-in SSH client reads of a cloud-managed switch and the Junos NETCONF-off fallback came from the 2026-11-29 hands-on run. Architecture, aging rules and live findings: `MULTI_VENDOR_ROADMAP.md` §8g; AOS-CX table facts: `docs/hardware/AOS_CX_NOTES.md`.
+
+**What exists**:
+- Data model: `PortNote` + `PortNoteRevision` (the user's label/location/owner/notes/kind/expected MAC, every save a revision), `PortClient` (wired-client sightings with aging), `PortReadState` (per device and source). Migrations `20261112120000_port_identity`, `20261112130000_port_client_identity`, `20261112140000_port_read_state_created`. Note: this reverses item 12's "NetHelper stores no network clients" for **wired** clients on switch ports, including the 802.1X user names and hostnames the clouds report.
+- Collector (`services/ports/`, Bull queue `port-clients`, every 30 min by default; on/off and interval in Settings → Data collection, `PORT_CLIENTS_ENABLED=false` is a hard off): each switch's own MAC/ARP/interface/PoE tables in one session (`client-readers.js`: AOS-CX REST, Junos NETCONF with the SSH CLI behind it, AOS-S and IOS over SSH), Central and Mist wired clients (one read per integration per run), fleet-wide ARP and DHCP snooping bindings, port classes, moves, link-down from `device:event`.
+- API under `/devices`: `GET /ports/search`, `GET /:id/ports`, `GET /:id/ports/:port`, operator+ `PUT|DELETE /:id/ports/:port/note` and `POST /:id/ports/read`. Socket events `ports:updated`, `ports:collected`.
+- UI: device page **Ports** tab (switches), note dialog with evidence and history, labels on the Live and Neighbors tabs, **Where is…** search on the Devices page.
+
+- **Vendor names** (2026-11-12, in beta.2): a bundled table of the IEEE registry's MA-L/MA-M/MA-S listings (`backend/src/data/oui.tsv`, ~54k prefixes, prefix + shortened name only; `utils/oui.js`, longest prefix; regenerated by `npm run oui:update`, a release step in `CONTRIBUTING.md`). `discovery.lookupVendor()` is curated label, then IEEE, so discovery, the address lookup and Port Identity all use it. The registry vendor wins over a cloud's manufacturer, which only fills an unknown prefix (the cloud's guess stays in `profile`). Licensing checked 2026-11-12: IEEE does not assert copyright in the public listing or restrict its distribution (statement quoted in Debian's `ieee-data` copyright file; Debian ships it in `main`; Wireshark and systemd bundle the same data); IEEE asks users to fetch it from IEEE and refresh it, which the script does. Credited in `README.md`.
+- **Read failures under the right source** (2026-11-12, in beta.2): each source records its own `PortReadState` row; an untried source (no IP/credential) is a note from `clientSourcePlan()` (`services/ports/client-sources.js`), returned as `sources` by the Ports view, never a stored error; never-successful rows of an untried source are deleted. The Ports tab says when a platform has no reader or a source needs configuring, and "Read now" is hidden there and refused (400) by the API.
+
+**Built 2026-11-12 for the next beta** (`feat/port-identity-phase2`):
+- **Readers for Junos, AOS-S and IOS**, one session per switch per run, over the transports those platforms already use (decided against SNMP and the AOS-S REST API: both need per-switch setup). Junos: six NETCONF RPCs; when NETCONF is off, the same tables from the CLI with `| display xml`, read by the same parser. AOS-S and IOS: one SSH login with the `show` commands in the profile's `clients` list. The MAC table is required; ARP, interfaces, LAGs, PoE and DHCP snooping are best effort. A cloud-managed switch is never read over SSH, so AOS-S under Central stays cloud-only and a Mist EX is read over NETCONF, then Mist. A failed direct read is not retried over the next transport (only "NETCONF is off" falls through). `PortReadState.source` gained `ssh`.
+- **On hardware**: AOS-S (2930F, operator login) and Junos (EX4000, read-only class; NETCONF and the SSH fallback) were captured and read through the collector. **IOS is spec-derived**: the 3560E could not be reached (see "Waiting on the maintainer"). Facts: `docs/hardware/AOS_S_NOTES.md`, `JUNOS_NOTES.md`, `IOS_NOTES.md`.
+- **PoE per port** in `PortReadState.portSummary[port].poe` (`{ status, pdClass, powerW }`, stored only for a port that is delivering or faulted), shown as a chip on the Ports tab. All four direct platforms.
+- **DHCP snooping bindings** as an IP source after ARP (sighting source `dhcp-snooping`), for sites whose router isn't managed here.
+- **Settings → Data collection** (admin): single-row `PortClientConfig` (`enabled`, `intervalMs`; migration `20261112150000_port_client_config`), `GET`/`PUT /settings/port-clients`, `services/ports/port-client-config.service.js` `syncSchedule()` (the one repeatable job). While off: no scheduled job, "Read now" refused (400), the Ports view carries `collection: { enabled, reason }`. `DELETE /settings/port-clients/clients` deletes every sighting and read state, keeps notes and revisions, and emits `ports:updated` with `deviceId: null`.
+- Fixed on the way: a cloud's read error stayed on a switch's row after the cloud answered again.
+
+**Known limits**:
+- The IOS reader has not met a switch. LAG members, a port delivering PoE and DHCP snooping rows have not been seen on any of the three new platforms (the lab switches had none).
+- An SSH platform is signed in to once per interval, which shows in its logs and AAA accounting. The interval is the only control.
+- Junos and IOS ports have no untagged VLAN in the read (Junos terse and a trunk on IOS don't give one), so a MAC learned in several VLANs keeps the lowest.
+- Central's client list stops at 20,000 clients (logged). For a switch only Central can see (AOS-S under Central), a client past the cut is missed and then aged out.
+- Aging has run on real data for two days only (one link-down, one omitted); a client moved by hand hasn't been seen.
+
+**Later**:
+- Labels on the Network Map (edge tooltips, node drawer).
+- The Settings **Data collection** tab also taking the Network Map collector's on/off and interval (today `TOPOLOGY_ENABLED` / `TOPOLOGY_INTERVAL` only).
+- 802.1X / MAC-auth sessions read from directly managed switches (`show authentication sessions`, `show port-access clients`, `show dot1x interface`), for the user name the clouds give today.
+- Phase 1.5: alert rules for an unexpected or missing pinned client; an Activity category.
+- Phase 2 (design first): push a note's label to the port description (AOS-CX REST, Mist, Junos/AOS-S/IOS direct); NetHelper's first write to devices.
+- Whether viewers should see 802.1X user names (today every role does).
+
+### 20. Config restore & rollback
+**Priority**: High
+**Status**: Not Started. **Target: 0.9.3 or later** (decided 2026-11-12). The first write path in NetHelper, so the largest blast radius; plan and review before code. Architecture direction: `MULTI_VENDOR_ROADMAP.md` §8b "Restore".
+
+Makes backups actionable: put a stored config back on a device, safely. Scope for the first release: **direct-managed AOS-CX (REST) and Junos (NETCONF)** only, the two transports where the apply is atomic with rollback.
+
+**Safety model** (every item is a requirement, not a nicety):
+- **Preview first.** A restore shows the diff between the device's current config (read fresh, not the last backup) and the chosen backup, and nothing is sent until it is confirmed.
+- **Pre-restore backup**, taken and verified before any write; a restore refuses to start without it.
+- **Atomic with a way back.** Junos: `load-configuration` then `commit confirmed <minutes>`, and an explicit confirm after NetHelper re-checks reachability. AOS-CX: a checkpoint before `PUT /fullconfigs/running-config`, rolled back if the device stops answering. If the device can't be reached afterward, the timer or rollback does the recovery, not NetHelper.
+- **Lockout protection.** Refuse a config that would drop the management address, the credential's account or the transport NetHelper uses, where that can be detected; otherwise rely on the timer.
+- **Admin-only**, an `AuditLog` entry per attempt (who, device, backup, result), a Restore Execution row, `backup`-style events over Socket.io, and an alert on a failed or rolled-back restore.
+- **Hard refusals**: `managementMode === 'cloud'` or `cloudManaged`; a platform without an atomic apply (AOS-S, IOS over SSH paste) until a safe mechanism is designed. Cisco IOS `configure replace` (with a `reload in` fallback) and AOS-S are candidates for a later phase, each needing hardware proof.
+- **Never restore a redacted artifact.** Cloud-scope bundles carry fingerprints in place of secrets and are not restorable; a device backup that lacks secrets (Junos hides some hierarchies, recorded in `ConfigBackup.warning`) is refused or restored only with the omission shown in the preview.
+
+**Phases**: (1) restore preview/diff and the pre-restore backup, no write; (2) Junos NETCONF apply with confirmed commit; (3) AOS-CX REST apply with checkpoint; (4) automation node ("Restore Config", approval step) and the compliance engine's "restore baseline" (item 10); (5) later: IOS, AOS-S, and cloud writes.
+
+**Cloud writes** (Central profiles, Mist templates) stay **deferred**, not rejected (decided 2026-11-12): revisit only once restore has run on devices without incident and there are guardrails of equal strength (preview, backup of the cloud object, scope limits, audit, an undo). They are a separate feature from restoring a device backup.
+
+**Testing**: destructive tests on the maintainer's lab devices of every type (AOS-CX 6200F/6300F, Junos lab gear, the Catalyst 3560E), including: a restore that succeeds, one that loses the management path and must roll back by itself, one interrupted mid-apply, and a refused cloud-managed device. First contact with hardware is expected to change response shapes, so each phase records findings in `docs/hardware/`.
+
+### 21. Watched devices (non-network devices, ping only)
+**Priority**: Medium
+**Status**: ✅ Phase 1 shipped in `v0.9.1-beta.3` (2026-11-29; built 2026-11-13 on `feat/watched-devices`, merged with `feat/scale-guards`; run against the real network 2026-11-29). Reviewed 2026-11-27 (a device turned into a watched one kept its serial, so the next cloud sync took it back: fixed). Run on an isolated stack 2026-11-27 with 300 watched devices on addresses that never answer: added through the API, offline after 3 sweeps, 120 "Alert when offline" alerts opened and resolved when their addresses answered again, availability 0% then about 75%, the Devices Watched view, device page, Watch dialog, Activity and dashboard at desktop and phone width without console errors or horizontal scroll.
+
+Keeps an eye on things that are not network gear (printers, cameras, IoT devices, servers, firewalls) without turning NetHelper into a monitoring platform: availability over time from the ping monitor, nothing else. Decisions (2026-11-13, with the maintainer):
+
+- **A watched device is a `Device` row** of type `endpoint` with a `category` (`constants/watched-devices.js`: printer, camera, phone, iot, server, firewall, ups, other), not a separate table, so ping, `DeviceEvent`s, the History tab, alerts, groups, Activity, notifications and automation triggers work unchanged.
+- **The gate**: `isNetworkGear(device)` (`utils/device-platform.js`). A watched row is forced to vendor `other`, no platform, no credential, no cloud; `resolveTransport` returns nothing for it for every operation, and the model-string platform guess is skipped (a "Lexmark CX725" must never be read as an AOS-CX switch). Left out by type: scheduled backups of "all", topology collection and the map's counts, the same-IP duplicate check, bulk credential assignment, the Firmware Status and backup pickers. A watched device picked by id for a backup is reported as unsupported (`CapabilityError`), not as a failure.
+- **UI**: the Devices page's **Network / Watched** switch (`?class=watched`; `GET /devices?class=network|watched`, the summary counts that class). The Watched list is its own simpler table (`WatchedDevicesPanel.vue`: search, status, category, groups, offline alerts). Saved filters and the remembered view stay with the Network table.
+- **Entry points** (`WatchDeviceDialog.vue`): Discovery (per host, or many at once, `POST /discovery/watch`), a client on a switch's Ports tab, a Where is… result, or by hand.
+- **Port Identity tie-in** (`services/watched-device.service.js`, by MAC, nothing stored): `connectedTo` on `GET /devices/:id` and on the Watched list; `watched` on Ports-view and search client rows.
+- **The address follows the MAC**: after each Port Identity collection (present sightings with an IP) and each discovery scan. Only when the MAC has exactly one IP, it differs, and no other device holds it. Event `address.changed`.
+- **A MAC from Port Identity** (added 2026-11-27): a watched device without a MAC (a host on another subnet, which a scan sees without one) takes the one MAC a switch sees on its IP right now, unless another device has that MAC: on create and edit, and after each collection (`learnMacs`). A discovery scan fills a routed host's missing MAC the same way (`enrichFromPortClients`), so the Watch dialog's category guess gets the vendor.
+- **What it announces** (added 2026-11-27): the Connected to card shows the name, capabilities and port the device gives over LLDP/CDP on its switch port (the sighting's `lldp`, from the topology pass), when it gives any (`models/watched-devices.js` `announcedAs`).
+- **Port moves** (added 2026-11-27): each Port Identity collection compares where every watched device was before and after the read; one now live on another switch port gets `connection.moved` (`data.previous` = "Switch port", `from`/`to`), shown in Activity's `watched` category and the device's events, and on the Overview under Connected to ("Moved here from …", linked to the entry) while the device is still on the port it moved to (`GET /devices/:id` `lastMove`, `watched-device.service.js` `lastMove()`; added 2026-11-29). No alert.
+- **Addresses behind a router NetHelper didn't read** (added 2026-11-29, for beta.3, from the 2026-11-29 laptop move to JNEX-01): the new address is only in the ARP table of the VLAN's router, here Lab-Core, an AOS-S under Central, which was never read directly (Central doesn't report its ARP table, and Mist had no IP for the client). Three changes: an opt-in per cloud-managed switch, **Also read its own tables over SSH** (`Device.sshClientReads`, Port Identity only, the one exception to never SSHing a cloud-managed device); a Read now that finds a watched device without an address reads every switch once more; and the Overview says when the address on its new port isn't known and why. The first try found two more causes, fixed the same day: Sw-CoreA's stale ARP entry for the laptop's old address (kept up to 30 minutes) won over Lab-Core's live one, because the first IP found for a MAC won; an ARP entry from a switch that still sees the MAC in its MAC table now wins (`fleetAddresses`), and watched devices follow this run's live entries (`liveArp`), so a Read now of the router alone moves the address. The Ports tab also showed the SSH switch as off after saving (the view's device query left the column out). Still open: verify on Lab-Core.
+- **Alerts**: rule `device.watched-offline` (warning, settle 300 s, both adjustable per rule), raised only for devices with `alertWhenOffline` (off by default; `POST /devices/watch-alerts` in bulk). A watched device never raises `device.offline`. **Per-device delay** (2026-11-29, for beta.3, after step 5's camera test took the full ~8 min): `Device.alertDelaySeconds` (migration `20261129120000_watched_alert_delay`; `ALERT_DELAYS` 0 / 900 / 3600, null = the rule's settle time) passed by the ping monitor as `alertService.raise(..., { settleSeconds })`; set on the device page's Alerting card, the Watch dialog, and the Watched table's **Alert delay** bulk menu (`watch-alerts` takes `enabled` and/or `alertDelaySeconds`). The 3-missed-sweeps offline check is unchanged, so the floor is about 3 min. No per-category default (the user's choice: per device plus bulk until someone asks). Later, faster still: a `port.link.down` on the watched device's port (live-monitored AOS-CX) could trigger an immediate ping check.
+- **Availability**: `device-history.service.js` `availability()` from the stored `ping.*` events (24h/7d/30d: share of known time online, outages, time offline). Time without ping data counts for neither side. No new storage.
+- **Same ping sweep** as network gear, no separate setting.
+- **Activity**: watched devices' ping and `address.changed` events are their own category, `watched`, **off by default** (like `port`), so many sleepy small devices don't crowd the fleet's feed; a watched device's Activity link turns it on.
+- **Reviewed 2026-11-27** (the choices made while building, accepted by the maintainer): the category list, warning / 5 minutes for the rule, the automatic address follow, the separate Activity category (then turned off by default), and the simpler Watched table. The Watched table ships without saved filters, the remembered view, the filter bar or sorting, which is narrower than the "shared filters and saved views" option picked on 2026-11-13; putting it on the Network table's view model is the follow-up below.
+
+Later, if wanted (not started):
+- A **TCP port check** as the "alive" probe for a device that drops ICMP (one chosen port per device). The first step toward service checks, so a deliberate decision.
+- More **passive enrichment** on the device page: the cloud's client profile and 802.1X user from the sighting, LLDP identity.
+- Watched devices on the Network Map as leaves of their switch port; a category filter in Activity; the Watched list on the Network table's view model (saved filters, the remembered view, the filter bar, sorting: the gap left by the 2026-11-27 review); an alert when a watched device moves to another port (the move is recorded since 2026-11-27, not alerted).
+- Bulk category edit; import from a CSV.
+
+Ruled out (2026-11-13): SNMP, vendor APIs (firewalls, hypervisors), agents, and latency or other metric graphs. Those are where this becomes a monitoring platform.
+
+---
+
+### 22. Ping monitor: sweep metrics, capacity, adaptive rules
+
+**Status**: built 2026-11-13 on `feat/watched-devices` (not merged, not released). Run on an isolated stack 2026-11-27 with 300 of 324 devices silent at once (2-vCPU dev VM): the first sweep moved to reduced rules after 2.4 s and fast rules after 13 s and took 27 s; the next sweeps started on fast rules (17 s); every sweep stayed under the 60 s interval and the 8 answering devices stayed online; the System Status card showed the figures. Not exercised: `ping.sweep-overrun` (no sweep ran long) and `ping.capacity` (needs 6 hours). An empty fleet no longer reads as a stopped sweep (review fix).
+
+- **Metrics** (`services/ping-sweep-stats.js`): one record per sweep (duration, share of the interval, late start, answered/missed/already offline, rule level), 24 hours in memory, single instance. Shown on System Status (`subsystems.pingMonitor`, from `pingMonitorService.stats()`), with headroom figures and a device-count trend from `Device.createdAt` (an estimate: same add rate, same offline share).
+- **Adaptive rules** (`services/ping-sweep-plan.js`): before every ping the sweep projects whether the devices left fit in 90% of the interval, from the share of first pings unanswered so far (seeded by the last sweep), and takes the mildest of normal / reduced (2 attempts, no gap) / fast (1 attempt, 1 s) / fast+ (up to `PING_MONITOR_MAX_CONCURRENCY`). Devices that answered last sweep go first. Tightens only within a sweep; the offline threshold is untouched. `PING_MONITOR_ADAPTIVE=false` is the old behavior.
+- **Alerts**: `ping.sweep-overrun` (3 sweeps in a row over the interval) and `ping.capacity` (6 h median ≥ 70% of the interval, or ≥ 50% of sweeps on loosened rules; clears under 60% and 25%). No alert for loosened rules themselves.
+- **Not done / open**: history is lost on restart (the capacity alert then waits 6 h); the ping variables are still read straight from the environment, not from `config/env.js` or Settings; how Bull spaces sweeps once one outlasts the interval is measured (`lateMs`) but not tested against a real queue; sub-second timeouts were not used because `ping -W` fractions depend on the iputils version.
+
+### 23. Scale guards: what else struggles as the fleet grows
+
+**Status**: ✅ batches 1, 2 and 3 shipped in `v0.9.1-beta.3` (2026-11-29; built 2026-11-13 on `feat/scale-guards`). The Redis-down check passed 2026-11-29: `job.stalled` opened and emailed directly with Redis stopped, and resolved with an email once it was back. Reviewed 2026-11-27; fixed: a hung run blocked its job until restart (now abandoned at the stall threshold, counted on System Status), turning a job off and on mid-run lost the overlap guard, AOS-CX connection tests and identity reads bypassed the device gate, a forced gate slot never shrank back, a cancelled brought-forward reconnect stayed blocked, `live.capacity` counted devices the monitor could never hold.
+Run on an isolated stack 2026-11-27 (copy of the dev database, own Redis; 300 silent watched devices, then 120 of them answering again):
+- **Digest**: a webhook got 5 `alert.opened` one by one, then one `alert.digest` of 115 a minute later; the 120 resolves came as digests of 3 and 117 (the channel was still in its held window).
+- **Batched broadcasts**: 721 status changes reached a socket client as 8 single `device:status:update`s and 74 `device:status:updates` (713 entries, at most 19 per event); the UI applied them (no console errors).
+- **Shared summaries**: every one of the 120 `alert:new` broadcasts carried a correct open count (it never went down, 26 to 145).
+- **`job.stalled`**: with the stack's Redis frozen, "Ping sweep has stopped running" opened after 10.5 min and resolved 47 s after Redis resumed. Its notification reached the webhook only when Redis was back: delivery goes through the Bull `notification` queue, so the alert that says "check Redis" can't leave while Redis is down (a direct send for the health-watch rules would fix it). **Fixed 2026-11-27**: rules with `deliverDirect` (the six health-watch rules and `app-backup.overdue`; `DIRECT_DELIVERY_RULES` in `constants/alert-rules.js`) are delivered from the process by `notification-channel.service.js` `deliverNow()` (3 attempts, 10 s then 20 s apart, like the queue's), and a digest holding one goes the same way. Not yet re-run with Redis frozen.
+- **Upgrade cost**: the `scale_indexes` migration took about 11.5 s on 2M device events (2 vCPU), so "a few seconds per million" holds.
+Not exercised at runtime: `job.overrun`, `system.event-loop`, `system.db-connections`, `live.capacity`, the spaced live reconnects (no live monitor on the stack). Batch 1 verified with unit tests, a Bull probe against the dev Redis, the Scheduled work card in a browser, and one alert on a real condition: `system.disk-low` raised when a test database filled the dev VM's disk and cleared when it was dropped. The other five rules have only their unit tests.
+
+A code audit on 2026-11-13 (queues and fan-out, database, in-memory state) after the ping work (item 22). Before it, only the two ping rules and the three app-backup rules were about NetHelper's own health; everything else on System Status was display-only, and the slower half sampled only while an admin had the page open.
+
+**Batch 1 (built): protect and alert**
+- **Decrypt cache** (`utils/encryption.js`): every decrypt ran PBKDF2 (100,000 rounds) on the main thread, measured at about 125–150 ms per field on the dev VM, so a four-field credential blocked the event loop for about half a second per device per job. Derived keys are now cached per (master key, salt), 500 entries, least recently used dropped. No format change.
+- **Run timing and overlap guard** (`services/run-stats.js`): cloud sync, cloud status refresh, cloud alarm poll, topology, port client collection and each config backup schedule are timed against their interval (24 h in memory), and a scheduled run that would start while the last one of the same job is still going is skipped and counted. Measured on Bull 4 against the dev Redis: one repeatable job on a queue with three named processors ran three copies of itself at once, which is the shape of the `device-sync` and `config-backup` queues. Shown on System Status → Scheduled work (`subsystems.jobs`).
+- **Self-health watch** (`services/health-watch.service.js`): once a minute on an in-process timer, six rules: `job.overrun`, `job.stalled` (also covers the ping sweep), `system.disk-low` (config backups, application backups, Git mirror, logs; grouped by filesystem), `system.event-loop`, `system.db-connections`, `live.capacity`. `HEALTH_WATCH_ENABLED=false` turns it off. Thresholds are constants.
+- **Bounds on outbound work**: Aruba Central requests now time out (30 s; they had no timeout); its three open-ended paging loops stop at 1000 pages and **fail** the read instead of returning part of it (a cut inventory would make sync release the devices it left out); a 429 from Mist or Central is retried once after `Retry-After` (up to 60 s; 2 s when none is given); `POST /devices/poll` runs 4 devices at a time (was all at once); at most `DEVICE_SESSION_LIMIT` (2) short-lived sessions per device across every job (`utils/device-gate.js`, a guard that lets a caller through after `DEVICE_SESSION_MAX_WAIT_MS`); the scheduled config-backup job has one attempt and keeps 20 failed jobs (it kept every failed job in Redis and re-ran a thrown batch twice).
+- **Not covered by `job.stalled`**: config backup schedules (a cron's gaps are uneven) and automation schedules.
+
+**Batch 2 (built 2026-11-13): database.** Measured with `EXPLAIN (ANALYZE)` on a throwaway database seeded with 1M device events (5,000 per busy switch), 100k each of runs, config backups and alerts, 150k port clients and 2,000 devices; the dev database (359 events) is too small to choose anything but a sequential scan. The data was synthetic: the shapes are right, the absolute times are this VM's.
+- **Indexes** (migration `20261113180000_scale_indexes`):
+  - `DeviceEvent(deviceId, type text_pattern_ops, occurredAt)`. A quiet switch's "last ping state" read walked all 5,000 of its events (67 ms cold, 5,030 pages) and is now one index entry (0.1 ms); watched-device availability for 25 devices went from 117 + 104 ms to 2.5 + 2.3 ms; the History tab's lanes use it too. The operator class is what lets `LIKE 'ping.%'` use the index under a non-C collation (checked with Prisma's prepared, parameterised form). Prisma can't state it for a btree, so `schema.prisma` shows a plain index and the class lives in the migration (no drift either way). The plain `DeviceEvent(type)` index is dropped: nothing reads events by type alone.
+  - `Execution(createdAt)`, `ConfigBackup(createdAt)`, `Alert(firstSeenAt)`, `Alert(resolvedAt)`: Run History, the fleet backup list, the Activity feed's backup and alert sources, System Status's 24 h backup count and the daily prunes were each a full scan plus sort (30–75 ms at 100k rows) and are now 0.1–2.5 ms.
+  - Creating them locks writes on each table for the build (3.3 s per million device events here); migrations run before the app starts.
+- **Not indexed, on the numbers**: `Device.ipAddress`/`type` (0.5 ms at 2,000 devices), `DiscoveredDevice` (retention fixes it instead), and Port Identity's fleet search: three sequential scans, about 0.5 s per search at 150k sightings. Only `pg_trgm` indexes would help, and an extension that may be missing on a bare-metal PostgreSQL would turn an upgrade into a failed migration. Left as is; revisit if a real install reports a slow search.
+- **`DeviceEvent` prune**: deletes in batches of 5,000 with the keep-list as one array parameter (was one delete and one bind per kept row). 336k rows went in 68 short statements; the keep-list scan stays (0.4 s per million rows, once a day).
+- **Port client prune**: looks only at rows past retention and checks each for a newer sighting on its port, instead of sorting the whole table on every collection run (763 ms → 65 ms with nothing to delete, 190 ms with 17k). Same rows chosen, compared set against set.
+- **`availability()`**: with the index the reads are cheap, so Prisma's in-memory `distinct` stays; the per-device `filter` over all events became one grouping pass.
+- **Daily housekeeping** (`services/housekeeping.service.js`): a backup, scope backup, automation run or discovery scan still pending/running a day after it began is marked failed (a stuck discovery scan refused every new scan); failed backup rows go after `BACKUP_FAILED_RETENTION_DAYS` (90); discovery scans and their hosts after `DISCOVERY_SCAN_RETENTION_DAYS` (90), the newest finished one kept.
+- **Slow queries** (`utils/query-stats.js`, `SLOW_QUERY_MS`, 500): every Prisma query is timed; System Status → PostgreSQL shows the count over the threshold in the last hour and day and the slowest five statements (placeholders, never values). Display only, no alert.
+- **Device merge** runs in a 60 s transaction (was Prisma's 5 s default). `connection_limit` and `pool_timeout` are documented in `docs/CONFIGURATION.md`.
+- **Not done**: a statement timeout (a global one would also cut the prunes and the app-backup dump short; needs a per-path design); config backups still write a new file every run even when nothing changed.
+
+**Batch 3 (built 2026-11-13): bursts in a mass outage or recovery.**
+- **Built: alert summary reads are shared** (`alert.service.js` `summary()`). Every `alert:new`/`alert:updated` carries the summary; at most one groupBy runs, and every caller that asks meanwhile shares the next one, which starts after their write. A burst of N alerts costs a handful of reads instead of N, and no broadcast carries a count from before its own alert (so no memo and no stale badge, unlike the one-second cache first planned).
+- **Built: reconnects brought forward are spaced** (`state-monitor.service.js` `reconnectDelay()`): when the ping monitor reports Always-monitored devices answering again, the first reconnects at once and the rest follow 250 ms apart, the boot spacing.
+- **Built: one `ports:updated` per switch** that lost clients to a move, not one per client (`port-client.service.js` `applyMoves`).
+- **Left as is**: `topology:progress` (one per device read, paced by the reads themselves, not a burst).
+- **Built: notification digest** (`notification-channel.service.js` `take()`/`flush()`, always on, no setting; decided 2026-11-13). Per channel, the first 5 notifications in a minute go out one by one; past that the channel holds what arrives, alerts and cloud alarms in the same window, and sends one digest a minute (counts per rule and state, the first 20 titles in the text, a link to `/alerts`) until a minute passes with nothing held. Webhooks get `event: alert.digest` with `total`, `counts` and an `alerts` array (the first 100). An alert that opens and resolves while held is in neither list; a single held notification goes out as itself. Held in memory (single instance): a restart mid-burst drops what was held.
+- **Built: batched status broadcasts** (`utils/status-broadcast.js`). A lone change is still `device:status:update` at once; changes that follow within 500 ms go out together as `device:status:updates` (`{ updates: [...] }`, at most 500 per event) from the ping monitor and the cloud status refresh. The frontend (`websocket.service.js` `handleDeviceStatusUpdates`) hands each entry to everything listening for the single event. `device:event` stays one per event (the Live and History tabs key on it); room-scoping it is item 12, work item 5.
+
+**Looked at and left**: the ping sweep's one row write per device per sweep and the hourly sync rewriting every device (within Postgres's reach; watch with the slow-query figure on System Status); whole-fleet responses (`GET /devices` without `limit`, the topology graph) and synchronous VLAN/VXLAN analysis per graph request (a redesign).
+
 ## ✅ Completed Items
 
 Recently shipped (details in the sections above): Automated Device Discovery (item 4), Configuration Backup Scheduling (item 5), Direct-managed device support / SSH config pull (5a), Central-managed detection core (5b), Multi-Vendor Phases 0–2 (5c).
@@ -666,5 +839,5 @@ The old per-tier backlogs (`backend_todo.txt` / `frontend_todo.txt`, dated March
 
 ---
 
-**Last Updated**: 2026-11-10 (0.9.0 release)
+**Last Updated**: 2026-11-12 (major-feature targets for 0.9.3 to 1.0.0)
 **Maintained By**: Development Team

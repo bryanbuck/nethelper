@@ -139,6 +139,19 @@ class NetconfClient {
 
       conn.on('error', (err) => {
         clearTimeout(timer);
+        // Junos closes port 830 when `netconf ssh` is off, so a refused
+        // connection there is the usual "NETCONF is off" (found on an EX4000-12MP, 2026-11-29;
+        // the subsystem refusal above is only seen on port 22). A refusal is
+        // immediate, so the fallback costs no wait. On port 22 a refusal
+        // means SSH itself is closed: a real failure.
+        if (err.code === 'ECONNREFUSED' && this.port !== 22) {
+          const unavailable = new Error(
+            `The NETCONF port (${this.port}) refused the connection: NETCONF is off on the device or the port is filtered. `
+            + 'Enable it with `set system services netconf ssh`, or it will be reached over the CLI instead.'
+          );
+          unavailable.code = 'NETCONF_UNAVAILABLE';
+          return fail(unavailable);
+        }
         fail(new Error(err.level === 'client-authentication'
           ? `NETCONF connection failed: the device rejected the username or password (${err.message})`
           : `NETCONF connection failed: ${err.message}`));

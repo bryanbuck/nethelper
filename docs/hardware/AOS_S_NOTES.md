@@ -16,8 +16,23 @@ Observed on an Aruba 2930F (JL258A), firmware WC.16.11.0015, directly managed (n
 - **An operator login can't read the configuration.** `show running-config` answers `Invalid input: running-config`. Use an account with manager rights. NetHelper refuses an error-only read instead of storing it as a backup (`assertCliConfigReadable`).
 - `show version`, `show lldp info …` and `no page` work as an operator.
 
+- The Port Identity tables (`show mac-address`, `show arp`, `show interfaces status`, `show name`, `show trunks`, `show power-over-ethernet brief`, `show dhcp-snooping binding`) all work as an operator (2026-11-12). Only the config needs manager.
+
 ## Output formats
 
 - `show version` puts the firmware on its own line after the image stamp, and then prints `Boot ROM Version: WC.16.01.0010`. The version parser skips Boot ROM lines and prefers the `XX.nn.nn.nnnn` pattern.
 - LLDP chassis IDs and MACs print as `e4de40-008080`, not the spaced form the management guide shows. `normalizeMac` handles both.
 - `show lldp info remote-device detail` matches the guide's block layout (`Local Port :`, `ChassisId :`, `PortId :`, `SysName :`, …), and the parser reads it unchanged. It lists LLDP neighbors of every vendor: AOS-CX (`1/1/4`), and Junos (`ge-0/0/11`, with a MAC as its management address).
+
+## MAC, ARP and port tables (Port Identity, 2026-11-12)
+
+Captured from the 2930F (WC.16.11) in one SSH session as an operator; fixtures in `backend/tests/fixtures/aos-s-live/port-clients/`, parser `services/ports/parsers/aos-s-clients.js`.
+
+- `show mac-address` is three columns: MAC (`005056-8015f9`), port, VLAN. One line per (MAC, VLAN). A MAC behind a trunk group is listed on `TrkN`.
+- `show arp` is IP, MAC, type, port: the physical port, not the VLAN interface.
+- `show interfaces status` gives link (`Up`/`Down`) and the untagged VLAN per port in one table (`Tagged` is `No`, a VLAN id or `multi`; a tagged-only port has `No` under Untagged). Its `Name` column is cut at 10 characters, so the whole name comes from `show name` (60 characters).
+- The shell trims the first header line, so its columns don't line up with the rows. Tables are read by the dashed ruler under the header, which keeps its indent.
+- `show trunks` prints its header and ruler even with no trunk groups; `show lacp` says `no LACP ports found.` and isn't needed.
+- `show power-over-ethernet brief` lists only PoE ports, with `PD Pwr Draw` (`0.0 W`), `PoE Port Status` (`Searching`, `Delivering`, …) and `PLC Cls`.
+- `show dhcp-snooping binding` prints its header with no rows when snooping is off or has no leases.
+- Not seen on this switch: a trunk group, a port delivering PoE, a snooping binding, a stack (`1/1` port names). Those rows follow the management guide.

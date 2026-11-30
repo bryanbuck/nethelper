@@ -259,4 +259,32 @@ describe('websocket service', () => {
     service.handleCloudStatusChecked({ integrationId: null, checkedAt: 'env' })
     expect(store.devices.map((d) => d.cloudCheckedAt)).toEqual(['new', 'old', 'old', 'env'])
   })
+
+  test('a batch of status changes reaches the store and every single-event listener, in order', async () => {
+    const updateDeviceLocally = vi.fn()
+    await service.connect('http://x')
+    service.stores = { devices: { updateDeviceLocally } }
+    const socket = sockets[0]
+
+    // The test socket has no listeners(): the store still gets every update.
+    socket.fire('device:status:updates', { updates: [
+      { deviceId: 'd1', status: 'offline', pingStatus: 'offline' },
+      { deviceId: 'd2', status: 'online', cloudStatus: 'online' },
+    ] })
+    expect(updateDeviceLocally.mock.calls).toEqual([
+      ['d1', { status: 'offline', pingStatus: 'offline' }],
+      ['d2', { status: 'online', cloudStatus: 'online' }],
+    ])
+
+    // A real socket lists them: a view's own listener hears each update too.
+    const view = vi.fn()
+    socket.listeners = vi.fn(() => [(u) => service.handleDeviceStatusUpdate(u), view])
+    socket.fire('device:status:updates', { updates: [{ deviceId: 'd3', status: 'warning' }] })
+    expect(socket.listeners).toHaveBeenCalledWith('device:status:update')
+    expect(view).toHaveBeenCalledWith({ deviceId: 'd3', status: 'warning' })
+    expect(updateDeviceLocally).toHaveBeenLastCalledWith('d3', { status: 'warning' })
+
+    socket.fire('device:status:updates', {})
+    expect(updateDeviceLocally).toHaveBeenCalledTimes(3)
+  })
 })

@@ -31,6 +31,30 @@ const { CapabilityError } = require('./errors');
  *     // intends, null when the cloud's answer means neither
  *     configInSync }
  */
+// Rate limits (HTTP 429): one retry, after the wait the cloud asks for.
+// A wait longer than this isn't worth holding a job for; the caller's next
+// run is the retry.
+const RETRY_AFTER_MAX_MS = 60 * 1000;
+// A 429 with no Retry-After (a per-second limit).
+const RETRY_AFTER_DEFAULT_MS = 2000;
+
+/**
+ * How long to wait before retrying a failed HTTP call once: the reply's
+ * Retry-After (seconds or an HTTP date) for a 429, a short default when it
+ * names none, null when the error is not a rate limit or the wait is too long.
+ */
+function retryDelayMs(error, now = Date.now()) {
+  if (error?.response?.status !== 429) return null;
+  const headers = error.response.headers || {};
+  const raw = typeof headers.get === 'function' ? headers.get('retry-after') : (headers['retry-after'] ?? headers['Retry-After']);
+  if (raw === undefined || raw === null || raw === '') return RETRY_AFTER_DEFAULT_MS;
+  const seconds = Number(raw);
+  const ms = Number.isFinite(seconds) ? seconds * 1000 : Date.parse(raw) - now;
+  if (!Number.isFinite(ms)) return RETRY_AFTER_DEFAULT_MS;
+  if (ms > RETRY_AFTER_MAX_MS) return null;
+  return Math.max(0, Math.ceil(ms));
+}
+
 class BaseCloudProvider {
   /**
    * @param {Object} integration - CloudIntegration row (or equivalent) with
@@ -45,6 +69,25 @@ class BaseCloudProvider {
 
   get id() {
     return this.integration.id;
+  }
+
+  sleep(ms) {
+    return new Promise((resolve) => { setTimeout(resolve, ms); });
+  }
+
+  /**
+   * Run one HTTP call; when the cloud answers 429, wait as long as it asks
+   * (retryDelayMs) and try once more. `send` throws the raw axios error.
+   */
+  async sendRateLimited(send) {
+    try {
+      return await send();
+    } catch (error) {
+      const wait = retryDelayMs(error);
+      if (wait === null) throw error;
+      await this.sleep(wait);
+      return send();
+    }
   }
 
   get providerType() {
@@ -148,6 +191,18 @@ class BaseCloudProvider {
   }
 
   /**
+   * Port Identity: every wired client the cloud knows, keyed to its switch.
+   * One bulk read; the collector shares it across a run.
+   * @param {{ windowMs?: number }} [opts] - how far back a sighting counts as present
+   * @returns {Promise<Object[]>} observations: { switch: { serial?, mac? }, port,
+   *   mac, ip, hostname, username, vendor, vlan, profile, sources, present,
+   *   seenAt, firstSeen } (services/ports/parsers/cloud-clients.js)
+   */
+  async listWiredClients(opts) { // eslint-disable-line no-unused-vars
+    this.unsupported('wired-clients');
+  }
+
+  /**
    * Alarms the cloud raised since `since`, for the read-only mirror
    * (services/cloud-alarm.service.js). Device-related alarms only; types
    * that only repeat what NetHelper already records (device offline/online,
@@ -201,7 +256,7 @@ class BaseCloudProvider {
 
   /**
    * Capability probe used by transport routing and the UI.
-   * @param {string} capability - 'inventory' | 'status' | 'config-backup' | 'scope-backup' | 'topology' | 'switch-vlans' | 'events' | 'address-lookup' | 'alarms' | 'test'
+   * @param {string} capability - 'inventory' | 'status' | 'config-backup' | 'scope-backup' | 'topology' | 'switch-vlans' | 'events' | 'address-lookup' | 'alarms' | 'wired-clients' | 'test'
    * @returns {boolean}
    */
   supports(capability) { // eslint-disable-line no-unused-vars
@@ -248,3 +303,4 @@ class BaseCloudProvider {
 }
 
 module.exports = BaseCloudProvider;
+module.exports.retryDelayMs = retryDelayMs;

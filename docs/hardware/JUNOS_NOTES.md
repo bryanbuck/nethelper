@@ -1,0 +1,21 @@
+# Junos: facts from real hardware
+
+Observed on an EX4000-12MP, Junos 24.4R2.25, managed by Mist, reached over NETCONF with a read-only login class (no `view-configuration`). Captures are in `backend/tests/fixtures/junos-live/`. Earlier findings from the same switch (NETCONF framing, LLDP, the base MAC element, `/* ACCESS-DENIED */` config placeholders) are in `docs/MULTI_VENDOR_ROADMAP.md` Phase 2 and `backend/tests/fixtures/README.md`.
+
+## MAC, ARP and port tables (Port Identity, 2026-11-12)
+
+Six RPCs in one NETCONF session, about a second in total; parser `services/ports/parsers/junos-clients.js`, fixtures in `junos-live/port-clients/`.
+
+- `<get-ethernet-switching-table-information/>` (ELS) groups entries per VLAN in `l2ng-l2ald-mac-entry-vlan`, and each group carries `l2ng-l2-vlan-id`. The VLAN id is there, so no VLAN-name lookup is needed. An entry has `l2ng-l2-mac-address`, `l2ng-l2-mac-flags` (`D` = dynamic) and `l2ng-l2-mac-logical-interface` (`ge-0/0/11.0`: the unit is dropped to get the port).
+- `<get-arp-table-information><no-resolve/>` names the interface as `irb.0 [ge-0/0/11.0]`: the physical port is inside the brackets. Leaf values arrive on their own lines (newline, value, newline), so they are trimmed.
+- `<get-interface-information><terse/>` lists every interface, including internal ones (`gr-0/0/0`, `pfe-0/0/0`, `pfh-0/0/0`, `vme`, `irb`). Only `ge-`, `xe-`, `et-`, `mge-`, `fe-` and `aeN` are switch ports.
+- `<get-interface-information><descriptions/>` returns only interfaces that have a description (on this switch just `irb.0`, as a logical interface), so it is small.
+- `<get-poe-interface-information/>` has one `interface-information` per PoE port inside `<poe>`: `interface-status` (`OFF`, `ON`), `interface-power` (`0.0W`), `interface-class` (`not-applicable` when nothing is powered).
+- `<get-dhcp-security-binding/>` is the RPC behind `show dhcp-security binding`; with no bindings it returns an empty `dhcp-security-entries`.
+- **The read-only class can run all six.** None needs `view-configuration`.
+- **The SSH fallback returns the same XML.** `show ethernet-switching table | display xml` (and the other five) print the same elements, indented, inside `<rpc-reply>` with a `<cli><banner>` at the end. One parser reads both. The same account could open the CLI over SSH.
+- Not seen on this switch: an aggregated Ethernet bundle (`ae-bundle-name`), a port delivering PoE, a binding row, and the older non-ELS element names. Those follow Juniper's documentation.
+
+## NETCONF turned off (2026-11-29)
+
+Same switch, after `delete system services netconf`: port 830 refuses the connection (`ECONNREFUSED`) at once. NetHelper had expected the other signal, SSH on port 22 accepting the login and refusing the `netconf` subsystem, so it took the refusal for an unreachable switch and never fell back to the SSH CLI (Port Identity, polls, topology), and the config backup reported a NETCONF failure instead of "not enabled". `NetconfClient.connect()` now treats a refused NETCONF port (any port but 22) as `NETCONF_UNAVAILABLE`, the code every caller already falls back on. A refused port 22, or an unreachable host, is still a failure.

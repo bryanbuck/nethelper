@@ -25,6 +25,10 @@ const { EventEmitter } = require('events');
 const { getPrisma } = require('../config/database');
 const { ALERT_RULES, SEVERITIES } = require('../constants/alert-rules');
 const logger = require('../utils/logger');
+const { WATCHED_OFFLINE_RULE } = require('../constants/watched-devices');
+
+// The alerts whose acknowledgement means "this device is offline and that is expected".
+const OFFLINE_RULES = ['device.offline', WATCHED_OFFLINE_RULE];
 
 const UNRESOLVED = { not: 'resolved' };
 const DEVICE_SELECT = { id: true, name: true, vendor: true, platform: true, type: true, ipAddress: true };
@@ -54,6 +58,9 @@ class AlertService extends EventEmitter {
     this.pending = new Map(); // dedupKey -> { timer, ruleKey, payload }
     this.rulesCache = null;
     this.pruneTimer = null;
+    // summary() reads: the one running, and the one every later caller shares.
+    this.summaryRunning = null;
+    this.summaryQueued = null;
   }
 
   start() {
@@ -122,11 +129,13 @@ class AlertService extends EventEmitter {
    * @param {string} ruleKey - key in ALERT_RULES
    * @param {{ subjectKey: string, deviceId?: string, port?: string,
    *           title: string, message: string, data?: Object }} payload
-   * @param {{ bump?: boolean }} [options] - bump: false makes a repeat
-   *   report of a still-open condition a no-op (for callers that report a
-   *   state on every check rather than on transitions)
+   * @param {{ bump?: boolean, settleSeconds?: number|null }} [options] - bump:
+   *   false makes a repeat report of a still-open condition a no-op (for
+   *   callers that report a state on every check rather than on transitions);
+   *   settleSeconds overrides the rule's settle time for this subject (a
+   *   watched device's own alert delay; null/undefined = the rule's)
    */
-  async raise(ruleKey, payload, { bump = true } = {}) {
+  async raise(ruleKey, payload, { bump = true, settleSeconds = null } = {}) {
     try {
       const rule = await this.getRule(ruleKey);
       if (!rule) throw new Error(`Unknown alert rule ${ruleKey}`);
@@ -136,7 +145,8 @@ class AlertService extends EventEmitter {
       const existing = await getPrisma().alert.findUnique({ where: { openKey: key } });
       if (existing) return bump ? await this.bump(existing.id, payload) : existing;
 
-      if (rule.settleSeconds > 0) {
+      const settle = Number.isInteger(settleSeconds) && settleSeconds >= 0 ? settleSeconds : rule.settleSeconds;
+      if (settle > 0) {
         const entry = this.pending.get(key);
         if (entry) {
           entry.payload = payload; // keep the original deadline, latest details
@@ -146,7 +156,7 @@ class AlertService extends EventEmitter {
             this.open(ruleKey, key, payload, { bump }).catch((error) => {
               logger.warn(`Alert ${key} could not open: ${error.message}`);
             });
-          }, rule.settleSeconds * 1000);
+          }, settle * 1000);
           timer.unref?.();
           this.pending.set(key, { timer, ruleKey, deviceId: payload.deviceId || null, payload });
         }
@@ -338,8 +348,33 @@ class AlertService extends EventEmitter {
     return this.pending.size;
   }
 
-  /** Counts of unresolved alerts: by status, and by severity (all, and not yet acknowledged). */
-  async summary() {
+  /**
+   * Counts of unresolved alerts: by status, and by severity (all, and not yet
+   * acknowledged). Every alert broadcast carries it, so a burst (a site going
+   * dark opens hundreds of alerts at once) shares reads: at most one runs,
+   * and everyone who asks meanwhile gets the next one, which starts after
+   * their write. Never a stale count, and never a read per alert.
+   */
+  summary() {
+    if (!this.summaryRunning) return this.startSummary();
+    if (!this.summaryQueued) {
+      this.summaryQueued = this.summaryRunning.catch(() => {}).then(() => {
+        this.summaryQueued = null;
+        return this.startSummary();
+      });
+    }
+    return this.summaryQueued;
+  }
+
+  startSummary() {
+    const run = this.readSummary().finally(() => {
+      if (this.summaryRunning === run) this.summaryRunning = null;
+    });
+    this.summaryRunning = run;
+    return run;
+  }
+
+  async readSummary() {
     const rows = await getPrisma().alert.groupBy({
       by: ['status', 'severity'],
       where: { status: UNRESOLVED },
@@ -434,7 +469,35 @@ class AlertService extends EventEmitter {
     });
   }
 
+  /**
+   * Keep Device.offlineAckedAt (what the device lists sort and label by) in
+   * step with the device's offline alert: set while it is acknowledged,
+   * cleared when it is open again or gone. Best effort, never throws.
+   */
+  async syncOfflineAck(alerts) {
+    try {
+      const prisma = getPrisma();
+      for (const alert of alerts) {
+        if (!alert.deviceId || !OFFLINE_RULES.includes(alert.rule)) continue;
+        if (alert.status === 'acknowledged') {
+          await prisma.device.updateMany({
+            where: { id: alert.deviceId },
+            data: { offlineAckedAt: alert.acknowledgedAt || new Date() },
+          });
+        } else {
+          await prisma.device.updateMany({
+            where: { id: alert.deviceId, offlineAckedAt: { not: null } },
+            data: { offlineAckedAt: null },
+          });
+        }
+      }
+    } catch (error) {
+      logger.warn(`Could not sync offline acknowledgement: ${error.message}`);
+    }
+  }
+
   async emitUpdated(alerts) {
+    await this.syncOfflineAck(alerts);
     emit('alert:updated', { alerts, summary: await this.summary() });
   }
 

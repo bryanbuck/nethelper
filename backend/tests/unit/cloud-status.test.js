@@ -56,6 +56,7 @@ const statusEmits = () => socket.emit.mock.calls.filter(([event]) => event === '
 
 beforeEach(() => {
   jest.clearAllMocks();
+  require('../../src/utils/status-broadcast').reset();
   mockPrisma.cloudStatusCheck.findUnique.mockReset().mockResolvedValue(null);
   axios.mockReset();
   mockPrisma.deviceEvent.findFirst.mockReset().mockResolvedValue({ type: 'cloud.online' });

@@ -1,0 +1,17 @@
+<rpc-reply xmlns:junos="http://xml.juniper.net/junos/24.4R2.25/junos">
+    <arp-table-information xmlns="http://xml.juniper.net/junos/24.4R0/junos-arp" junos:style="no-resolve">
+        <arp-table-entry>
+            <mac-address>f4:03:43:9a:15:c0</mac-address>
+            <ip-address>10.20.10.1</ip-address>
+            <interface-name>irb.0 [ge-0/0/11.0]</interface-name>
+            <arp-table-entry-flags>
+                <none/>
+            </arp-table-entry-flags>
+        </arp-table-entry>
+    </arp-table-information>
+    <cli>
+        <banner>{master:0}</banner>
+    </cli>
+</rpc-reply>
+
+{master:0}

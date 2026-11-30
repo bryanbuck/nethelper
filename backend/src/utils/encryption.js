@@ -7,8 +7,15 @@ const IV_LENGTH = 16;
 const SALT_LENGTH = 64;
 const KEY_LENGTH = 32;
 const ITERATIONS = 100000;
+// Derived keys remembered (one per stored secret value in recent use).
+const DERIVED_KEY_CACHE = 500;
 
 class EncryptionService {
+  constructor() {
+    this.cachedFor = null;
+    this.derived = new Map();
+  }
+
   // Read lazily, with no fallback: config/env.js refuses to start without
   // ENCRYPTION_KEY, and a hardcoded default would make stored credentials
   // readable by anyone with the source.
@@ -26,13 +33,35 @@ class EncryptionService {
    * @returns {Buffer} Derived key
    */
   deriveKey(salt) {
-    return crypto.pbkdf2Sync(
-      this.key,
+    // PBKDF2 is ~100,000 hash rounds on the main thread, and a stored value
+    // keeps its salt: every job that decrypts a device's credential would
+    // pay it again per field per run. Remember the derived key per (master
+    // key, salt), newest-used last, bounded. The master key is in this
+    // process's memory anyway, so the cache holds nothing it couldn't derive.
+    const masterKey = this.key;
+    if (masterKey !== this.cachedFor) {
+      this.cachedFor = masterKey;
+      this.derived = new Map();
+    }
+    const id = Buffer.isBuffer(salt) ? salt.toString('hex') : String(salt);
+    const hit = this.derived.get(id);
+    if (hit) {
+      this.derived.delete(id);
+      this.derived.set(id, hit);
+      return hit;
+    }
+    const key = crypto.pbkdf2Sync(
+      masterKey,
       salt,
       ITERATIONS,
       KEY_LENGTH,
       'sha256'
     );
+    this.derived.set(id, key);
+    if (this.derived.size > DERIVED_KEY_CACHE) {
+      this.derived.delete(this.derived.keys().next().value);
+    }
+    return key;
   }
 
   /**

@@ -1,0 +1,11 @@
+IP ARP table
+
+  IP Address       MAC Address       Type    Port
+  ---------------  ----------------- ------- ----
+  10.20.1.20      005056-672bdb     dynamic 7   
+  10.20.1.21      005056-b92266     dynamic 7   
+  10.20.1.25      204c03-a54108     dynamic 3   
+  10.20.1.50      005056-e1d28f     dynamic 7   
+  10.20.1.99      14abec-e92950     dynamic 8   
+  10.20.10.100    4c4ab4-c8f402     dynamic 5   
+  10.30.254.9    e4de40-4a5341     dynamic 1

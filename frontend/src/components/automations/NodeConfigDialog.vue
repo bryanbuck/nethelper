@@ -631,7 +631,7 @@
             <!-- Email Notification -->
             <div v-if="nodeConfig.notificationType === 'email'">
               <v-alert v-if="emailConfigured === false" type="warning" variant="tonal" density="compact" class="mb-4">
-                Email isn't configured on the server (SMTP_HOST), so this step will fail until it is.
+                Email isn't set up yet, so this step will fail until an admin sets up the mail server (Settings → Notifications → Email server).
               </v-alert>
               <v-combobox
                 v-model="nodeConfig.config.recipients"

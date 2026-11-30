@@ -24,7 +24,7 @@ describe('deviceService.getDevices', () => {
   beforeEach(() => {
     jest.clearAllMocks();
     mockPrisma.device.findMany.mockResolvedValue([row()]);
-    mockPrisma.device.count.mockResolvedValue(0);
+    mockPrisma.device.count.mockResolvedValue(5);
   });
 
   test('without a limit, returns every matching row as an array', async () => {
@@ -35,16 +35,41 @@ describe('deviceService.getDevices', () => {
     const args = mockPrisma.device.findMany.mock.calls[0][0];
     expect(args.skip).toBeUndefined();
     expect(args.take).toBeUndefined();
-    expect(args.orderBy).toEqual([{ pingStatus: 'asc' }, { name: 'asc' }, { id: 'asc' }]);
+    expect(args.orderBy).toEqual([{ name: 'asc' }, { id: 'asc' }]);
     expect(mockPrisma.device.count).not.toHaveBeenCalled();
   });
 
-  test('a page skips the earlier pages and takes one page', async () => {
-    await deviceService.getDevices({}, { page: 3, limit: 25 });
+  test('a page skips the earlier pages and takes one page (explicit sort)', async () => {
+    await deviceService.getDevices({}, { page: 3, limit: 25, sortBy: 'name' });
 
     const args = mockPrisma.device.findMany.mock.calls[0][0];
     expect(args.skip).toBe(50);
     expect(args.take).toBe(25);
+  });
+
+  test('the default order lists unacknowledged problems first, one page across the groups', async () => {
+    // group sizes: unacknowledged offline 4, warning 2, acknowledged offline 3, rest 10
+    const sizes = [4, 2, 3, 10];
+    let n = 0;
+    mockPrisma.device.count.mockImplementation(async () => sizes[n++ % 4]);
+    let call = 0;
+    const groupOrder = [1, 2, 3]; // the groups that get read: warning, acknowledged offline, the rest
+    mockPrisma.device.findMany.mockImplementation(async ({ skip, take }) => {
+      const length = Math.min(take, sizes[groupOrder[call++]] - skip);
+      return Array.from({ length }, (_, i) => row({ id: `r${skip}-${i}` }));
+    });
+
+    await deviceService.getDevices({}, { page: 2, limit: 5 }); // rows 5-9: 1 warning (skip 1), 3 acked (skip 0), 1 rest
+
+    const calls = mockPrisma.device.findMany.mock.calls.map(([a]) => ({ skip: a.skip, take: a.take }));
+    // page 2 starts at row 5: the group of 4 is skipped; warning (offset 4) gives its 2nd row
+    expect(calls).toEqual([{ skip: 1, take: 5 }, { skip: 0, take: 4 }, { skip: 0, take: 1 }]);
+    expect(mockPrisma.device.findMany).toHaveBeenCalledTimes(3);
+    const first = mockPrisma.device.findMany.mock.calls[0][0];
+    expect(first.orderBy).toEqual([{ name: 'asc' }, { id: 'asc' }]);
+    const groups = mockPrisma.device.findMany.mock.calls.map(([a]) => JSON.stringify(a.where.AND[1]));
+    expect(groups[0]).toEqual(JSON.stringify(statusWhere('warning')));
+    expect(groups[1]).toContain('offlineAckedAt');
   });
 
   test('sorts by a whitelisted column, with id as the tie-break', async () => {
@@ -68,14 +93,14 @@ describe('deviceService.getDevices', () => {
     await deviceService.getDevices({}, { limit: 10, sortBy: 'password', sortOrder: 'desc' });
 
     expect(mockPrisma.device.findMany.mock.calls[0][0].orderBy)
-      .toEqual([{ pingStatus: 'asc' }, { name: 'asc' }, { id: 'asc' }]);
+      .toEqual([{ name: 'asc' }, { id: 'asc' }]);
   });
 
   test.each(['constructor', 'toString', '__proto__', 'hasOwnProperty'])('a built-in name as sort key (%s) falls back too', async (sortBy) => {
     await deviceService.getDevices({}, { limit: 10, sortBy, sortOrder: 'desc' });
 
     expect(mockPrisma.device.findMany.mock.calls[0][0].orderBy)
-      .toEqual([{ pingStatus: 'asc' }, { name: 'asc' }, { id: 'asc' }]);
+      .toEqual([{ name: 'asc' }, { id: 'asc' }]);
   });
 
   test('a page returns the filtered total and a fleet-wide summary', async () => {
@@ -85,12 +110,12 @@ describe('deviceService.getDevices', () => {
       if (JSON.stringify(args.where) === JSON.stringify(statusWhere('online'))) return 30;
       if (JSON.stringify(args.where) === JSON.stringify(statusWhere('offline'))) return 7;
       if (JSON.stringify(args.where) === JSON.stringify(statusWhere('warning'))) return 3;
-      return -1;
+      return 1; // one row per default-order group
     });
 
     const result = await deviceService.getDevices({ type: 'switch' }, { page: 1, limit: 10 });
 
-    expect(result.devices).toHaveLength(1);
+    expect(result.devices.length).toBeGreaterThan(0);
     expect(result.total).toBe(12);
     expect(result.summary).toEqual({ total: 40, online: 30, offline: 7, warning: 3 });
   });
@@ -98,7 +123,7 @@ describe('deviceService.getDevices', () => {
   test('search also matches model, location and MAC', async () => {
     await deviceService.getDevices({ search: '6200' });
 
-    const fields = mockPrisma.device.findMany.mock.calls[0][0].where.OR.map((c) => Object.keys(c)[0]);
+    const fields = mockPrisma.device.findMany.mock.calls[0][0].where.AND[0].OR.map((c) => Object.keys(c)[0]);
     expect(fields).toEqual(expect.arrayContaining(['name', 'serial', 'ipAddress', 'model', 'location', 'macAddress']));
   });
 });

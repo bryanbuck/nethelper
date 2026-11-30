@@ -41,6 +41,19 @@ describe('devices store', () => {
     expect(store.lastSync).toBeInstanceOf(Date)
   })
 
+  test('fetchStatusSummary counts network gear as the fleet and watched devices apart', async () => {
+    deviceService.getStatusSummary.mockImplementation(async (deviceClass) => (deviceClass === 'watched'
+      ? { total: 12, online: 11, offline: 1, warning: 0 }
+      : { total: 900, online: 850, offline: 30, warning: 20 }))
+    const store = useDevicesStore()
+
+    await store.fetchStatusSummary()
+
+    expect(deviceService.getStatusSummary.mock.calls.map((c) => c[0])).toEqual(['network', 'watched'])
+    expect(store.stats.total).toBe(900)
+    expect(store.watchedStats).toEqual({ total: 12, online: 11, offline: 1, warning: 0 })
+  })
+
   test('fetchStatusSummary sets the fleet counts and leaves the held rows alone (#51)', async () => {
     deviceService.getStatusSummary.mockResolvedValue({ total: 900, online: 850, offline: 30, warning: 20 })
     const store = useDevicesStore()

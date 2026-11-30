@@ -114,6 +114,9 @@
         <div v-if="testResult.centralStatus" class="mt-2 text-caption">
           Switch reports: {{ centralStatusLabel }}
         </div>
+        <div v-if="cloudStatusLabel" class="mt-2 text-caption">
+          {{ cloudStatusLabel }}
+        </div>
         <div v-if="testResult.testedAt" class="mt-2 text-caption">
           Tested {{ formatDate(testResult.testedAt) }}
         </div>
@@ -262,6 +265,13 @@ const centralStatusLabel = computed(() => {
   if (!status) return ''
   const label = status.centralManaged === true ? 'Central-managed' : status.centralManaged === false ? 'Locally managed' : 'Unknown'
   return status.connectionStatus ? `${label} (${status.connectionStatus})` : label
+})
+
+// What the device's cloud said when no direct transport reached it (context, never a pass).
+const cloudStatusLabel = computed(() => {
+  const cloud = testResult.value?.cloudStatus
+  if (!cloud?.provider || !cloud?.status) return ''
+  return `${cloud.provider} reports it ${cloud.status}${cloud.lastSeen ? `, last seen ${formatDate(cloud.lastSeen)}` : ''}`
 })
 
 const transportLabel = (transport) => ({ 'cx-rest': 'REST', rest: 'REST', netconf: 'NETCONF', ssh: 'SSH' }[transport] || transport)

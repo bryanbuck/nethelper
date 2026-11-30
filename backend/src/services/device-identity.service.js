@@ -14,6 +14,7 @@
 const CloudProviderFactory = require('./cloud-providers/cloud-provider-factory');
 const DeviceAPIFactory = require('./device-api/device-api-factory');
 const CXSwitchAPI = require('./device-api/cx-switch-api');
+const deviceGate = require('../utils/device-gate');
 const settingsService = require('./settings.service');
 const sshDeviceService = require('./ssh-device.service');
 const { detectPlatform } = require('../utils/device-platform');
@@ -93,12 +94,15 @@ class DeviceIdentityService {
       return info.serial ? { serial: info.serial, macAddress: info.mac } : null;
     }
     if (api instanceof CXSwitchAPI) {
-      try {
-        await api.login();
-        return await api.getIdentity();
-      } finally {
-        await api.logout().catch(() => {});
-      }
+      // One of the device's session slots (utils/device-gate.js), like every CX session.
+      return deviceGate.run(device, async () => {
+        try {
+          await api.login();
+          return await api.getIdentity();
+        } finally {
+          await api.logout().catch(() => {});
+        }
+      });
     }
     return api.getIdentity();
   }

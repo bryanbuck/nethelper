@@ -3,7 +3,21 @@ const { VENDORS, PLATFORMS } = require('../constants/vendors');
 const { ALERT_RULES, SEVERITIES, MAX_SETTLE_SECONDS } = require('../constants/alert-rules');
 const { ACTIVITY_CATEGORIES } = require('../constants/activity');
 
-const DEVICE_TYPES = ['access_point', 'switch', 'gateway', 'controller', 'other'];
+const { WATCHED_TYPE, WATCHED_CATEGORIES, DEVICE_CLASSES, ALERT_DELAYS } = require('../constants/watched-devices');
+
+const DEVICE_TYPES = ['access_point', 'switch', 'gateway', 'controller', 'other', WATCHED_TYPE];
+// A watched device's alert delay: one of ALERT_DELAYS, or null for the rule's settle time.
+function alertDelayField() {
+  return body('alertDelaySeconds').optional({ values: 'undefined' })
+    .custom((v) => v === null || ALERT_DELAYS.includes(v))
+    .withMessage(`alertDelaySeconds must be null or one of ${ALERT_DELAYS.join(', ')}`);
+}
+// A watched device (type endpoint) names what kind of thing it is.
+const watchedFields = [
+  body('category').optional({ values: 'falsy' }).isIn(WATCHED_CATEGORIES).withMessage('Invalid category'),
+  body('alertWhenOffline').optional().isBoolean().withMessage('alertWhenOffline must be true or false').toBoolean(),
+  alertDelayField(),
+];
 const VENDOR_IDS = Object.keys(VENDORS);
 const PLATFORM_IDS = Object.keys(PLATFORMS);
 
@@ -55,6 +69,8 @@ const validateDevice = {
     body('managementMode').optional().isIn(['cloud', 'direct']).withMessage('Invalid management mode'),
     body('cloudIntegrationId').optional({ nullable: true }).isUUID().withMessage('Invalid cloud integration ID'),
     body('apiCredentialId').optional({ nullable: true }).isUUID().withMessage('Invalid credential ID'),
+    body('sshClientReads').optional().isBoolean().withMessage('sshClientReads must be true or false').toBoolean(),
+    ...watchedFields,
     handleValidationErrors,
   ],
 
@@ -73,6 +89,18 @@ const validateDevice = {
     body('managementMode').optional().isIn(['cloud', 'direct']).withMessage('Invalid management mode'),
     body('cloudIntegrationId').optional({ nullable: true }).isUUID().withMessage('Invalid cloud integration ID'),
     body('apiCredentialId').optional({ nullable: true }).isUUID().withMessage('Invalid credential ID'),
+    body('sshClientReads').optional().isBoolean().withMessage('sshClientReads must be true or false').toBoolean(),
+    ...watchedFields,
+    handleValidationErrors,
+  ],
+
+  offlineAlerts: [
+    body('ids').isArray({ min: 1, max: 500 }).withMessage('ids must list 1 to 500 devices'),
+    body('ids.*').isUUID().withMessage('Invalid device ID'),
+    body('enabled').optional().isBoolean().withMessage('enabled must be true or false').toBoolean(),
+    alertDelayField(),
+    body().custom((b) => b.enabled !== undefined || b.alertDelaySeconds !== undefined)
+      .withMessage('Send enabled, alertDelaySeconds, or both'),
     handleValidationErrors,
   ],
 };
@@ -172,11 +200,13 @@ const validateQuery = {
     query('limit').optional().isInt({ min: 1, max: 100 }).toInt(),
     query('sortBy').optional().isString().isLength({ max: 50 }),
     query('sortOrder').optional().isIn(['asc', 'desc']),
+    query('class').optional().isIn(DEVICE_CLASSES).withMessage('class must be network or watched'),
+    query('category').optional().isIn(WATCHED_CATEGORIES).withMessage('Invalid category'),
     handleValidationErrors,
   ],
 
   deviceFilters: [
-    query('type').optional().isIn(['access_point', 'switch', 'gateway']),
+    query('type').optional().isIn(DEVICE_TYPES),
     query('status').optional().isIn(['online', 'offline', 'warning', 'maintenance']),
     query('location').optional().trim(),
     query('search').optional().trim(),
@@ -208,6 +238,31 @@ const validateSavedFilter = {
     param('filterId').isUUID().withMessage('Invalid saved filter ID'),
     handleValidationErrors,
   ],
+};
+
+// Port Identity (routes under /devices/:deviceId/ports, /devices/ports/search).
+// A port name arrives URL-encoded (1%2F1%2F4) and is decoded by Express.
+const portParam = param('port').isString().trim().isLength({ min: 1, max: 64 }).withMessage('Invalid port')
+  // eslint-disable-next-line no-control-regex
+  .custom((value) => !/[\u0000-\u001f]/.test(value)).withMessage('Invalid port');
+const optionalText = (field, max) => body(field).optional({ values: 'null' }).isString().withMessage(`${field} must be text`)
+  .isLength({ max }).withMessage(`${field} is limited to ${max} characters`);
+const validatePorts = {
+  device: [param('deviceId').isUUID().withMessage('Invalid device ID'), handleValidationErrors],
+  port: [param('deviceId').isUUID().withMessage('Invalid device ID'), portParam, handleValidationErrors],
+  note: [
+    param('deviceId').isUUID().withMessage('Invalid device ID'),
+    portParam,
+    optionalText('label', 64),
+    optionalText('location', 255),
+    optionalText('owner', 255),
+    optionalText('notes', 4000),
+    optionalText('portLabel', 64),
+    body('kind').optional({ values: 'null' }).isIn(['auto', 'static', 'dynamic', 'uplink', 'unused']).withMessage('Invalid port kind'),
+    body('expectedMac').optional({ values: 'falsy' }).custom(isMac).withMessage('expectedMac is not a MAC address'),
+    handleValidationErrors,
+  ],
+  search: [query('q').isString().trim().isLength({ min: 2, max: 100 }).withMessage('Search needs 2 to 100 characters'), handleValidationErrors],
 };
 
 // API Credential validation rules
@@ -263,12 +318,23 @@ const validateDiscovery = {
   importDevice: [
     param('discoveredId').isUUID().withMessage('Invalid discovered device ID'),
     body('name').optional().trim().isLength({ min: 1 }),
-    body('type').optional().isIn(['access_point', 'switch', 'gateway']),
+    body('type').optional().isIn(['access_point', 'switch', 'gateway', WATCHED_TYPE]),
+    ...watchedFields,
     body('serial').optional().trim().isLength({ min: 1 }),
     body('model').optional().trim(),
     body('location').optional().trim(),
     body('apiCredentialId').optional({ nullable: true }).isUUID().withMessage('Invalid credential ID'),
     body('updateExisting').optional().isBoolean(),
+    handleValidationErrors,
+  ],
+
+  watch: [
+    body('ids').isArray({ min: 1, max: 500 }).withMessage('ids must list 1 to 500 discovered devices'),
+    body('ids.*').isUUID().withMessage('Invalid discovered device ID'),
+    body('category').isIn(WATCHED_CATEGORIES).withMessage('Invalid category'),
+    body('alertWhenOffline').optional().isBoolean().withMessage('alertWhenOffline must be true or false').toBoolean(),
+    alertDelayField(),
+    body('location').optional().trim(),
     handleValidationErrors,
   ],
 };
@@ -461,6 +527,7 @@ module.exports = {
   validateSchedule,
   validateDeviceGroup,
   validateSavedFilter,
+  validatePorts,
   validateApiCredential,
   validateDiscovery,
   validateBackup,

@@ -10,8 +10,9 @@ const ArubaErrorHandler = require('../utils/aruba-error-handler');
 class DeviceController {
   async getDevices(req, res, next) {
     try {
-      const { type, status, location, search, platform, credential, group, page, limit, sortBy, sortOrder } = req.query;
-      const filters = { type, status, location, search, platform, credential, group };
+      const { type, status, location, search, platform, credential, group, category, page, limit, sortBy, sortOrder } = req.query;
+      // class: 'network' | 'watched' (constants/watched-devices.js); anything else = every device
+      const filters = { type, status, location, search, platform, credential, group, category, class: req.query.class };
 
       // limit asks for one page (the Devices table); without it, every device
       if (limit) {
@@ -153,6 +154,15 @@ class DeviceController {
       if (error instanceof deviceCredentials.CredentialAssignError) {
         return res.status(error.statusCode).json({ success: false, error: error.message });
       }
+      next(error);
+    }
+  }
+
+  async setOfflineAlerts(req, res, next) {
+    try {
+      const result = await deviceService.setOfflineAlerts(req.body.ids, req.body.enabled, req.body.alertDelaySeconds);
+      res.json({ success: true, data: result });
+    } catch (error) {
       next(error);
     }
   }
@@ -474,7 +484,8 @@ class DeviceController {
         result.alive,
         result.time,
         device.consecutiveFailures || 0,
-        device.pingStatus
+        device.pingStatus,
+        device
       );
 
       res.json({

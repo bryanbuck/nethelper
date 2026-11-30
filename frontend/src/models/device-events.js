@@ -27,6 +27,10 @@ export const DEVICE_EVENTS = {
   'device.restarted': { label: 'Restarted', icon: 'mdi-restart', color: 'warning' },
   'ping.online': { label: 'Answers ping', icon: 'mdi-lan-check', color: 'success' },
   'ping.offline': { label: 'Stopped answering ping', icon: 'mdi-lan-disconnect', color: 'error' },
+  // A watched device's MAC turned up on another IP, and its address followed
+  'address.changed': { label: 'Address changed', icon: 'mdi-ip-network-outline', color: 'info' },
+  // A watched device turned up on another switch port (Port Identity)
+  'connection.moved': { label: 'Moved to another port', icon: 'mdi-swap-horizontal', color: 'info' },
   // Another device holds its address, so NetHelper stopped pinging it
   'ping.unknown': { label: 'Not pinged: another device has its address', icon: 'mdi-lan-pending', color: 'medium-emphasis' },
 }
@@ -37,6 +41,8 @@ export const EVENT_SOURCE_LABELS = {
   resync: 'found on resync',
   cloud: 'from the cloud',
   ping: 'ping from NetHelper',
+  'port-identity': 'seen on a switch port',
+  discovery: 'found by a discovery scan',
 }
 
 export function speedLabel(mbps) {
@@ -48,6 +54,12 @@ export function eventInfo(e) {
   const info = DEVICE_EVENTS[e.type] || { label: e.type, icon: 'mdi-information-outline', color: 'medium-emphasis' }
   if (e.type === 'port.link.up' && e.data?.speedMbps) return { ...info, label: `link up at ${speedLabel(e.data.speedMbps)}` }
   if (e.type === 'port.poe.up' && e.data?.pdClass) return { ...info, label: `PoE delivering (${e.data.pdClass})` }
+  if (e.type === 'address.changed' && e.data?.address) {
+    return { ...info, label: `Address changed to ${e.data.address}` }
+  }
+  if (e.type === 'connection.moved' && e.data?.to?.port) {
+    return { ...info, label: `Moved to ${[e.data.to.switchName, e.data.to.port].filter(Boolean).join(' ')}` }
+  }
   if (e.type === 'cloud.removed') {
     const where = e.data?.integrationName || (e.data?.provider && cloudProviderLabel(e.data.provider))
     return where ? { ...info, label: `Removed from ${where}` } : info

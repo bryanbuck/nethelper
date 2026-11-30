@@ -25,6 +25,8 @@ const deviceEvents = require('./src/services/device-events.service');
 const liveViewService = require('./src/services/live/live-view.service');
 const alertService = require('./src/services/alert.service');
 const systemStatusService = require('./src/services/system-status.service');
+const healthWatchService = require('./src/services/health-watch.service');
+const housekeepingService = require('./src/services/housekeeping.service');
 const updateCheckService = require('./src/services/update-check.service');
 const automationTriggers = require('./src/services/automation/trigger.service');
 const notificationChannels = require('./src/services/notification-channel.service');
@@ -87,6 +89,10 @@ async function startServer() {
     alertService.start();
     // In-memory samples for the System Status page
     systemStatusService.start();
+    // NetHelper's own conditions as alerts: stalled or slow jobs, disk, load
+    healthWatchService.start();
+    // Daily cleanup: work that never finished, failed backups, old discovery scans
+    housekeepingService.start();
     // Daily look for a newer release (UPDATE_CHECK_ENABLED)
     updateCheckService.start();
     automationTriggers.start();
@@ -123,6 +129,8 @@ async function startServer() {
       notificationChannels.stop();
       alertService.stop();
       systemStatusService.stop();
+      healthWatchService.stop();
+      housekeepingService.stop();
       updateCheckService.stop();
       require('./src/services/app-backup.service').stopOverdueCheck();
       // io.close() disconnects WebSocket clients and closes the HTTP server;

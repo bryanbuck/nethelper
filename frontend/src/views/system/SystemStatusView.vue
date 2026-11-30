@@ -164,7 +164,20 @@
                     <dt>Size</dt><dd>{{ formatBytes(database.size) }}</dd>
                     <dt>Connections</dt><dd>{{ database.connections }} ({{ database.activeConnections }} active) of {{ database.maxConnections }}</dd>
                     <dt>Version</dt><dd>{{ database.version }}</dd>
+                    <template v-if="database.queries">
+                      <dt>Slow queries</dt>
+                      <dd :class="slowQueryNote(database.queries).tone ? `text-${slowQueryNote(database.queries).tone}` : ''">
+                        {{ slowQueryNote(database.queries).text }}
+                      </dd>
+                    </template>
                   </dl>
+                  <div
+                    v-for="q in (database.queries?.slowest || [])"
+                    :key="q.at + q.query"
+                    class="slow-query text-caption text-medium-emphasis"
+                  >
+                    {{ formatSpan(q.durationMs) }} · {{ timeAgo(q.at) }} · <code>{{ q.query }}</code>
+                  </div>
                   <v-table density="compact" class="table-stack mt-2">
                     <thead><tr><th>Largest tables</th><th class="text-end">Size</th><th class="text-end">~Rows</th></tr></thead>
                     <tbody>
@@ -239,6 +252,160 @@
             </v-card>
           </v-col>
 
+          <!-- Ping monitor -->
+          <v-col cols="12" md="6" lg="4">
+            <v-card variant="outlined" class="h-100">
+              <v-card-title class="text-subtitle-1 d-flex flex-wrap align-center ga-2">
+                Ping monitor
+                <v-spacer />
+                <v-chip v-if="ping && ping.enabled && pingModeNow" :color="pingMode(pingModeNow).color" size="small" variant="tonal">
+                  {{ pingMode(pingModeNow).label }}
+                </v-chip>
+              </v-card-title>
+              <v-card-text>
+                <div v-if="!slow" class="text-medium-emphasis">Reading…</div>
+                <SectionError :value="ping" />
+                <div v-if="ping && ping.enabled === false" class="text-medium-emphasis">Disabled (PING_MONITOR_ENABLED)</div>
+                <template v-if="ping && ping.enabled">
+                  <div v-if="!ping.last" class="text-medium-emphasis mb-2">No sweep has finished since the server started.</div>
+                  <template v-else>
+                    <div class="d-flex flex-wrap align-end ga-3 mb-1">
+                      <div>
+                        <div class="text-overline">Last sweep</div>
+                        <div class="text-h6">
+                          {{ formatSeconds(ping.last.durationMs) }}
+                          <span class="text-body-2 text-medium-emphasis">
+                            of {{ formatSeconds(ping.config.intervalMs) }} · {{ ago(ping.last.at) }}
+                          </span>
+                        </div>
+                      </div>
+                      <v-spacer />
+                      <LiveSparkline
+                        :points="ping.hour"
+                        value-key="durationMs"
+                        :format="formatSeconds"
+                        label="Sweep duration, last hour"
+                        :width="140"
+                      />
+                    </div>
+                    <v-progress-linear
+                      :model-value="Math.min(100, ping.last.utilization * 100)"
+                      :color="shareColor(ping.last.utilization)"
+                      height="6"
+                      rounded
+                      class="mb-3"
+                      :aria-label="`Last sweep used ${formatShare(ping.last.utilization)} of its interval`"
+                    />
+                  </template>
+                  <dl class="facts">
+                    <template v-if="ping.running">
+                      <dt>Running now</dt>
+                      <dd>{{ formatNumber(ping.running.done) }} of {{ formatNumber(ping.running.total) }} devices</dd>
+                    </template>
+                    <template v-if="ping.last">
+                      <dt>Result</dt>
+                      <dd>
+                        {{ formatNumber(ping.last.answered) }} answered · {{ formatNumber(ping.last.missed) }} silent
+                        <span class="text-medium-emphasis">({{ formatNumber(ping.last.knownOffline) }} already offline)</span>
+                      </dd>
+                    </template>
+                    <dt>Interval used</dt>
+                    <dd>
+                      typically {{ formatShare(ping.utilization.hour.median) }}, worst {{ formatShare(ping.utilization.hour.p95) }} (1 h)
+                      <template v-if="ping.utilization.day.sweeps > ping.utilization.hour.sweeps">
+                        · {{ formatShare(ping.utilization.day.median) }}, {{ formatShare(ping.utilization.day.p95) }} (24 h)
+                      </template>
+                    </dd>
+                    <dt>Last 24 h</dt>
+                    <dd>
+                      <span :class="{ 'text-error': ping.overruns }">{{ ping.overruns }} over the interval</span>
+                      · {{ ping.late }} late start(s)
+                      · {{ ping.tightened }} on loosened rules<template v-if="ping.lastTightenedAt"> (last {{ shortTime(ping.lastTightenedAt) }})</template>
+                    </dd>
+                    <dt>Devices</dt>
+                    <dd>
+                      {{ formatNumber(ping.devices.total) }} with an address: {{ formatNumber(ping.devices.online) }} answering
+                      · {{ formatNumber(ping.devices.offline) }} offline
+                      <template v-if="ping.devices.watched">
+                        <span class="text-medium-emphasis">
+                          (including {{ formatNumber(ping.devices.watched) }} watched devices, {{ formatNumber(ping.devices.watchedOffline) }} of them offline)
+                        </span>
+                      </template>
+                    </dd>
+                    <dt>Offline devices cost</dt>
+                    <dd>
+                      {{ formatSeconds(ping.standingOfflineMs) }} of every sweep
+                      <span class="text-medium-emphasis">(room for {{ formatNumber(ping.headroom.standingOffline) }})</span>
+                    </dd>
+                    <dt>Rules</dt>
+                    <dd>
+                      {{ ping.config.attempts }} attempt(s), {{ ping.config.timeoutSec }} s timeout, {{ ping.config.slots }} at once;
+                      offline after {{ ping.config.failureThreshold }} missed sweeps
+                      <template v-if="!ping.config.adaptive">· fast rules off (PING_MONITOR_ADAPTIVE)</template>
+                    </dd>
+                  </dl>
+                  <div class="text-overline mt-2">Capacity</div>
+                  <div class="text-body-2">{{ pingHeadroomText(ping.headroom, ping.devices.total) }}</div>
+                  <div class="text-body-2">{{ pingTrendText(ping.trend) }}</div>
+                  <div class="text-caption text-medium-emphasis mt-1">
+                    <template v-if="ping.capacity.ready">
+                      The near-capacity alert looks at the last 6 hours: typically {{ formatShare(ping.capacity.median) }} of the interval
+                      (alerts at {{ formatShare(ping.capacity.threshold) }}).
+                    </template>
+                    <template v-else>The near-capacity alert needs 6 hours of sweeps before it judges. History is kept in memory.</template>
+                  </div>
+                </template>
+              </v-card-text>
+            </v-card>
+          </v-col>
+
+          <!-- Scheduled work -->
+          <v-col cols="12" md="6" lg="4">
+            <v-card variant="outlined" class="h-100">
+              <v-card-title class="text-subtitle-1">Scheduled work</v-card-title>
+              <v-card-text>
+                <div v-if="!slow" class="text-medium-emphasis">Reading…</div>
+                <SectionError :value="subsystems" />
+                <template v-if="jobs">
+                  <div v-if="!jobs.length" class="text-medium-emphasis">Nothing is scheduled.</div>
+                  <div v-for="job in jobs" :key="job.name" class="mb-3">
+                    <div class="d-flex flex-wrap align-baseline ga-2">
+                      <span class="text-body-2 font-weight-medium">{{ job.label }}</span>
+                      <v-chip v-if="job.running" size="x-small" color="info" variant="tonal">
+                        Running since {{ shortTime(job.running.startedAt) }}
+                      </v-chip>
+                      <v-spacer />
+                      <span v-if="job.last" class="text-body-2 text-no-wrap">
+                        {{ formatSpan(job.last.durationMs) }}
+                        <span class="text-medium-emphasis">
+                          <template v-if="job.intervalMs">of {{ formatSpan(job.intervalMs) }}</template>
+                          · {{ ago(job.last.at) }}<template v-if="job.last.manual"> (manual)</template>
+                        </span>
+                      </span>
+                      <span v-else-if="job.intervalMs" class="text-body-2 text-medium-emphasis text-no-wrap">every {{ formatSpan(job.intervalMs) }}</span>
+                    </div>
+                    <v-progress-linear
+                      v-if="job.last && job.last.utilization != null && !job.last.manual"
+                      :model-value="Math.min(100, job.last.utilization * 100)"
+                      :color="shareColor(job.last.utilization)"
+                      height="4"
+                      rounded
+                      class="my-1"
+                      :aria-label="`The last ${job.label} run used ${formatShare(job.last.utilization)} of its interval`"
+                    />
+                    <div class="text-caption" :class="jobNote(job).tone ? `text-${jobNote(job).tone}` : 'text-medium-emphasis'">
+                      {{ jobNote(job).text }}
+                    </div>
+                  </div>
+                  <div class="text-caption text-medium-emphasis">
+                    How long each recurring job's last run took against the time between runs. A run that would overlap
+                    the one before is skipped. History is kept in memory and starts over when the server restarts.
+                  </div>
+                </template>
+              </v-card-text>
+            </v-card>
+          </v-col>
+
           <!-- Usage -->
           <v-col cols="12">
             <v-card variant="outlined">
@@ -293,8 +460,11 @@ import LiveSparkline from '@/components/devices/LiveSparkline.vue'
 import UpdateStatusCard from '@/components/system/UpdateStatusCard.vue'
 import {
   formatBytes, formatDuration, formatNumber, formatPercent, formatMs,
-  perMinute, peakOf, share, queueLabel, STREAM_STATE_COLORS
+  perMinute, peakOf, share, queueLabel, STREAM_STATE_COLORS,
+  pingMode, formatSeconds, formatShare, shareColor, pingHeadroomText, pingTrendText,
+  formatSpan, jobNote, slowQueryNote
 } from '@/models/system'
+import { timeAgo } from '@/models/activity'
 
 useWebSocket()
 const store = useSystemStore()
@@ -307,6 +477,11 @@ const redis = computed(() => slow.value?.redis)
 const storage = computed(() => slow.value?.storage)
 const usage = computed(() => slow.value?.usage)
 const subsystems = computed(() => slow.value?.subsystems)
+// The ping monitor's section, or the subsystems' error when the whole read failed.
+const ping = computed(() => (subsystems.value?.error ? subsystems.value : subsystems.value?.pingMonitor))
+// Recurring background work (run timing); absent on a backend older than this page.
+const jobs = computed(() => (subsystems.value?.error ? null : subsystems.value?.jobs || null))
+const pingModeNow = computed(() => ping.value?.running?.mode || ping.value?.last?.mode)
 
 // A section whose source failed shows why, in place of its numbers.
 const SectionError = (props) => props.value?.error
@@ -403,6 +578,14 @@ const fullTime = (iso) => (iso ? new Date(iso).toLocaleString() : '')
 </script>
 
 <style scoped>
+.slow-query {
+  overflow-wrap: anywhere;
+  margin-top: 4px;
+}
+.slow-query code {
+  font-size: inherit;
+}
+
 .identity {
   display: flex;
   flex-wrap: wrap;

@@ -20,10 +20,10 @@ You need a Linux host with Docker Engine and the Compose plugin ([installing Doc
 As root, download the release, check it, unpack it, and run the installer:
 
 ```sh
-base=https://github.com/bryanbuck/nethelper/releases/download/v0.9.1-beta.1
-curl -fLO "$base/nethelper-0.9.1-beta.1.tar.gz" -fLO "$base/nethelper-0.9.1-beta.1.tar.gz.sha256"
-sha256sum -c nethelper-0.9.1-beta.1.tar.gz.sha256
-tar xzf nethelper-0.9.1-beta.1.tar.gz && mv nethelper-0.9.1-beta.1 /opt/nethelper
+base=https://github.com/bryanbuck/nethelper/releases/download/v0.9.1-beta.3
+curl -fLO "$base/nethelper-0.9.1-beta.3.tar.gz" -fLO "$base/nethelper-0.9.1-beta.3.tar.gz.sha256"
+sha256sum -c nethelper-0.9.1-beta.3.tar.gz.sha256
+tar xzf nethelper-0.9.1-beta.3.tar.gz && mv nethelper-0.9.1-beta.3 /opt/nethelper
 cd /opt/nethelper/deploy && ./install.sh
 ```
 
@@ -83,3 +83,5 @@ Architecture: [`docs/MULTI_VENDOR_ROADMAP.md`](docs/MULTI_VENDOR_ROADMAP.md). Fo
 ## License
 
 GNU Affero General Public License v3.0 or later. See [`LICENSE`](LICENSE).
+
+Third-party data: `backend/src/data/oui.tsv` (MAC address prefixes and organization names) is generated from the IEEE Registration Authority's public MA-L, MA-M and MA-S listings (<https://standards-oui.ieee.org/>). IEEE does not assert copyright in the listing or restrict its distribution; it asks that the list be obtained from IEEE and updated regularly, which `npm run oui:update` does.

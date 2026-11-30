@@ -8,6 +8,7 @@
  * Rows older than DEVICE_EVENT_RETENTION_DAYS are pruned once a day.
  */
 
+const { EventEmitter } = require('events');
 const { getPrisma } = require('../config/database');
 const logger = require('../utils/logger');
 
@@ -29,6 +30,10 @@ function emit(event, payload) {
 }
 
 let pruneTimer = null;
+
+// In-process: every recorded event, as broadcast (e.g. Port Identity ends a
+// port's client sightings on port.link.down). Listeners must not throw.
+const events = new EventEmitter();
 
 /**
  * Persist an event and broadcast it. Never throws: a lost row is logged and
@@ -61,6 +66,11 @@ async function record(device, event, source) {
     occurredAt: row?.occurredAt || new Date(),
   };
   emit('device:event', payload);
+  try {
+    events.emit('recorded', payload);
+  } catch (error) {
+    logger.warn(`device-events: listener failed for ${payload.type}: ${error.message}`);
+  }
   return payload;
 }
 
@@ -117,14 +127,27 @@ async function latestStateEventIds(prisma) {
   return rows.map((r) => r.id);
 }
 
+// Rows deleted per statement: a first prune after a long stop (or a shortened
+// retention) is many short deletes, not one that holds its locks for minutes.
+const PRUNE_BATCH = 5000;
+
 async function prune() {
   const days = retentionDays();
   const cutoff = new Date(Date.now() - days * DAY_MS);
   const prisma = getPrisma();
+  // One array parameter, however many devices (a NOT IN list is one bind each).
   const keep = await latestStateEventIds(prisma);
-  const { count } = await prisma.deviceEvent.deleteMany({
-    where: { occurredAt: { lt: cutoff }, ...(keep.length && { id: { notIn: keep } }) },
-  });
+  let count = 0;
+  for (;;) {
+    const deleted = await prisma.$executeRaw`
+      DELETE FROM "DeviceEvent" WHERE "id" IN (
+        SELECT "id" FROM "DeviceEvent"
+        WHERE "occurredAt" < ${cutoff} AND "id" <> ALL(${keep}::text[])
+        ORDER BY "occurredAt"
+        LIMIT ${PRUNE_BATCH})`;
+    count += deleted;
+    if (deleted < PRUNE_BATCH) break;
+  }
   if (count) logger.info(`Pruned ${count} device event(s) older than ${days} days`);
   return count;
 }
@@ -143,6 +166,7 @@ function stopPruning() {
 }
 
 module.exports = {
-  record, recordStateIfChanged, recordStateOnce, prune, startPruning, stopPruning,
+  record, recordStateIfChanged, recordStateOnce, prune, startPruning, stopPruning, events,
+  PRUNE_BATCH,
   _resetCheckedStates: () => checkedStates.clear(),
 };

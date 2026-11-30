@@ -26,6 +26,7 @@ const deviceService = require('./device.service');
 const deviceEvents = require('./device-events.service');
 const { effectiveStatus } = require('../utils/device-status');
 const logger = require('../utils/logger');
+const statusBroadcast = require('../utils/status-broadcast');
 
 const DEVICE_FIELDS = {
   id: true,
@@ -136,7 +137,7 @@ class CloudStatusService {
         summary.statusChanges++;
         await deviceEvents.recordStateIfChanged(device, 'cloud.', patch.cloudStatus, 'cloud', { provider: provider.providerType });
         deviceService.alertCloudStatus(device.id, device.name, { status: patch.cloudStatus, serial: device.serial });
-        emit('device:status:update', {
+        statusBroadcast.send({
           deviceId: device.id,
           deviceName: device.name,
           status: effectiveStatus({ ...device, cloudStatus: patch.cloudStatus }),

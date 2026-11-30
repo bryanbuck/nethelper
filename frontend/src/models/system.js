@@ -86,3 +86,94 @@ export const STREAM_STATE_COLORS = {
   idle: 'grey',
   stopped: 'grey',
 }
+
+/**
+ * The ping monitor card. The sweep's rule levels come from the backend
+ * (services/ping-sweep-plan.js): anything but `normal` means the sweep
+ * loosened its rules to finish inside its interval.
+ */
+export const PING_MODES = {
+  normal: { label: 'Normal rules', color: 'success' },
+  reduced: { label: 'Fewer retries', color: 'warning' },
+  fast: { label: 'Fast: one ping, short timeout', color: 'warning' },
+  'fast+': { label: 'Fast, more at once', color: 'warning' },
+}
+export const pingMode = (mode) => PING_MODES[mode] || { label: mode || '—', color: 'grey' }
+
+/** Milliseconds as seconds: "4.2 s", "48 s". */
+export function formatSeconds(ms) {
+  if (ms == null || !Number.isFinite(ms)) return '—'
+  return `${(ms / 1000).toFixed(ms < 10000 ? 1 : 0)} s`
+}
+
+/** A share of the interval (0.42) as "42%", and its color. */
+export const formatShare = (value) => (value == null || !Number.isFinite(value) ? '—' : `${Math.round(value * 100)}%`)
+export function shareColor(value) {
+  if (value == null) return 'grey'
+  if (value >= 1) return 'error'
+  return value >= 0.7 ? 'warning' : 'success'
+}
+
+/** How large an outage the sweep keeps up with, in a sentence. */
+export function pingHeadroomText(headroom, total) {
+  if (!headroom) return ''
+  const normal = `Up to ${formatNumber(headroom.outageNormal)} devices can go silent at once at the normal rules`
+  if (headroom.outageFast == null) return `${normal}; more than that and sweeps run past the interval.`
+  const covered = total != null && total <= headroom.outageFast ? ' (more than this fleet has)' : ''
+  return `${normal}; the fast rules keep up to ${formatNumber(headroom.outageFast)}${covered}.`
+}
+
+/** Where the device count is heading. An estimate, and worded as one. */
+export function pingTrendText(trend) {
+  if (!trend) return ''
+  if (!trend.added) return `No pinged devices added in the last ${trend.days} days.`
+  const watched = trend.addedWatched ? ` (${formatNumber(trend.addedWatched)} watched)` : ''
+  const added = `${formatNumber(trend.added)} added in the last ${trend.days} days${watched}`
+  if (trend.weeksToLimit === 0) return `${added}. Offline devices alone already use most of the interval.`
+  if (trend.weeksToLimit == null) return `${added}. At this rate, no limit in sight.`
+  const when = trend.weeksToLimit > 104 ? `${Math.round(trend.weeksToLimit / 52)} years` : `${trend.weeksToLimit} weeks`
+  return `${added}. If the same share stays offline, offline devices fill most of the interval in about ${when}.`
+}
+
+/** A span of time in the unit that reads best: "42 s", "5 min", "6 h". */
+export function formatSpan(ms) {
+  if (ms == null || !Number.isFinite(ms)) return '—'
+  if (ms < 90 * 1000) return `${(ms / 1000).toFixed(ms < 10000 ? 1 : 0)} s`
+  if (ms < 90 * 60 * 1000) return `${Math.round(ms / 60000)} min`
+  return `${(ms / 3600000).toFixed(ms < 36000000 ? 1 : 0)} h`
+}
+
+/**
+ * The Database card's slow-query line (database.queries): how many queries
+ * took longer than the threshold. A warning only when it is happening now.
+ */
+export function slowQueryNote(queries) {
+  if (!queries) return { text: '', tone: null }
+  const limit = formatSpan(queries.thresholdMs)
+  if (!queries.slowLastDay) return { text: `None over ${limit} in the last day`, tone: null }
+  const day = `${formatNumber(queries.slowLastDay)} in the last day`
+  if (!queries.slowLastHour) return { text: `None over ${limit} in the last hour, ${day}`, tone: null }
+  return {
+    text: `${formatNumber(queries.slowLastHour)} over ${limit} in the last hour, ${day}`,
+    tone: queries.slowLastHour >= 10 ? 'warning' : null,
+  }
+}
+
+/**
+ * One line on how a scheduled job (subsystems.jobs) has been doing: what
+ * stands out first, else that nothing does. `tone` colors it.
+ */
+export function jobNote(job) {
+  if (!job) return { text: '', tone: null }
+  if (job.last && job.last.ok === false) {
+    return { text: `Last run failed${job.last.error ? `: ${job.last.error}` : ''}`, tone: 'error' }
+  }
+  const parts = []
+  if (job.overruns) parts.push(`${job.overruns} of ${job.runs} run(s) over the interval`)
+  if (job.skipped) parts.push(`${job.skipped} skipped (the run before was still going)`)
+  if (job.abandoned) parts.push(`${job.abandoned} never finished (the next run went ahead)`)
+  if (job.failed) parts.push(`${job.failed} failed`)
+  if (parts.length) return { text: `${parts.join(' · ')}, last 24 h`, tone: 'warning' }
+  if (!job.last) return { text: 'No run has finished since the server started', tone: null }
+  return { text: `${job.runs} run(s) in the last 24 h, all in time`, tone: null }
+}

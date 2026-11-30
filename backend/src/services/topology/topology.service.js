@@ -9,6 +9,7 @@
  * CDP on Cisco) is on by default.
  */
 
+const { WATCHED_TYPE } = require('../../constants/watched-devices');
 const { Prisma } = require('@prisma/client');
 const { getPrisma } = require('../../config/database');
 const settingsService = require('../settings.service');
@@ -23,6 +24,7 @@ const { detectPlatform, isCxRestCapable } = require('../../utils/device-platform
 const { reconcileLinks } = require('./link-diff');
 const { buildGraph, buildResolver, discoveredSummary } = require('./graph');
 const logger = require('../../utils/logger');
+const { mapPool } = require('../../utils/pool');
 
 const num = (value, fallback) => {
   const n = parseInt(value, 10);
@@ -335,34 +337,30 @@ class TopologyService {
    */
   async collectAll({ deviceIds = null, trigger = 'scheduled' } = {}) {
     const prisma = getPrisma();
+    // Network gear only: a watched device (type endpoint) has no neighbor table to read.
     const devices = await prisma.device.findMany({
-      where: deviceIds?.length ? { id: { in: deviceIds } } : {},
+      where: { type: { not: WATCHED_TYPE }, ...(deviceIds?.length && { id: { in: deviceIds } }) },
     });
     const results = [];
     const run = newRun();
     let done = 0;
-    let next = 0;
     emit('topology:progress', { done: 0, total: devices.length, trigger });
 
-    const worker = async () => {
-      while (next < devices.length) {
-        const device = devices[next++];
-        let result;
-        try {
-          result = await this.collectDevice(device, run);
-        } catch (error) {
-          // Persisting failed (database), not the device read.
-          logger.error(`topology: could not record ${device.name}: ${error.message}`);
-          result = { deviceId: device.id, name: device.name, status: 'failed', reason: error.message };
-        }
-        results.push(result);
-        done++;
-        emit('topology:progress', {
-          done, total: devices.length, deviceId: device.id, status: result.status, trigger,
-        });
+    await mapPool(devices, this.concurrency, async (device) => {
+      let result;
+      try {
+        result = await this.collectDevice(device, run);
+      } catch (error) {
+        // Persisting failed (database), not the device read.
+        logger.error(`topology: could not record ${device.name}: ${error.message}`);
+        result = { deviceId: device.id, name: device.name, status: 'failed', reason: error.message };
       }
-    };
-    await Promise.all(Array.from({ length: Math.min(this.concurrency, devices.length) }, worker));
+      results.push(result);
+      done++;
+      emit('topology:progress', {
+        done, total: devices.length, deviceId: device.id, status: result.status, trigger,
+      });
+    });
 
     await this.prune().catch((error) => logger.warn(`topology: prune failed: ${error.message}`));
 

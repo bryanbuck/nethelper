@@ -1,3 +1,4 @@
+import { isNetworkGear } from '@/models/Device'
 import { defineStore } from 'pinia'
 import { ref, computed } from 'vue'
 import deviceService from '@/services/device.service'
@@ -43,6 +44,8 @@ export const useDevicesStore = defineStore('devices', () => {
   // while it holds one table page (fetchDevicesWithPagination). On a page,
   // `stats` are the server's fleet-wide summary rather than counted here.
   const devicesComplete = ref(false)
+  // Watched devices (type endpoint) by status, counted from the whole inventory
+  const watchedStats = ref({ total: 0, online: 0, offline: 0, warning: 0 })
 
   // Firmware polling state
   const firmwareData = ref([])
@@ -58,6 +61,10 @@ export const useDevicesStore = defineStore('devices', () => {
   const onlineDevices = computed(() =>
     devices.value.filter(device => device.status === 'online')
   )
+
+  // Network gear only: what backups, firmware and credentials apply to.
+  // Watched devices (type endpoint: printers, IoT...) are left out.
+  const networkDevices = computed(() => devices.value.filter(isNetworkGear))
 
   const offlineDevices = computed(() => 
     devices.value.filter(device => device.status === 'offline')
@@ -103,8 +110,13 @@ export const useDevicesStore = defineStore('devices', () => {
   async function fetchStatusSummary() {
     loading.value = true
     try {
-      const summary = await deviceService.getStatusSummary()
+      // The fleet is network gear; watched devices are counted apart (best effort)
+      const [summary, watched] = await Promise.all([
+        deviceService.getStatusSummary('network'),
+        deviceService.getStatusSummary('watched').catch(() => null)
+      ])
       if (summary) stats.value = { ...summary }
+      if (watched) watchedStats.value = { ...watched }
       return stats.value
     } finally {
       loading.value = false
@@ -126,7 +138,12 @@ export const useDevicesStore = defineStore('devices', () => {
         ...options
       }
 
-      const response = await deviceService.getDevicesWithPagination(mergedOptions)
+      // The Devices table lists network gear; watched devices (printers, IoT...)
+      // have their own list (components/devices/WatchedDevicesPanel.vue).
+      const response = await deviceService.getDevicesWithPagination({
+        ...mergedOptions,
+        filters: { ...mergedOptions.filters, class: 'network' }
+      })
 
       devices.value = response.data
       pagination.value = response.pagination
@@ -281,12 +298,16 @@ export const useDevicesStore = defineStore('devices', () => {
   // are then the server's fleet-wide summary), unless forced.
   function updateStats(force = false) {
     if (!devicesComplete.value && !force) return
-    stats.value = {
-      total: devices.value.length,
-      online: onlineDevices.value.length,
-      offline: offlineDevices.value.length,
-      warning: warningDevices.value.length
-    }
+    // The fleet's counts are network gear; watched devices are counted apart.
+    const count = (rows) => ({
+      total: rows.length,
+      online: rows.filter((d) => d.status === 'online').length,
+      offline: rows.filter((d) => d.status === 'offline').length,
+      warning: rows.filter((d) => d.status === 'warning').length
+    })
+    stats.value = count(devices.value.filter(isNetworkGear))
+    // Known only from the whole inventory, not from a table page of network gear
+    if (devicesComplete.value) watchedStats.value = count(devices.value.filter((d) => !isNetworkGear(d)))
   }
 
   async function createDevice(deviceData) {
@@ -518,6 +539,8 @@ export const useDevicesStore = defineStore('devices', () => {
     mergeDevices,
     clearError,
     createDevice,
+    watchedStats,
+    networkDevices,
     updateDeviceStatus,
     updateDeviceLocally,
     applyCloudCheck,

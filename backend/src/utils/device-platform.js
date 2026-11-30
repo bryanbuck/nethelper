@@ -18,6 +18,20 @@
  */
 
 const { PLATFORMS, VENDORS } = require('../constants/vendors');
+const { WATCHED_TYPE } = require('../constants/watched-devices');
+
+/**
+ * Is this row network gear (a switch, AP, gateway, controller...) rather than
+ * a watched device (type endpoint: a printer, an IoT device, a server)?
+ * A watched device is only pinged: it has no platform, no transport and no
+ * credential, so anything that reads, backs up or maps "every device" must
+ * leave it out. Mirrored in frontend/src/models/Device.js.
+ * @param {Object} device
+ * @returns {boolean}
+ */
+function isNetworkGear(device) {
+  return device?.type !== WATCHED_TYPE;
+}
 
 // AOS-CX switch model families (have a usable REST configuration API).
 // Leading word boundary only — matches e.g. "6300M", "8360-32Y4C".
@@ -33,6 +47,10 @@ const AOSS_MODEL_REGEX = /29\d\d|25\d\d|54\d\d|38\d\d/;
  * @returns {string}
  */
 function detectPlatform(device) {
+  // A watched device has no platform, whatever its model string looks like
+  // ("Lexmark CX725" is not an AOS-CX switch).
+  if (!isNetworkGear(device)) return 'unknown';
+
   // Explicit platform column wins.
   const explicit = device?.platform;
   if (explicit && PLATFORMS[explicit]) return explicit;
@@ -60,6 +78,7 @@ function detectPlatform(device) {
  * @returns {string} Vendor id ('aruba', 'juniper', 'cisco', 'other')
  */
 function detectVendor(device) {
+  if (!isNetworkGear(device)) return 'other';
   if (device?.vendor && VENDORS[device.vendor]) return device.vendor;
   const platform = detectPlatform(device);
   return PLATFORMS[platform]?.vendor || 'aruba';
@@ -85,6 +104,7 @@ function isCxRestCapable(device) {
  * @returns {boolean}
  */
 function useSshTransport(device) {
+  if (!isNetworkGear(device)) return false;
   if (device?.managementMode === 'cloud') return false;
   if (isCxRestCapable(device)) return false;
   // Unknown *switch* stays on REST (preserves the original CX-default behavior);
@@ -94,6 +114,7 @@ function useSshTransport(device) {
 }
 
 module.exports = {
+  isNetworkGear,
   detectPlatform,
   detectVendor,
   isCxRestCapable,

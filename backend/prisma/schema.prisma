@@ -19,6 +19,7 @@ enum DeviceType {
   gateway
   controller
   other
+  endpoint // a watched non-network device (printer, IoT, server...): ping only, see constants/watched-devices.js
 }
 
 // Device manufacturer. Coarse and stable on purpose — OS/platform families
@@ -146,25 +147,34 @@ model User {
   notificationChannels NotificationChannel[]
   acknowledgedAlerts   Alert[]
   savedDeviceFilters   SavedDeviceFilter[]
+  portNotes            PortNote[]            @relation("PortNoteUpdatedBy")
+  portNoteRevisions    PortNoteRevision[]
 }
 
 model Device {
-  id         String     @id @default(uuid())
-  serial     String?    @unique // optional: direct devices may have none (see utils/device-key.js)
-  name       String
-  type       DeviceType
-  vendor     Vendor     @default(aruba)
+  id                String     @id @default(uuid())
+  serial            String?    @unique // optional: direct devices may have none (see utils/device-key.js)
+  name              String
+  type              DeviceType
+  vendor            Vendor     @default(aruba)
   // OS/platform family: 'aos-cx' | 'aos-s' | 'junos' | 'ios-xe' | 'meraki'.
   // null = unknown/never classified (legacy rows keep pre-vendor default behavior).
   // Valid values per vendor are defined in src/constants/vendors.js.
-  platform   String?
-  model      String
-  ipAddress  String?
-  macAddress String?
-  location   String?
+  platform          String?
+  model             String
+  ipAddress         String?
+  macAddress        String?
+  location          String?
+  // Watched devices only (type endpoint): what kind of thing it is
+  // (constants/watched-devices.js WATCHED_CATEGORIES), and whether going
+  // offline raises the device.watched-offline alert (off = History only).
+  category          String?
+  alertDelaySeconds Int? // watched only: seconds offline before its alert opens; null = the rule's settle time
+  alertWhenOffline  Boolean    @default(false)
 
   // ICMP Ping Monitoring Fields
   pingStatus          DeviceStatus? // Real-time ping-based status (primary status)
+  offlineAckedAt      DateTime? // Set while its offline alert is acknowledged (alert.service.js syncOfflineAck); lists sort/label by it
   pingLastChecked     DateTime? // Last time ping check was performed
   pingResponseTime    Int? // Last successful ping response time in ms
   pingSuccessRate     Float? // Success rate percentage (0-100)
@@ -197,6 +207,10 @@ model Device {
   // port link/PoE changes become DeviceEvent rows. Read-only, so it is allowed
   // on cloud-managed devices too when they have an IP and a device credential.
   liveMonitoring Boolean @default(false)
+  // Port Identity only: also read a cloud-managed switch's own tables (MAC,
+  // ARP, DHCP snooping) over SSH with its device credential. Off by default:
+  // a cloud-managed device is otherwise never SSHed.
+  sshClientReads Boolean @default(false)
 
   firmwareVersion String?
   // Boot images as the device last reported them (utils/firmware-images.js):
@@ -229,6 +243,10 @@ model Device {
   topologyChanges TopologyChange[]
   alerts          Alert[]
   cloudAlarms     CloudAlarm[]
+  portNotes       PortNote[]
+  portRevisions   PortNoteRevision[]
+  portClients     PortClient[]
+  portReadStates  PortReadState[]
 
   @@index([apiCredentialId])
   @@index([cloudIntegrationId])
@@ -250,7 +268,11 @@ model DeviceEvent {
   occurredAt DateTime @default(now())
 
   @@index([deviceId, occurredAt])
-  @@index([type])
+  // A lane's events of one device ("ping.%", "cloud.%"). In the database "type" has the
+  // text_pattern_ops operator class (hand-written in the scale_indexes migration) so that
+  // LIKE 'prefix%' is an index range; Prisma can't state that for a btree and reads it
+  // back as this plain index. Recreating it without the class brings the slow reads back.
+  @@index([deviceId, type, occurredAt])
   @@index([occurredAt])
 }
 
@@ -287,6 +309,8 @@ model Alert {
   @@index([dedupKey])
   @@index([deviceId])
   @@index([lastSeenAt])
+  @@index([firstSeenAt])
+  @@index([resolvedAt])
 }
 
 // Admin overrides for a built-in alert rule; missing rows use the defaults.
@@ -464,6 +488,7 @@ model Execution {
   @@index([deviceId])
   @@index([status])
   @@index([startedAt])
+  @@index([createdAt])
 }
 
 model AuditLog {
@@ -600,6 +625,7 @@ model ConfigBackup {
   artifacts ConfigBackupArtifact[]
 
   @@index([deviceId, createdAt])
+  @@index([createdAt])
   @@index([deviceSerial])
   @@index([status])
   @@index([scheduleId])
@@ -862,4 +888,129 @@ model ArubaCentralConfig {
 
   @@index([userId])
   @@index([isActive])
+}
+
+// ---------------------------------------------------------------------------
+// Port Identity (docs/MULTI_VENDOR_ROADMAP.md §8g).
+// `port` is always the normalizePortName() key (services/topology/neighbor.js)
+// so every source lines up; `portLabel` keeps the device's own spelling.
+
+// What a user knows about a switch port. Belongs to the port, never to the
+// client on it. `label` (<= 64 chars) is what phase 2 may push to the port's
+// description. `kind` overrides the derived port kind.
+model PortNote {
+  id          String   @id @default(uuid())
+  device      Device   @relation(fields: [deviceId], references: [id], onDelete: Cascade)
+  deviceId    String
+  port        String
+  portLabel   String
+  label       String?  @db.VarChar(64)
+  location    String?
+  owner       String?
+  notes       String?
+  kind        String   @default("auto") // auto | static | dynamic | uplink | unused
+  expectedMac String? // normalized MAC the user pinned as "should be here"
+  updatedBy   User?    @relation("PortNoteUpdatedBy", fields: [updatedById], references: [id], onDelete: SetNull)
+  updatedById String?
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  @@unique([deviceId, port])
+  @@index([expectedMac])
+}
+
+// One row per note save or clear: the note's values after it. Keyed by
+// device + port (not the note row) so a port's history survives a clear.
+model PortNoteRevision {
+  id        String   @id @default(uuid())
+  device    Device   @relation(fields: [deviceId], references: [id], onDelete: Cascade)
+  deviceId  String
+  port      String
+  action    String // set | clear
+  values    Json     @default("{}")
+  user      User?    @relation(fields: [userId], references: [id], onDelete: SetNull)
+  userId    String?
+  createdAt DateTime @default(now())
+
+  @@index([deviceId, port, createdAt])
+}
+
+// A wired client seen on a switch port. Updated by services/ports/client-aging.js:
+// present while reads list it; unconfirmed after PORT_CLIENT_MISS_LIMIT
+// successful reads leave it out; gone after twice that, on link down, when the
+// MAC shows up on another port (moved), or when another MAC takes a static
+// port. A failed read changes nothing (PortReadState says how old it is).
+model PortClient {
+  id          String    @id @default(uuid())
+  device      Device    @relation(fields: [deviceId], references: [id], onDelete: Cascade)
+  deviceId    String
+  port        String
+  portLabel   String
+  mac         String // normalized (utils/device-key.js normalizeMac)
+  ip          String?
+  hostname    String?
+  vendor      String?
+  vlan        Int?
+  username    String? // 802.1X identity a cloud reported (Central userName)
+  profile     Json? // a cloud's client profiling: { category, function, os, vendor, randomMac, source }
+  sources     Json      @default("[]") // mac-table | lldp | cloud-wired | arp
+  lldp        Json? // { sysName, capabilities, portDesc } when the client speaks LLDP
+  state       String    @default("present") // present | unconfirmed | gone
+  missedReads Int       @default(0)
+  firstSeen   DateTime  @default(now())
+  lastSeen    DateTime  @default(now())
+  goneAt      DateTime?
+  goneReason  String? // omitted | link-down | moved | port-reassigned
+  goneDetail  Json? // e.g. moved: { deviceId, port }
+  updatedAt   DateTime  @updatedAt
+
+  @@unique([deviceId, port, mac])
+  @@index([deviceId, state])
+  @@index([mac])
+  @@index([ip])
+}
+
+// Port Identity collection settings (single row; Settings -> Data collection).
+// No row = the PORT_CLIENTS_ENABLED / PORT_CLIENT_INTERVAL defaults.
+// PORT_CLIENTS_ENABLED=false on the server is a hard off whatever this says.
+// Settings -> Notifications -> Email server (single row): the SMTP server email
+// channels and the automation Email step send through. SMTP_HOST in the
+// environment takes precedence (the card is then read-only).
+model EmailServerConfig {
+  id          String   @id @default(uuid())
+  host        String
+  port        Int      @default(587)
+  security    String   @default("starttls") // starttls | tls | auto (STARTTLS when offered)
+  username    String?
+  password    String? // field-encrypted
+  fromAddress String?
+  updatedById String? // plain column: nothing to hand over when the user is deleted
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+}
+
+model PortClientConfig {
+  id          String   @id @default(uuid())
+  enabled     Boolean  @default(true)
+  intervalMs  Int      @default(1800000)
+  updatedById String? // plain column: nothing to hand over when the user is deleted
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+}
+
+// Per device and source (device-rest | ssh | cloud): when its ports were last read,
+// whether that worked, and per-port counts (uplinks keep a count, not clients).
+model PortReadState {
+  id            String    @id @default(uuid())
+  device        Device    @relation(fields: [deviceId], references: [id], onDelete: Cascade)
+  deviceId      String
+  source        String
+  readAt        DateTime?
+  lastSuccessAt DateTime?
+  error         String?
+  portSummary   Json      @default("{}") // { <port>: { label, description, macCount, uplink, ap, linkUp } }
+  createdAt     DateTime  @default(now()) // first read: how long the ports have been watched
+  updatedAt     DateTime  @updatedAt
+
+  @@unique([deviceId, source])
 }
