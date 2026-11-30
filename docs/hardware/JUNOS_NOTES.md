@@ -15,3 +15,7 @@ Six RPCs in one NETCONF session, about a second in total; parser `services/ports
 - **The read-only class can run all six.** None needs `view-configuration`.
 - **The SSH fallback returns the same XML.** `show ethernet-switching table | display xml` (and the other five) print the same elements, indented, inside `<rpc-reply>` with a `<cli><banner>` at the end. One parser reads both. The same account could open the CLI over SSH.
 - Not seen on this switch: an aggregated Ethernet bundle (`ae-bundle-name`), a port delivering PoE, a binding row, and the older non-ELS element names. Those follow Juniper's documentation.
+
+## NETCONF turned off (2026-11-29)
+
+Same switch, after `delete system services netconf`: port 830 refuses the connection (`ECONNREFUSED`) at once. NetHelper had expected the other signal, SSH on port 22 accepting the login and refusing the `netconf` subsystem, so it took the refusal for an unreachable switch and never fell back to the SSH CLI (Port Identity, polls, topology), and the config backup reported a NETCONF failure instead of "not enabled". `NetconfClient.connect()` now treats a refused NETCONF port (any port but 22) as `NETCONF_UNAVAILABLE`, the code every caller already falls back on. A refused port 22, or an unreachable host, is still a failure.

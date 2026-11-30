@@ -54,7 +54,7 @@ async function testDeviceConnection(device, credentials) {
       // NETCONF is off on this Junos device: not a failure, just means the
       // CLI is the way in. Try the next transport instead of reporting it.
       if (!result.success && result.code === NetconfClient.NETCONF_UNAVAILABLE) {
-        logger.info(`NETCONF unavailable on ${device.name}; testing over the SSH CLI instead`);
+        logger.info(`NETCONF unavailable on ${device.name}; trying the next transport`);
         result = null;
         continue;
       }

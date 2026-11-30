@@ -46,6 +46,20 @@ describe('DeviceConnectionTest', () => {
     expect(wrapper.find('.v-alert').classes().join(' ')).toContain('info')
   })
 
+  test("a failed direct test shows what the device's cloud says", async () => {
+    const wrapper = mountTest({
+      result: {
+        success: false,
+        message: 'No usable transport for "JNEX-01" (tried: device-rest, cloud).',
+        cloudStatus: { provider: 'Buck Home', status: 'online' }
+      }
+    })
+    await flushPromises()
+
+    expect(wrapper.text()).toContain('No usable transport')
+    expect(wrapper.text()).toContain('Buck Home reports it online')
+  })
+
   test('Test Again runs a new test and reports it', async () => {
     const result = { success: false, message: 'Authentication failed' }
     vi.spyOn(deviceApiService, 'testDeviceConnection').mockResolvedValue(result)

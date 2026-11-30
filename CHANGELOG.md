@@ -30,6 +30,7 @@ All notable changes to NetHelper. Versions follow [Semantic Versioning](https://
 - **Settings → Data collection** (admins): turn Port Identity's collection on or off and set how often switches are read (5 minutes to 24 hours), without editing the server's environment. `PORT_CLIENTS_ENABLED=false` still turns it off for good and the page says so. While collection is off the Ports tab keeps what it has and says collection is off; labels and notes keep working. **Delete collected devices** removes every stored sighting and keeps the notes.
 
 ### Changed
+- Test Connection on a device page opens its result in a dialog, which stays until closed and includes what the device's cloud reports, instead of a line under the button.
 - **Discovery says what a host is to your inventory, not "conflict".** The Conflict column is now **In inventory**: a host you already have shows that device's name (an eye for a watched device), links to it, and offers **Open** instead of Import/Watch. Only a real disagreement is a warning: the same MAC at a different address than NetHelper has ("Pi, at 10.0.0.9"), or a known device's address answering with another MAC ("Address of Pi"). It is worked out from the device as it is now, so a watched device that followed its MAC to a new address reads as yours again.
 - **Notification bursts become digests.** A channel sends its first five notifications in a minute one by one; when more arrive (a site going dark), the rest are sent as one digest a minute with the counts, the first titles and a link to Alerts, for alerts and cloud alarms alike. An alert that opens and resolves within the same held minute is left out. Webhooks receive the digest as `event: alert.digest`.
 - **NetHelper's own alerts reach you while Redis is down.** Notifications for Scheduled work stopped or running long, low disk space, a slow backend, the database connection limit, live monitoring at its limit and an overdue application backup are now sent straight from the backend instead of through the job queue, which is often what stopped.
@@ -45,6 +46,7 @@ All notable changes to NetHelper. Versions follow [Semantic Versioning](https://
 - A scheduled backup of "all devices", topology collection and the duplicate-device check by shared IP address leave watched devices out.
 
 ### Fixed
+- Junos: a switch with NETCONF turned off refuses port 830, which NetHelper took for an unreachable switch, so it never fell back to the SSH CLI. A refused NETCONF port now counts as "NETCONF is off" (found on an EX4000).
 - A cloud read error stayed on a switch's Ports tab after the cloud answered again, when the switch's own tables were the source.
 
 ## [0.9.1-beta.2] — 2026-11-12

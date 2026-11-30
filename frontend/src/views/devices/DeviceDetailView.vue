@@ -1243,18 +1243,15 @@ const testDirectConnection = async () => {
   try {
     const result = await deviceApiService.testDeviceConnection(device.value.id)
     const summary = applyTestResult(result)
-    if (result?.success) {
-      notificationStore.showSuccess(summary, 'Connection Test')
-    } else if (result?.cloudOnly) {
-      // Nothing to test directly (a cloud-managed AP): not a failure.
-      notificationStore.showInfo(summary, 'Connection Test')
-    } else {
-      notificationStore.showError(summary, 'Connection Test')
-    }
+    // The result opens in the dialog, which stays until closed; a failure is
+    // also kept in the status bar's history.
+    if (!result?.success && !result?.cloudOnly) notificationStore.showError(summary, 'Connection Test')
+    showConnectionTestDialog.value = true
   } catch (err) {
     const message = err.userMessage || err.message || 'Direct connection failed'
     applyTestResult({ success: false, message, details: err.message, testedAt: new Date().toISOString() })
     notificationStore.showError(message, 'Connection Test')
+    showConnectionTestDialog.value = true
   } finally {
     testingConnection.value = false
     // The test is recorded on the device (API Status in the Devices table)
