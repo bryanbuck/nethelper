@@ -13,7 +13,8 @@ import deviceService from '@/services/device.service'
 import { useAuthStore } from '@/stores/auth'
 import {
   FRESHNESS, GONE_REASONS, SOURCES, PORT_KINDS, NOTE_KINDS, NOTE_KIND_ITEMS,
-  clientTitle, profileText, freshnessText, portKey, readAvailability, poeChip, collectionOffText, intervalItemsFor
+  clientTitle, profileText, freshnessText, portKey, readAvailability, poeChip, collectionOffText, intervalItemsFor,
+  stpChip, cloudAlarmChips, STP_REASONS
 } from '@/models/port-clients'
 
 // Vuetify's data table and slide groups observe their size; jsdom has no ResizeObserver.
@@ -104,6 +105,32 @@ describe('poeChip', () => {
     expect(poeChip({ status: 'fault' })).toMatchObject({ label: 'PoE fault', color: 'error' })
     expect(poeChip({ status: 'searching' })).toBeNull()
     expect(poeChip(null)).toBeNull()
+  })
+})
+
+describe('stpChip and cloudAlarmChips', () => {
+  test('an inconsistent port is an error naming the guard; a healthy backup path is info; else nothing', () => {
+    expect(stpChip({ state: 'blocking', role: 'Alternate', inconsistent: ['Root Guard'], instances: ['mstp,0'] })).toMatchObject({
+      label: 'Blocked by STP: Root Guard', color: 'error'
+    })
+    expect(stpChip({ state: 'blocking', role: 'Alternate', inconsistent: [], instances: ['mstp,0'] })).toMatchObject({
+      label: 'STP backup path', color: 'info'
+    })
+    expect(stpChip(null)).toBeNull()
+  })
+
+  test('every reason the backend names has an explanation (parity with cx-stp.js)', () => {
+    const { INCONSISTENT_LABELS } = require('../../../backend/src/services/device-api/cx-stp.js')
+    for (const label of Object.values(INCONSISTENT_LABELS)) expect(STP_REASONS[label]).toBeTruthy()
+  })
+
+  test('cloud alarms on a port take their severity color and the provider in the title', () => {
+    const [chip] = cloudAlarmChips([{
+      id: 'a1', name: 'Inconsistent STP Port', severity: 'warning', provider: 'aruba_central', summary: 'port 1/1/25 is blocked'
+    }])
+    expect(chip).toMatchObject({ id: 'a1', label: 'Inconsistent STP Port', color: 'warning' })
+    expect(chip.title).toMatch(/Central: port 1\/1\/25 is blocked/)
+    expect(cloudAlarmChips(undefined)).toEqual([])
   })
 })
 

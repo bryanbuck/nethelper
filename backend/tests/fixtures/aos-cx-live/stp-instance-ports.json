@@ -1,0 +1,305 @@
+{
+  "_note": "GET /system/stp_instances/mstp,0/stp_instance_ports?depth=2&attributes=port_state,port_role,port_inconsistent,boundary_port on a 6300F (FL.10.16.1006), 2026-11-30, while Root Guard held 1/1/25 (a Cisco 3560E advertising priority 4096).",
+  "mstp,0": {
+    "1/1/1": {
+      "boundary_port": false,
+      "port_inconsistent": {
+        "bpdu_guard": false,
+        "loop_guard": false,
+        "pvid_mismatch": false,
+        "root_guard": false,
+        "rpvst_guard": false
+      },
+      "port_role": "Designated",
+      "port_state": "Forwarding"
+    },
+    "1/1/10": {
+      "boundary_port": false,
+      "port_inconsistent": {
+        "bpdu_guard": false,
+        "loop_guard": false,
+        "pvid_mismatch": false,
+        "root_guard": false,
+        "rpvst_guard": false
+      },
+      "port_role": "Designated",
+      "port_state": "Forwarding"
+    },
+    "1/1/11": {
+      "boundary_port": false,
+      "port_inconsistent": {
+        "bpdu_guard": false,
+        "loop_guard": false,
+        "pvid_mismatch": false,
+        "root_guard": false,
+        "rpvst_guard": false
+      },
+      "port_role": "Designated",
+      "port_state": "Forwarding"
+    },
+    "1/1/12": {
+      "boundary_port": false,
+      "port_inconsistent": {
+        "bpdu_guard": false,
+        "loop_guard": false,
+        "pvid_mismatch": false,
+        "root_guard": false,
+        "rpvst_guard": false
+      },
+      "port_role": "Designated",
+      "port_state": "Forwarding"
+    },
+    "1/1/13": {
+      "boundary_port": false,
+      "port_inconsistent": {
+        "bpdu_guard": false,
+        "loop_guard": false,
+        "pvid_mismatch": false,
+        "root_guard": false,
+        "rpvst_guard": false
+      },
+      "port_role": "Designated",
+      "port_state": "Forwarding"
+    },
+    "1/1/14": {
+      "boundary_port": false,
+      "port_inconsistent": {
+        "bpdu_guard": false,
+        "loop_guard": false,
+        "pvid_mismatch": false,
+        "root_guard": false,
+        "rpvst_guard": false
+      },
+      "port_role": "Designated",
+      "port_state": "Forwarding"
+    },
+    "1/1/17": {
+      "boundary_port": false,
+      "port_inconsistent": {
+        "bpdu_guard": false,
+        "loop_guard": false,
+        "pvid_mismatch": false,
+        "root_guard": false,
+        "rpvst_guard": false
+      },
+      "port_role": "Designated",
+      "port_state": "Forwarding"
+    },
+    "1/1/18": {
+      "boundary_port": false,
+      "port_inconsistent": {
+        "bpdu_guard": false,
+        "loop_guard": false,
+        "pvid_mismatch": false,
+        "root_guard": false,
+        "rpvst_guard": false
+      },
+      "port_role": "Designated",
+      "port_state": "Forwarding"
+    },
+    "1/1/19": {
+      "boundary_port": false,
+      "port_inconsistent": {
+        "bpdu_guard": false,
+        "loop_guard": false,
+        "pvid_mismatch": false,
+        "root_guard": false,
+        "rpvst_guard": false
+      },
+      "port_role": "Designated",
+      "port_state": "Forwarding"
+    },
+    "1/1/2": {
+      "boundary_port": false,
+      "port_inconsistent": {
+        "bpdu_guard": false,
+        "loop_guard": false,
+        "pvid_mismatch": false,
+        "root_guard": false,
+        "rpvst_guard": false
+      },
+      "port_role": "Designated",
+      "port_state": "Forwarding"
+    },
+    "1/1/20": {
+      "boundary_port": false,
+      "port_inconsistent": {
+        "bpdu_guard": false,
+        "loop_guard": false,
+        "pvid_mismatch": false,
+        "root_guard": false,
+        "rpvst_guard": false
+      },
+      "port_role": "Designated",
+      "port_state": "Forwarding"
+    },
+    "1/1/21": {
+      "boundary_port": false,
+      "port_inconsistent": {
+        "bpdu_guard": false,
+        "loop_guard": false,
+        "pvid_mismatch": false,
+        "root_guard": false,
+        "rpvst_guard": false
+      },
+      "port_role": "Designated",
+      "port_state": "Forwarding"
+    },
+    "1/1/22": {
+      "boundary_port": false,
+      "port_inconsistent": {
+        "bpdu_guard": false,
+        "loop_guard": false,
+        "pvid_mismatch": false,
+        "root_guard": false,
+        "rpvst_guard": false
+      },
+      "port_role": "Designated",
+      "port_state": "Forwarding"
+    },
+    "1/1/23": {
+      "boundary_port": false,
+      "port_inconsistent": {
+        "bpdu_guard": false,
+        "loop_guard": false,
+        "pvid_mismatch": false,
+        "root_guard": false,
+        "rpvst_guard": false
+      },
+      "port_role": "Disabled",
+      "port_state": "Blocking"
+    },
+    "1/1/24": {
+      "boundary_port": false,
+      "port_inconsistent": {
+        "bpdu_guard": false,
+        "loop_guard": false,
+        "pvid_mismatch": false,
+        "root_guard": false,
+        "rpvst_guard": false
+      },
+      "port_role": "Disabled",
+      "port_state": "Blocking"
+    },
+    "1/1/25": {
+      "boundary_port": true,
+      "port_inconsistent": {
+        "bpdu_guard": false,
+        "loop_guard": false,
+        "pvid_mismatch": false,
+        "root_guard": true,
+        "rpvst_guard": false
+      },
+      "port_role": "Alternate",
+      "port_state": "Blocking"
+    },
+    "1/1/26": {
+      "boundary_port": false,
+      "port_inconsistent": {
+        "bpdu_guard": false,
+        "loop_guard": false,
+        "pvid_mismatch": false,
+        "root_guard": false,
+        "rpvst_guard": false
+      },
+      "port_role": "Designated",
+      "port_state": "Forwarding"
+    },
+    "1/1/27": {
+      "boundary_port": false,
+      "port_inconsistent": {
+        "bpdu_guard": false,
+        "loop_guard": false,
+        "pvid_mismatch": false,
+        "root_guard": false,
+        "rpvst_guard": false
+      },
+      "port_role": "Designated",
+      "port_state": "Forwarding"
+    },
+    "1/1/28": {
+      "boundary_port": false,
+      "port_inconsistent": {
+        "bpdu_guard": false,
+        "loop_guard": false,
+        "pvid_mismatch": false,
+        "root_guard": false,
+        "rpvst_guard": false
+      },
+      "port_role": "Designated",
+      "port_state": "Forwarding"
+    },
+    "1/1/5": {
+      "boundary_port": true,
+      "port_inconsistent": {
+        "bpdu_guard": false,
+        "loop_guard": false,
+        "pvid_mismatch": false,
+        "root_guard": false,
+        "rpvst_guard": false
+      },
+      "port_role": "Root",
+      "port_state": "Forwarding"
+    },
+    "1/1/6": {
+      "boundary_port": false,
+      "port_inconsistent": {
+        "bpdu_guard": false,
+        "loop_guard": false,
+        "pvid_mismatch": false,
+        "root_guard": false,
+        "rpvst_guard": false
+      },
+      "port_role": "Designated",
+      "port_state": "Forwarding"
+    },
+    "1/1/7": {
+      "boundary_port": false,
+      "port_inconsistent": {
+        "bpdu_guard": false,
+        "loop_guard": false,
+        "pvid_mismatch": false,
+        "root_guard": false,
+        "rpvst_guard": false
+      },
+      "port_role": "Designated",
+      "port_state": "Forwarding"
+    },
+    "1/1/8": {
+      "boundary_port": false,
+      "port_inconsistent": {
+        "bpdu_guard": false,
+        "loop_guard": false,
+        "pvid_mismatch": false,
+        "root_guard": false,
+        "rpvst_guard": false
+      },
+      "port_role": "Designated",
+      "port_state": "Forwarding"
+    },
+    "1/1/9": {
+      "boundary_port": false,
+      "port_inconsistent": {
+        "bpdu_guard": false,
+        "loop_guard": false,
+        "pvid_mismatch": false,
+        "root_guard": false,
+        "rpvst_guard": false
+      },
+      "port_role": "Designated",
+      "port_state": "Forwarding"
+    },
+    "lag3": {
+      "boundary_port": false,
+      "port_inconsistent": {
+        "bpdu_guard": false,
+        "loop_guard": false,
+        "pvid_mismatch": false,
+        "root_guard": false,
+        "rpvst_guard": false
+      },
+      "port_role": "Designated",
+      "port_state": "Forwarding"
+    }
+  }
+}

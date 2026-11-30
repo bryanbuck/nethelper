@@ -143,6 +143,10 @@
                       <v-icon start :icon="linkChip(p).icon" size="x-small" />
                       {{ linkChip(p).label }}
                     </v-chip>
+                    <v-chip v-if="p.linkUp && stpChip(p.stp)" :color="stpChip(p.stp).color" :title="stpChip(p.stp).title" size="x-small" variant="tonal">
+                      <v-icon start :icon="stpChip(p.stp).icon" size="x-small" />
+                      {{ stpChip(p.stp).label }}
+                    </v-chip>
                     <v-chip v-if="p.poe" :color="poeChip(p).color" size="x-small" variant="tonal">
                       <v-icon start :icon="poeChip(p).icon" size="x-small" />
                       {{ poeChip(p).label }}
@@ -174,10 +178,16 @@
                   <div v-for="line in vlanLines(p.vlan)" :key="line">{{ line }}</div>
                 </td>
                 <td>
-                  <v-chip :color="linkChip(p).color" size="x-small" variant="tonal">
-                    <v-icon start :icon="linkChip(p).icon" size="x-small" />
-                    {{ linkChip(p).label }}
-                  </v-chip>
+                  <div class="d-flex flex-wrap ga-1">
+                    <v-chip :color="linkChip(p).color" size="x-small" variant="tonal">
+                      <v-icon start :icon="linkChip(p).icon" size="x-small" />
+                      {{ linkChip(p).label }}
+                    </v-chip>
+                    <v-chip v-if="p.linkUp && stpChip(p.stp)" :color="stpChip(p.stp).color" :title="stpChip(p.stp).title" size="x-small" variant="tonal">
+                      <v-icon start :icon="stpChip(p.stp).icon" size="x-small" />
+                      {{ stpChip(p.stp).label }}
+                    </v-chip>
+                  </div>
                 </td>
                 <td>
                   <v-chip v-if="p.poe" :color="poeChip(p).color" size="x-small" variant="tonal">
@@ -223,6 +233,7 @@ import DeviceEventsCard from '@/components/devices/DeviceEventsCard.vue'
 import { speedLabel } from '@/models/device-events'
 import { usePortLabels } from '@/composables/usePortLabels'
 import { vlanLines, vlanModeLabel, vlanSummary } from '@/models/live-vlan'
+import { stpChip } from '@/models/port-clients'
 
 const props = defineProps({
   device: { type: Object, required: true },
