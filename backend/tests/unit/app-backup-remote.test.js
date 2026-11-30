@@ -5,7 +5,6 @@
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
-const { utils: sshUtils } = require('ssh2');
 
 process.env.ENCRYPTION_KEY = process.env.ENCRYPTION_KEY || 'test-encryption-key-0123456789abcdef';
 
@@ -21,7 +20,7 @@ jest.mock('../../src/services/alert.service', () => mockAlerts);
 const appBackup = require('../../src/services/app-backup.service');
 const { withSftp, fingerprint, checkPrivateKey } = require('../../src/services/app-backup-remote');
 const encryption = require('../../src/utils/encryption');
-const { startSftpServer } = require('../helpers/sftp-server');
+const { startSftpServer, keyPair } = require('../helpers/sftp-server');
 
 const enc = (v) => encryption.encrypt(v);
 
@@ -106,7 +105,7 @@ describe('SFTP destination', () => {
 
   test('a public key login works', async () => {
     await server.close();
-    const pair = sshUtils.generateKeyPairSync('ed25519');
+    const pair = keyPair();
     server = await startSftpServer({ root: remoteRoot, password: null, publicKey: pair.public });
     touch(new Date('2026-11-01T02:00:00Z'));
     const result = await appBackup.syncRemote(config({ sftpPassword: null, sftpPrivateKey: pair.private }));
@@ -181,8 +180,8 @@ describe('SFTP settings', () => {
   });
 
   test('a private key is checked, with its passphrase; choosing key auth drops the password', () => {
-    const plainKey = sshUtils.generateKeyPairSync('ed25519').private;
-    const lockedKey = sshUtils.generateKeyPairSync('ed25519', { passphrase: 'kp', cipher: 'aes256-cbc' }).private;
+    const plainKey = keyPair().private;
+    const lockedKey = keyPair({ passphrase: 'kp', cipher: 'aes256-cbc' }).private;
     expect(checkPrivateKey(plainKey)).toBeNull();
     expect(checkPrivateKey('not a key')).toMatch(/could not be read/);
     expect(checkPrivateKey(lockedKey)).toMatch(/passphrase/);

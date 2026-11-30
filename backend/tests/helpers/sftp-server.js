@@ -11,8 +11,20 @@ const { Server, utils } = require('ssh2');
 
 const { OPEN_MODE, STATUS_CODE } = utils.sftp;
 
+/**
+ * An ed25519 key pair ssh2 can read back. ssh2 1.17's generateKeyPairSync
+ * writes a malformed private key about once in 250 (OpenSSH can't load it
+ * either; keys from ssh-keygen are fine), which made these tests flaky.
+ */
+function keyPair(options) {
+  for (;;) {
+    const pair = utils.generateKeyPairSync('ed25519', options);
+    if (!(utils.parseKey(pair.private, options?.passphrase) instanceof Error)) return pair;
+  }
+}
+
 function startSftpServer({ root, username = 'backup', password = 'secret-pass', publicKey = null, hostKey = null } = {}) {
-  const key = hostKey || utils.generateKeyPairSync('ed25519').private;
+  const key = hostKey || keyPair().private;
   const allowedKey = publicKey ? utils.parseKey(publicKey) : null;
   const stats = { logins: 0, writes: 0 };
 
@@ -156,4 +168,4 @@ function startSftpServer({ root, username = 'backup', password = 'secret-pass', 
   });
 }
 
-module.exports = { startSftpServer };
+module.exports = { startSftpServer, keyPair };
