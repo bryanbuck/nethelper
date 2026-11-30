@@ -28,6 +28,25 @@ describe('probe Anonymiser', () => {
     expect(a.text('device-Q2HP-ABCD-1234-settings')).toBe(`device-${out[1].serial}-settings`);
   });
 
+  test('firmware upgrade replies lose network and device names, serials and MACs', () => {
+    const a = new Anonymiser();
+    a.addLiteral('Main Office', 'Network 1');
+    a.addLiteral('Core Switch', 'Device 1');
+    const reply = [
+      {
+        upgradeId: '1234', status: 'Completed', productTypes: 'switch',
+        network: { id: 'L_646829496481105433', name: 'Main Office' },
+        toVersion: { id: 2001, shortName: 'MS 17.1.3', firmware: 'switch-17-1-3' },
+      },
+      { serial: 'Q2HP-ABCD-1234', mac: 'e0:55:3d:12:34:56', name: 'Core Switch', upgrade: { status: 'Completed' } },
+    ];
+    a.learn(reply);
+    const out = a.walk(reply);
+    expect(JSON.stringify(out)).not.toMatch(/646829496481105433|Main Office|Core Switch|Q2HP-ABCD-1234|e0:55:3d:12:34:56/);
+    expect(out[0].toVersion.firmware).toBe('switch-17-1-3'); // public version strings stay
+    expect(out[0].network.name).toBe('Network 1');
+  });
+
   test('client user names are replaced whatever the vendor calls the key', () => {
     const a = new Anonymiser();
     const out = a.walk([{ user: 'jdoe@corp.example' }, { userName: 'jdoe@corp.example' }, { username: ['asmith'] }]);

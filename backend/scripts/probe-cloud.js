@@ -23,7 +23,9 @@
  * For Juniper Mist the built-in set covers every endpoint mist.provider.js
  * reads plus candidates for neighbors and events. For Cisco Meraki it covers
  * every endpoint meraki.provider.js reads: the organization, up to three
- * networks, and one switch, access point and appliance (paths are relative to
+ * networks, and one switch, access point and appliance, plus the firmware
+ * upgrade reads (org history, per device, per network) the provider doesn't
+ * make yet (paths are relative to
  * the API base, e.g. --get /organizations). For Aruba Central there is no
  * built-in set; pass --get paths. Each reply is written twice:
  *   <name>.json       secrets redacted, identifiers kept (for comparing by eye)
@@ -283,6 +285,9 @@ async function merakiPlan(provider, probe, anonymiser) {
     active: false, resolved: true, perPage: 300, tsStart: new Date(Date.now() - 7 * 24 * 3600 * 1000).toISOString(),
   });
   await probe('alert-types', `${org}/assurance/alerts/taxonomy/types`);
+  // Firmware: not read by the provider yet; captured so the feature is built on the real shape.
+  await probe('firmware-upgrades', `${org}/firmware/upgrades`, { perPage: 50 });
+  await probe('firmware-upgrades-byDevice', `${org}/firmware/upgrades/byDevice`, { perPage: 50 });
   for (const [key, { path: section }] of Object.entries(SECTIONS.ORG_SECTIONS)) await probe(`org-${key}`, `${org}/${section}`);
 
   // Up to three networks, those with switches first (Port Identity's wired clients).
@@ -307,6 +312,7 @@ async function merakiPlan(provider, probe, anonymiser) {
       }
     }
     await probe(`${name}-linkLayer`, `${base}/topology/linkLayer`);
+    await probe(`${name}-firmwareUpgrades`, `${base}/firmwareUpgrades`);
     const clients = list(await probe(`${name}-clients`, `${base}/clients`, { perPage: 10, timespan: 86400 }));
     // The read Port Identity makes (meraki.provider.js listWiredClients).
     const wired = hasSwitch(network)

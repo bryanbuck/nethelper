@@ -135,6 +135,12 @@ Guesses the code makes because the spec does not say:
 13. **Alert names**: the two suggested in Settings → Notifications ("CRC errors
     detected", "Low power mode") are Cisco's examples; which titles real
     organizations raise.
+14. **Firmware upgrades** (captured by the probe, not read by the app yet):
+    the shape of the org upgrade history (`firmware/upgrades`), the per-device
+    list (`firmware/upgrades/byDevice`) and each network's `firmwareUpgrades`
+    (current, available and next scheduled version per product type), and
+    whether a read-only key may read them. A Firmware Status view of Meraki's
+    upgrade state is built from these captures.
 
 ## Design notes
 
