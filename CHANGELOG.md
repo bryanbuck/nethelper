@@ -4,6 +4,8 @@ All notable changes to NetHelper. Versions follow [Semantic Versioning](https://
 
 ## [Unreleased]
 
+## [0.9.1-beta.3] — 2026-11-29
+
 ### Added
 - **Devices list: what needs attention comes first, and an acknowledged outage reads differently.** With no sort chosen, the Network and Watched lists show offline devices nobody has acknowledged first, then warnings, then devices that are offline but acknowledged, then online ones (it used to put online first). Acknowledging a device's offline alert (Alerts page or the device's banner) now shows the device as a grey **Acknowledged** instead of a red Offline; it goes back to normal when the device answers again. It still counts as offline in the totals and the Offline filter.
 - **Watched devices: keep an eye on things that aren't network gear.** Printers, cameras, IoT devices, servers and the like can now be added as *watched devices*. NetHelper only pings them: nothing signs in to them and they need no credential. Each gets a status, a History tab and an availability summary (share of time answering ping and number of outages over 24 hours, 7 days and 30 days), computed from the ping history NetHelper already keeps. The Devices page has a **Network / Watched** switch; fleet counts, backups, firmware, the Network Map and credentials keep meaning network gear.
