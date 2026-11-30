@@ -16,6 +16,85 @@ const {
 } = require('../../src/services/topology/vlan-membership');
 const { analyzeEdge, edgeStatus, analyzeVlans } = require('../../src/services/topology/vlan-analysis');
 const { buildGraph } = require('../../src/services/topology/graph');
+const { parseIosVlans, parseTrunk, expandList } = require('../../src/services/topology/parsers/ios-vlans');
+
+const iosStatus = require('fs').readFileSync(require('path').join(__dirname, '../fixtures/ios-live/show-interfaces-status.txt'), 'utf8');
+
+describe('IOS VLANs (show interfaces status live, the rest from Cisco\'s command reference)', () => {
+  const trunk = [
+    'Port        Mode             Encapsulation  Status        Native vlan',
+    'Te0/1       on               802.1q         trunking      99',
+    'Gi0/3       desirable        802.1q         trunking      1',
+    '',
+    'Port        Vlans allowed on trunk',
+    'Te0/1       1,10-11,50,99,100,102,104,106,108,110,112,114,116,118,120,122,124,126,128,130,132,',
+    '            134,136',
+    'Gi0/3       1-4094',
+    '',
+    'Port        Vlans allowed and active in management domain',
+    'Te0/1       1,10-11,50',
+  ].join('\n');
+  const vlanBrief = [
+    'VLAN Name                             Status    Ports',
+    '---- -------------------------------- --------- -------------------------------',
+    '1    default                          active    Gi0/1, Gi0/3, Gi0/4, Gi0/8',
+    '                                                Gi0/10, Gi0/11',
+    '10   Users                            active    Gi0/5, Gi0/6',
+    '11   Voice                            active    Gi0/21',
+    '50   Cameras                          active    Gi0/22',
+    '1002 fddi-default                     act/unsup',
+    '1003 token-ring-default               act/unsup',
+  ].join('\n');
+  const ipBrief = [
+    'Interface              IP-Address      OK? Method Status                Protocol',
+    'Vlan1                  unassigned      YES NVRAM  administratively down down',
+    'Vlan10                 10.1.10.1       YES NVRAM  up                    up',
+    'GigabitEthernet0/2     10.9.0.1        YES NVRAM  down                  down',
+  ].join('\n');
+
+  test('expandList', () => {
+    expect(expandList('1,10-12,4094')).toEqual([1, 10, 11, 12, 4094]);
+    expect(expandList('none')).toEqual([]);
+  });
+
+  test('trunk table: native VLAN, allowed list joined across a wrapped line, later sections ignored', () => {
+    const t = parseTrunk(trunk);
+    expect(t.get('te0/1')).toMatchObject({ native: 99 });
+    expect(expandList(t.get('te0/1').allowed)).toContain(136);
+    expect(expandList(t.get('te0/1').allowed)).toHaveLength(24);
+  });
+
+  test('the live status table with trunk, VLAN and SVI tables', () => {
+    const snap = parseIosVlans({
+      status: iosStatus, trunk, vlans: vlanBrief, svis: ipBrief,
+    });
+    expect(findPort(snap, 'Gi0/5')).toMatchObject({ mode: 'access', untagged: 10 });
+    expect(findPort(snap, 'Gi0/22')).toMatchObject({ mode: 'access', untagged: 50 });
+    expect(findPort(snap, 'Gi0/2')).toMatchObject({ mode: 'routed', untagged: null });
+    const te = findPort(snap, 'TenGigabitEthernet0/1');
+    expect(te).toMatchObject({ mode: 'trunk', untagged: 99, allTagged: false });
+    expect(te.tagged).not.toContain(99);
+    expect(te.tagged).toContain(10);
+    expect(findPort(snap, 'Po1')).toBeNull(); // unassigned
+    expect(snap.vlans.find((v) => v.id === 10)).toEqual({ id: 10, name: 'Users' });
+    expect(snap.vlans.some((v) => v.id >= 1002 && v.id <= 1005)).toBe(false);
+    expect(snap.routed).toEqual([{ vlan: 10, ip: '10.1.10.1' }]);
+    expect(portCarries(snap, te, 10)).toBe(true);
+    expect(portCarries(snap, te, 20)).toBe(false);
+  });
+
+  test('a trunk without its trunk row is left out; "allowed 1-4094" is allowed all', () => {
+    const status = iosStatus.replace(/^Gi0\/3(\s+Port 3\s+)disabled\s+1 /m, 'Gi0/3$1connected    trunk');
+    const snap = parseIosVlans({ status, trunk: "% Invalid input detected at '^' marker." });
+    expect(findPort(snap, 'Te0/1')).toBeNull();
+    const withTrunk = parseIosVlans({ status, trunk });
+    expect(findPort(withTrunk, 'Gi0/3')).toMatchObject({ mode: 'trunk', untagged: 1, allTagged: true, tagged: [] });
+  });
+
+  test('a status table that did not answer is an error, not an empty snapshot', () => {
+    expect(() => parseIosVlans({ status: "% Invalid input detected at '^' marker." })).toThrow(/did not answer/);
+  });
+});
 
 describe('vlanIds', () => {
   it('reads every reference shape', () => {

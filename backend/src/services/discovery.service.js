@@ -17,6 +17,14 @@ const VENDOR_LABELS = Object.fromEntries(Object.values(VENDORS).map((v) => [v.id
 // Curated OUI prefixes of the network vendors NetHelper manages, mapped to
 // the vendor's label and its Vendor enum value. Extend as new hardware
 // generations appear on the network. A cloud inventory match outranks this.
+// IEEE registrant names (src/data/oui.tsv, shortened) that name a vendor
+// outright, for the prefixes KNOWN_OUIS doesn't list.
+const IEEE_VENDOR_IDS = {
+  Cisco: 'cisco',
+  'Cisco Meraki': 'cisco',
+  'Juniper Networks': 'juniper',
+};
+
 const KNOWN_OUIS = {
   '00:0b:86': { label: 'Aruba Networks (HPE)', vendor: 'aruba' },
   '00:1a:1e': { label: 'Aruba Networks (HPE)', vendor: 'aruba' },
@@ -171,11 +179,31 @@ class DiscoveryService {
     return KNOWN_OUIS[normalized.slice(0, 8)]?.label || ouiLookup(normalized);
   }
 
-  /** The Vendor enum value a MAC's OUI belongs to, or null. */
+  /**
+   * The Vendor enum value a MAC's OUI belongs to, or null: the curated list,
+   * else the IEEE registrant for vendors with hundreds of prefixes (Cisco
+   * alone has over a thousand). Cisco-Linksys and Cisco SPVTG are consumer
+   * and set-top hardware, not Cisco network gear, and stay unmatched.
+   */
   lookupVendorId(mac) {
     const normalized = this.normalizeMac(mac);
     if (!normalized) return null;
-    return KNOWN_OUIS[normalized.slice(0, 8)]?.vendor || null;
+    return KNOWN_OUIS[normalized.slice(0, 8)]?.vendor || IEEE_VENDOR_IDS[ouiLookup(normalized)] || null;
+  }
+
+  /**
+   * The platform an imported switch most likely runs, from its vendor: a
+   * Cisco switch outside Meraki is IOS / IOS-XE, a Juniper switch outside
+   * Mist runs Junos. Aruba has two (AOS-CX, AOS-S) and gets none. Without a
+   * platform a switch falls to the unclassified transports (a CX REST
+   * connection test), so a likely one beats none; Edit Device changes it.
+   */
+  suggestPlatform(discovered, type) {
+    if (type !== 'switch') return null;
+    const label = discovered.vendor || '';
+    if (discovered.matchedVendor === 'cisco' && !/meraki/i.test(label)) return 'ios-xe';
+    if (discovered.matchedVendor === 'juniper' && !/mist/i.test(label)) return 'junos';
+    return null;
   }
 
   emitProgress(scanId, progress, phase, message) {
@@ -629,7 +657,7 @@ class DiscoveryService {
         name: overrides.name || discovered.suggestedName || discovered.ipAddress,
         type,
         vendor: overrides.vendor || discovered.centralMatch?.vendor || discovered.matchedVendor || 'aruba',
-        platform: overrides.platform || discovered.centralMatch?.platform || null,
+        platform: overrides.platform || discovered.centralMatch?.platform || this.suggestPlatform(discovered, type),
         model: overrides.model || discovered.centralMatch?.model || 'Unknown',
         ipAddress: discovered.ipAddress,
         macAddress: discovered.macAddress,

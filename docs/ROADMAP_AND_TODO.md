@@ -287,6 +287,7 @@ A `/map` page to explore the managed network visually, built from each device's 
 
 Deferred:
 - ⏳ VLANs over Junos (`get-ethernet-switching-interface-information`, an operational RPC that may avoid the `vlans` ACCESS-DENIED config reads hit; would give a Mist EX its trunk native VLAN) and AOS-S over SSH (`show vlans ports … detail`; only for a direct AOS-S, since one under Central now reads Central). Deferred on 2026-11-04 because JNEX-01 was unreachable and the lab's only AOS-S is Central-managed: both need first contact before shipping a parser.
+- ✅ **Cisco IOS VLANs** (2026-11-30, branch `feat/ios-vlans-discovery`): read over SSH in the neighbor session (`parsers/ios-vlans.js`); spec-derived except `show interfaces status`. **⏳ check on the 3560E** (`docs/hardware/IOS_NOTES.md`).
 - ⏳ VLAN overlay: the AP check (an SSID's VLAN not allowed on the AP's switch port), Central gateway VLANs, config-backup parsing as a fallback, a device-page Ports tab (port, mode/native/tagged, neighbor, mismatch notes), VLAN changes in the Activity feed.
 - ⏳ VXLAN overlay: Junos VTEPs over NETCONF (`get-ethernet-switching-vxlan-rvtep-info`, `get-evpn-instance-information`), Mist's `evpn_topologies` as fabric context (roles, pods; intended design, not tunnel state), Central NetConductor fabrics, EVPN BGP session state, an alert rule for a tunnel going down or one-sided, tunnel changes in the Activity feed.
 - ⏳ Run the remaining spec-derived parsers against real output: Junos CLI, and IOS CDP detail (IOS LLDP was run on a 3560E on 2026-11-11, AOS-S on 2026-10-20).
@@ -313,7 +314,7 @@ Automatically discover devices on the local network:
 - Real-time: WebSocket events `discovery:progress` / `discovery:completed` / `discovery:failed`
 - Requires `nmap` on the backend host (installed). Env: `DISCOVERY_SCAN_TIMEOUT`
 
-**Multi-vendor follow-up:** ✅ done 2026-10-19 for Juniper: Juniper and Mist OUIs, the cross-check covers every active cloud integration and keeps each match's vendor/platform/provider, imports keep them, and `DiscoveredDevice.isArubaVendor` → `matchedVendor Vendor?` (`DiscoveryScan.arubaHosts` → `vendorHosts`). Also fixed: a cloud match never suggested a device type. Cisco OUIs wait for Cisco support.
+**Multi-vendor follow-up:** ✅ done 2026-10-19 for Juniper: Juniper and Mist OUIs, the cross-check covers every active cloud integration and keeps each match's vendor/platform/provider, imports keep them, and `DiscoveredDevice.isArubaVendor` → `matchedVendor Vendor?` (`DiscoveryScan.arubaHosts` → `vendorHosts`). Also fixed: a cloud match never suggested a device type. ✅ Cisco (2026-11-30): the IEEE registrants "Cisco" and "Cisco Meraki" set `matchedVendor: cisco` (Juniper's IEEE prefixes too), and a host imported as a switch gets platform `ios-xe` (Juniper: `junos`), so it reaches the IOS transports without an edit.
 
 ---
 

@@ -61,6 +61,10 @@ version 15.0
 
 Port Identity reads IOS in one SSH session (`services/ports/parsers/ios-clients.js`, built 2026-11-12): `show mac address-table`, `show ip arp`, `show interfaces status`, `show interfaces description` (the status table cuts names at 18 characters), `show etherchannel summary`, `show power inline`, `show ip dhcp snooping binding`. **Only the status and PoE tables are from this switch; the rest follows Cisco's command reference**, because the 3560E could not be reached when the reader was built. To check on first contact: the MAC table's layout on this release (and that `CPU` entries are the only non-port rows), `Incomplete` ARP rows, the EtherChannel member list wrapping onto a second line, and that privilege 15 isn't needed for these `show` commands.
 
+## Network Map VLANs (not yet run on a switch)
+
+The topology read adds `show interfaces status`, `show interfaces trunk`, `show vlan brief` and `show ip interface brief` to the neighbor session (`services/topology/parsers/ios-vlans.js`, built 2026-11-30). Only the status table is from this switch. To check on first contact: the trunk table's layout and how it wraps a long allowed list, whether a configured trunk that is down shows `trunk` or its access VLAN in the status table, VLAN names with spaces in `show vlan brief`, and the Te0/1 uplink's VLANs on `/map` against the AOS-CX switch at the other end.
+
 ## What IOS does not have
 
 Classic IOS (this switch, and the 2960/3560/3750 families) has no NETCONF-YANG, RESTCONF or gNMI: those start with IOS-XE 16.x on Catalyst 3650/3850/9000 and are off until configured. SSH is the one transport every release shares.

@@ -4,6 +4,7 @@ const { debugLog, Services } = require('../utils/debug-logger');
 const aosSTopology = require('./topology/parsers/aos-s');
 const junosTopology = require('./topology/parsers/junos');
 const iosTopology = require('./topology/parsers/ios');
+const { parseIosVlans } = require('./topology/parsers/ios-vlans');
 const { cleanIosConfig } = require('../utils/ios-cli');
 const deviceGate = require('../utils/device-gate');
 const { normalizePortName } = require('./topology/neighbor');
@@ -32,6 +33,8 @@ const logger = debugLog.createLogger(Services.DEVICE);
 // `neighbors` (optional) lists the LLDP/CDP commands and parsers behind
 // getNeighbors() (`with` = a second command whose output the parser also
 // takes); `identity` reads the device's own LLDP chassis id/name.
+// `vlans` (optional) lists the commands read with them for the Network Map's
+// VLAN overlay, and `parse` turns their outputs into a VLAN snapshot.
 // `clients` (optional) lists the Port Identity commands behind
 // getClientTables(): the MAC table first, then ARP, interfaces, LAGs, PoE and
 // DHCP snooping, all in one session (parsers in ports/parsers/).
@@ -93,6 +96,15 @@ const PLATFORM_PROFILES = {
       { command: 'show cdp neighbors detail', parse: iosTopology.parseCdpDetail },
       { command: 'show lldp neighbors detail', with: 'show lldp neighbors', parse: iosTopology.parseLldpDetail },
     ],
+    vlans: {
+      commands: [
+        { label: 'status', command: 'show interfaces status' },
+        { label: 'trunk', command: 'show interfaces trunk' },
+        { label: 'vlans', command: 'show vlan brief' },
+        { label: 'svis', command: 'show ip interface brief' },
+      ],
+      parse: parseIosVlans,
+    },
     clients: [
       { label: 'macs', command: 'show mac address-table' },
       { label: 'arp', command: 'show ip arp' },
@@ -438,9 +450,10 @@ class SshDeviceService {
   }
 
   /**
-   * LLDP/CDP neighbors over the CLI, plus the device's own LLDP identity when
-   * the profile can read it. One SSH session for all of it.
-   * @returns {Promise<{neighbors: Object[], identity: {chassisId, sysName}}>}
+   * LLDP/CDP neighbors over the CLI, plus the device's own LLDP identity and
+   * VLAN membership when the profile can read them. One SSH session for all
+   * of it. A failed VLAN read is `vlanError`; the neighbors still count.
+   * @returns {Promise<{neighbors: Object[], identity: {chassisId, sysName}, vlans: Object|null, vlanError?: string}>}
    */
   async getNeighbors(device, credentials) {
     const profile = this.resolveProfile(device);
@@ -452,6 +465,7 @@ class SshDeviceService {
       ...(n.with ? [{ label: `w${i}`, command: n.with }] : []),
     ]);
     if (profile.identity) commands.push({ label: 'identity', command: profile.identity.command });
+    for (const { label, command } of profile.vlans?.commands || []) commands.push({ label: `vlan-${label}`, command });
     const outputs = await this.runCommands(device, credentials, commands);
 
     // The same neighbor can appear in both CDP and LLDP: keep the first seen
@@ -470,7 +484,13 @@ class SshDeviceService {
     const identity = profile.identity
       ? profile.identity.parse(outputs.identity || '')
       : { chassisId: null, sysName: null };
-    return { neighbors, identity };
+    if (!profile.vlans) return { neighbors, identity, vlans: null };
+    try {
+      const vlanOutputs = Object.fromEntries(profile.vlans.commands.map(({ label }) => [label, outputs[`vlan-${label}`]]));
+      return { neighbors, identity, vlans: profile.vlans.parse(vlanOutputs) };
+    } catch (error) {
+      return { neighbors, identity, vlans: null, vlanError: error.message };
+    }
   }
 
   /**
