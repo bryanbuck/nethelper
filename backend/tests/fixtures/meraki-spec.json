@@ -1,5 +1,5 @@
 {
-  "_note": "SPEC-DERIVED, not a live capture: shapes follow the examples in Cisco's Meraki Dashboard API OpenAPI spec v1.76 (github.com/meraki/openapi, read 2026-11-10), with values made consistent across endpoints. Replace with tests/fixtures/meraki-live/ after first contact.",
+  "_note": "SPEC-DERIVED, not a live capture: shapes follow the examples in Cisco's Meraki Dashboard API OpenAPI spec v1.76 (github.com/meraki/openapi, read 2026-11-10), with values made consistent across endpoints. Replace with tests/fixtures/meraki-live/ after first contact. `wiredClients` follows the spec's /networks/{id}/clients schema with wired values; the tests set `lastSeen`.",
   "organizations": [
     { "id": "2930418", "name": "Example Org", "url": "https://dashboard.meraki.com/o/VjjsAd/manage/organization/overview", "api": { "enabled": true }, "licensing": { "model": "co-term" }, "cloud": { "region": { "name": "North America", "host": { "name": "United States" } } } },
     { "id": "111", "name": "Other Org", "api": { "enabled": true } }
@@ -90,5 +90,9 @@
   "ssids": [
     { "number": 0, "name": "My SSID", "enabled": true, "authMode": "psk", "psk": "deadbeef", "encryptionMode": "wpa", "radiusServers": [{ "id": "797137134045134582", "host": "0.0.0.0", "port": 3000 }] },
     { "number": 1, "name": "Unconfigured SSID 2", "enabled": false, "authMode": "open" }
+  ],
+  "wiredClients": [
+    { "id": "k74300a", "mac": "00:1b:63:84:45:e6", "ip": "10.0.0.61", "description": "PRINTER-2F", "firstSeen": 1764370000, "lastSeen": null, "manufacturer": "Apple", "os": null, "deviceTypePrediction": "Printer", "user": null, "vlan": "20", "ssid": null, "switchport": "7", "recentDeviceMac": "01:23:45:67:ab:cd", "status": "Online", "recentDeviceSerial": "Q555-5555-5555", "recentDeviceName": "Example Switch", "recentDeviceConnection": "Wired" },
+    { "id": "k74300b", "mac": "02:aa:bb:cc:dd:ee", "ip": "10.0.0.62", "description": "02:aa:bb:cc:dd:ee", "firstSeen": 1764370000, "lastSeen": null, "manufacturer": "Unknown", "os": "Windows 11", "user": "jdoe", "vlan": "20", "ssid": null, "switchport": "8", "recentDeviceMac": "01:23:45:67:ab:cd", "status": "Offline", "recentDeviceSerial": "Q555-5555-5555", "recentDeviceName": "Example Switch", "recentDeviceConnection": "Wired" }
   ]
 }

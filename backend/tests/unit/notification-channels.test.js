@@ -383,7 +383,9 @@ describe('cloud alarms', () => {
     mockPrisma.cloudAlarm = { findMany: jest.fn(async () => [{ provider: 'aruba_central', name: 'IPsec SA Down' }, { provider: 'aruba_central', name: 'Port Flap' }]) };
     try {
       expect(await channels.cloudAlarmNames()).toEqual([
+        { provider: 'cisco_meraki', name: 'CRC errors detected' },
         { provider: 'aruba_central', name: 'IPsec SA Down' },
+        { provider: 'cisco_meraki', name: 'Low power mode' },
         { provider: 'aruba_central', name: 'Port Flap' },
         { provider: 'juniper_mist', name: 'Port flap' },
       ]);

@@ -18,6 +18,8 @@ mockPrisma.$transaction = jest.fn(async (arg) => (typeof arg === 'function' ? ar
 
 jest.mock('../../src/config/database', () => ({ getPrisma: () => mockPrisma }));
 jest.mock('../../src/services/ports/port-client.service', () => ({ intervalMs: 30 * 60 * 1000 }));
+const mockForDevice = jest.fn();
+jest.mock('../../src/services/cloud-providers/cloud-provider-factory', () => ({ forDevice: (...args) => mockForDevice(...args) }));
 
 const portView = require('../../src/services/ports/port-view.service');
 
@@ -42,6 +44,26 @@ describe('comparePorts', () => {
   it('sorts ports naturally and LAGs last', () => {
     expect(['1/1/10', 'lag1', '1/1/2', '1/1/1', 'ge-0/0/10', 'ge-0/0/2'].sort(comparePorts))
       .toEqual(['1/1/1', '1/1/2', '1/1/10', 'ge-0/0/2', 'ge-0/0/10', 'lag1']);
+  });
+});
+
+describe('sourcePlan', () => {
+  const cloudSwitch = { id: 'd2', name: 'MS-1', type: 'switch', vendor: 'cisco', platform: 'meraki', managementMode: 'cloud', cloudIntegrationId: 'int-1' };
+
+  it('asks a cloud-managed switch\'s provider whether it reports wired clients', async () => {
+    mockForDevice.mockResolvedValueOnce({ label: 'Cisco Meraki "Lab"', supports: (c) => c !== 'wired-clients' });
+    expect((await portView.sourcePlan(cloudSwitch)).sources)
+      .toEqual([{ source: 'cloud', ready: false, note: 'Cisco Meraki "Lab" doesn\'t report wired clients' }]);
+
+    mockForDevice.mockResolvedValueOnce({ label: 'M', supports: () => true });
+    expect((await portView.sourcePlan(cloudSwitch)).sources[0].ready).toBe(true);
+  });
+
+  it('a provider that can\'t be built leaves the cloud to be tried; a direct switch never asks', async () => {
+    mockForDevice.mockRejectedValueOnce(new Error('integration gone'));
+    expect((await portView.sourcePlan(cloudSwitch)).sources[0].ready).toBe(true);
+    await portView.sourcePlan({ ...cloudSwitch, managementMode: 'direct', platform: 'ios-xe' });
+    expect(mockForDevice).toHaveBeenCalledTimes(1);
   });
 });
 

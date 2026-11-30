@@ -3,6 +3,7 @@ const BaseCloudProvider = require('./base-cloud-provider');
 const { redactConfigSecrets } = require('../../utils/config-redact');
 const { CLOUD_PROVIDERS } = require('../../constants/vendors');
 const { parseMerakiNeighbors } = require('../topology/parsers/meraki');
+const { parseMerakiWiredClients } = require('../ports/parsers/cloud-clients');
 const { normalizeMac } = require('../../utils/device-key');
 const logger = require('../../utils/logger');
 
@@ -27,6 +28,7 @@ const logger = require('../../utils/logger');
  *   /organizations/:id/switch/ports/topology/discovery/byDevice, /switch/ports/bySwitch,
  *   /networks/:id/topology/linkLayer                   - LLDP/CDP neighbors and switch port VLANs
  *   /networks/:id/clients?ip=                          - who holds an IP (clients are per network)
+ *   /networks/:id/clients (networks with switches)     - Port Identity: wired clients per switch port
  *   /organizations/:id/assurance/alerts                - health alerts
  *
  * Config-backup semantics: Meraki has no running-config. A "config" is a
@@ -43,7 +45,7 @@ const logger = require('../../utils/logger');
  */
 
 // Largest page each endpoint accepts (spec), capped at 1000.
-const PER_PAGE = { default: 1000, alerts: 300, switchPorts: 50, discovery: 20 };
+const PER_PAGE = { default: 1000, alerts: 300, switchPorts: 50, discovery: 20, clients: 1000 };
 const MAX_PAGES = 200;
 const MAX_REDIRECTS = 3;
 const MAX_RATE_RETRIES = 3;
@@ -220,7 +222,7 @@ class MerakiProvider extends BaseCloudProvider {
   }
 
   supports(capability) {
-    return ['inventory', 'status', 'test', 'config-backup', 'scope-backup', 'topology', 'address-lookup', 'alarms'].includes(capability);
+    return ['inventory', 'status', 'test', 'config-backup', 'scope-backup', 'topology', 'address-lookup', 'alarms', 'wired-clients'].includes(capability);
   }
 
   get orgId() {
@@ -329,8 +331,16 @@ class MerakiProvider extends BaseCloudProvider {
   /**
    * Follow Meraki's Link-header pagination to the end. A reply is a bare
    * array, or `{ items, meta }` on the newer endpoints.
+   *
+   * A list that can't be read to the end (MAX_PAGES, or a next link to a host
+   * the key must not go to) throws, unless `partialOk`: sync releases every
+   * device a successful inventory leaves out, and the alarm mirror clears
+   * every active alarm the active list leaves out, so a cut list must never
+   * pass for a whole one. Only reads that merely add detail pass `partialOk`.
    */
-  async requestAllPages(endpoint, { params = {}, perPage = PER_PAGE.default, context = 'api_call' } = {}) {
+  async requestAllPages(endpoint, {
+    params = {}, perPage = PER_PAGE.default, context = 'api_call', partialOk = false,
+  } = {}) {
     const items = [];
     let url = `${this.baseUrl}${endpoint}`;
     let query = { ...params, perPage };
@@ -341,7 +351,15 @@ class MerakiProvider extends BaseCloudProvider {
       const next = nextLink(headers.link);
       if (!next || !batch.length) break;
       if (!this.trusted(next) || page >= MAX_PAGES) {
-        logger.warn(`Meraki pagination stopped for ${endpoint} after ${items.length} items`);
+        const why = page >= MAX_PAGES ? `after ${MAX_PAGES} pages` : 'at a next-page link to another host';
+        if (!partialOk) {
+          const error = new Error(`Cisco Meraki stopped reading ${endpoint} ${why} (${items.length} items so far), so the list is incomplete`);
+          error.context = context;
+          error.isProviderError = true;
+          error.details = { context, method: 'GET', endpoint };
+          throw error;
+        }
+        logger.warn(`Meraki pagination stopped for ${endpoint} ${why} (${items.length} items)`);
         break;
       }
       url = next;
@@ -752,6 +770,42 @@ class MerakiProvider extends BaseCloudProvider {
   }
 
   // ---------------------------------------------------------------------
+  // Port Identity
+  // ---------------------------------------------------------------------
+
+  /**
+   * Port Identity: wired clients seen in the last `windowMs`, as observations
+   * keyed to their switch's serial (services/ports/parsers/cloud-clients.js).
+   * Clients are listed per network, so every network holding a switch is
+   * asked; one that answers 400/404 has no client tracking and is skipped.
+   * Any other failure fails the read (a partial read would age clients out).
+   */
+  async listWiredClients({ windowMs = 60 * 60 * 1000 } = {}) {
+    const since = new Date(Date.now() - windowMs);
+    // Meraki's timespan is whole seconds, at most 31 days; ask for at least
+    // five minutes, the dashboard's own refresh.
+    const timespan = Math.min(Math.max(Math.ceil(windowMs / 1000), 300), 31 * 24 * 60 * 60);
+    const networks = (await this.listNetworks('port_clients'))
+      .filter((network) => (network.productTypes || []).includes('switch'));
+    const items = [];
+    for (const network of networks) {
+      try {
+        items.push(...await this.requestAllPages(`/networks/${encodeURIComponent(network.id)}/clients`, {
+          // recentDeviceConnections narrows the list where supported; the
+          // parser drops wireless clients either way.
+          params: { timespan, recentDeviceConnections: ['Wired'] },
+          perPage: PER_PAGE.clients,
+          context: 'port_clients',
+        }));
+      } catch (error) {
+        if (error.statusCode !== 400 && error.statusCode !== 404) throw error;
+        logger.debug(`Meraki clients unavailable for network ${network.id}: ${error.message}`);
+      }
+    }
+    return parseMerakiWiredClients(items, since);
+  }
+
+  // ---------------------------------------------------------------------
   // Address lookup
   // ---------------------------------------------------------------------
 
@@ -849,10 +903,13 @@ class MerakiProvider extends BaseCloudProvider {
       perPage: PER_PAGE.alerts,
       context: 'alarms',
     });
+    // Only adds how recent alerts ended; a cut list leaves some of them for
+    // the active list's absence to clear.
     const resolved = await this.requestAllPages(endpoint, {
       params: { active: false, resolved: true, tsStart: new Date(since).toISOString() },
       perPage: PER_PAGE.alerts,
       context: 'alarms',
+      partialOk: true,
     });
 
     const keep = (alert) => alert?.id && !ALARM_SKIP_TYPES.has(alert.type);

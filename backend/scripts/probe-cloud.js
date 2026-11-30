@@ -28,7 +28,9 @@
  * built-in set; pass --get paths. Each reply is written twice:
  *   <name>.json       secrets redacted, identifiers kept (for comparing by eye)
  *   <name>.anon.json  identifiers anonymised too (serials, MACs, ids, names,
- *                     emails, public IPs, locations), ready to become a fixture
+ *                     emails, user names, public IPs, locations), ready to become
+ *                     a fixture; its file name is anonymised the same way
+ * `_summary.json` lists every call; `_summary.anon.json` is the copy to send.
  */
 require('dotenv').config({ quiet: true });
 const fs = require('fs');
@@ -74,11 +76,20 @@ class Anonymiser {
   constructor() {
     this.maps = new Map();
     this.literals = new Map();
+    this.embedded = new Map();
   }
 
   /** Replace this exact string wherever it appears as a value (org or tenant names). */
   addLiteral(value, replacement) {
     if (value) this.literals.set(value, replacement);
+  }
+
+  /** Replace this string also inside other strings (an org id inside API paths). */
+  addEmbedded(value, replacement) {
+    if (value) {
+      this.embedded.set(String(value), replacement);
+      this.literals.set(String(value), replacement);
+    }
   }
 
   replace(kind, value, make) {
@@ -141,6 +152,8 @@ class Anonymiser {
     const known = this.knownSerial(value);
     if (known) return known;
     if (/email/.test(k)) return this.replace('email', value, (n) => `user${n}@example.com`);
+    // An 802.1X or client user name is often a person (Meraki `user`, Central `userName`).
+    if (/^(user|username|user_name)$/.test(k)) return this.replace('user', value, (n) => `user${n}`);
     if (/^(address|latlng|lat|lng|street|city|zip|postal)/.test(k)) return '[anonymised]';
     if (/^(org_name|orgname)$/.test(k)) return this.replace('org', value, (n) => `Org ${n}`);
     // Meraki: dashboard links name the org's shard and ids; enrollment strings are per network.
@@ -152,9 +165,24 @@ class Anonymiser {
     if (/^\d{1,3}(\.\d{1,3}){3}$/.test(value)) return this.ip(value);
     // IPv6 link-local addresses embed the MAC (EUI-64), also inside lists like "a/24,fe80::.../64",
     // and ids are embedded in paths (stream channels: /sites/<site id>/stats/devices).
-    return value
-      .replace(/fe80:[0-9a-f:]+/gi, 'fe80::1')
-      .replace(/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/gi, (id) => this.uuid(id));
+    return this.text(value.replace(/fe80:[0-9a-f:]+/gi, 'fe80::1'));
+  }
+
+  /**
+   * Identifiers inside free text (API paths, file names): UUIDs, Meraki
+   * network/template ids (L_/N_ + digits) and serials (Qxxx-xxxx-xxxx),
+   * serials learnt from the replies, and the embedded literals.
+   */
+  text(value) {
+    let out = String(value)
+      .replace(/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/gi, (id) => this.uuid(id))
+      .replace(/\b[LN]_\d{5,}\b/g, (id) => this.replace('meraki-network', id, (n) => `${id[0]}_${String(n).padStart(6, '0')}`))
+      .replace(/\bQ[0-9A-Z]{3}-[0-9A-Z]{4}-[0-9A-Z]{4}\b/g, (serial) => this.serial(serial));
+    for (const serial of this.maps.get('serial')?.keys() || []) {
+      if (serial.length >= 6 && out.includes(serial)) out = out.split(serial).join(this.serial(serial));
+    }
+    for (const [from, to] of this.embedded) out = out.split(from).join(to);
+    return out;
   }
 
   walk(node, key = '') {
@@ -231,6 +259,7 @@ async function merakiPlan(provider, probe, anonymiser) {
   const org = provider.orgPath;
   const list = (data) => (Array.isArray(data) ? data : (Array.isArray(data?.items) ? data.items : []));
 
+  anonymiser.addEmbedded(provider.orgId, '100001');
   const orgs = list(await probe('organizations', '/organizations'));
   orgs.forEach((o, i) => anonymiser.addLiteral(o?.name, `Org ${i + 1}`));
   const identity = await probe('identity', '/administered/identities/me');
@@ -256,9 +285,12 @@ async function merakiPlan(provider, probe, anonymiser) {
   await probe('alert-types', `${org}/assurance/alerts/taxonomy/types`);
   for (const [key, { path: section }] of Object.entries(SECTIONS.ORG_SECTIONS)) await probe(`org-${key}`, `${org}/${section}`);
 
-  for (const network of networks.slice(0, 3)) {
+  // Up to three networks, those with switches first (Port Identity's wired clients).
+  const hasSwitch = (n) => (n?.productTypes || []).includes('switch');
+  const picked = [...networks].sort((a, b) => Number(hasSwitch(b)) - Number(hasSwitch(a))).slice(0, 3);
+  for (const [index, network] of picked.entries()) {
     const base = `/networks/${network.id}`;
-    const name = `network-${network.id}`;
+    const name = `network-${index + 1}`;
     await probe(name, base);
     const sections = { ...SECTIONS.NETWORK_SECTIONS.all };
     for (const type of network.productTypes || []) Object.assign(sections, SECTIONS.NETWORK_SECTIONS[type] || {});
@@ -276,10 +308,11 @@ async function merakiPlan(provider, probe, anonymiser) {
     }
     await probe(`${name}-linkLayer`, `${base}/topology/linkLayer`);
     const clients = list(await probe(`${name}-clients`, `${base}/clients`, { perPage: 10, timespan: 86400 }));
-    clients.forEach((c, i) => {
-      anonymiser.addLiteral(c?.description, `Client ${i + 1}`);
-      anonymiser.addLiteral(c?.user, `user${i + 1}`);
-    });
+    // The read Port Identity makes (meraki.provider.js listWiredClients).
+    const wired = hasSwitch(network)
+      ? list(await probe(`${name}-clients-wired`, `${base}/clients`, { perPage: 50, timespan: 3600, recentDeviceConnections: ['Wired'] }))
+      : [];
+    [...clients, ...wired].forEach((c, i) => anonymiser.addLiteral(c?.description, `Client ${i + 1}`));
   }
 
   for (const productType of ['switch', 'wireless', 'appliance']) {
@@ -400,18 +433,30 @@ async function main() {
 
   for (const { data } of captured) anonymiser.learn(data);
   for (const { file, data } of captured) {
-    fs.writeFileSync(path.join(args.out, `${file}.anon.json`), `${JSON.stringify(anonymiser.walk(data), null, 2)}\n`);
+    const anonFile = anonymiser.text(file).replace(/[^A-Za-z0-9._-]/g, '_');
+    fs.writeFileSync(path.join(args.out, `${anonFile}.anon.json`), `${JSON.stringify(anonymiser.walk(data), null, 2)}\n`);
   }
   fs.writeFileSync(path.join(args.out, '_summary.json'), `${JSON.stringify(summary, null, 2)}\n`);
+  const anonSummary = summary.map((entry) => ({
+    ...entry,
+    name: anonymiser.text(entry.name),
+    endpoint: anonymiser.text(entry.endpoint || ''),
+    ...(entry.error && { error: anonymiser.text(entry.error) }),
+  }));
+  fs.writeFileSync(path.join(args.out, '_summary.anon.json'), `${JSON.stringify(anonSummary, null, 2)}\n`);
   console.log(`\n${summary.filter((s) => s.ok).length}/${summary.length} succeeded. Output: ${args.out}`);
 }
 
-main()
-  .catch((error) => {
-    console.error(error.message);
-    process.exitCode = 1;
-  })
-  .finally(async () => {
-    await disconnectDatabase().catch(() => {});
-    await disconnectRedis().catch(() => {});
-  });
+if (require.main === module) {
+  main()
+    .catch((error) => {
+      console.error(error.message);
+      process.exitCode = 1;
+    })
+    .finally(async () => {
+      await disconnectDatabase().catch(() => {});
+      await disconnectRedis().catch(() => {});
+    });
+}
+
+module.exports = { Anonymiser };

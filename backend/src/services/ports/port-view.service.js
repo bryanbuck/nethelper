@@ -17,6 +17,7 @@ const { findPort } = require('../topology/vlan-membership');
 const aging = require('./client-aging');
 const portClientService = require('./port-client.service');
 const { clientSourcePlan } = require('./client-sources');
+const CloudProviderFactory = require('../cloud-providers/cloud-provider-factory');
 const watchedDevices = require('../watched-device.service');
 const logger = require('../../utils/logger');
 
@@ -105,6 +106,7 @@ class PortViewService {
       select: {
         id: true, name: true, type: true, vendor: true, platform: true, managementMode: true,
         model: true, ipAddress: true, apiCredentialId: true, sshClientReads: true,
+        cloudIntegrationId: true,
       },
     });
     if (!device) throw new PortError('Device not found', 404);
@@ -113,10 +115,25 @@ class PortViewService {
 
   /**
    * What a client read of this switch would try (`clientSourcePlan`): whether
-   * its platform has a reader, and per source whether it is configured.
+   * its platform has a reader, and per source whether it is configured
+   * (for the cloud: whether its provider reports wired clients).
    */
-  sourcePlan(device) {
-    return clientSourcePlan(device, { hasCredential: !!device.apiCredentialId });
+  async sourcePlan(device) {
+    return clientSourcePlan(device, {
+      hasCredential: !!device.apiCredentialId,
+      cloudClients: await this.cloudClientSupport(device),
+    });
+  }
+
+  /** `{ supported, label }` for a cloud-managed device's provider, or null when unknown. */
+  async cloudClientSupport(device) {
+    if (device.managementMode !== 'cloud') return null;
+    try {
+      const provider = await CloudProviderFactory.forDevice(device);
+      return { supported: provider.supports('wired-clients'), label: provider.label };
+    } catch {
+      return null; // no usable integration: the read will say why
+    }
   }
 
   /**
@@ -206,7 +223,7 @@ class PortViewService {
       device: {
         id: device.id, name: device.name, type: device.type, vendor: device.vendor, platform: device.platform, managementMode: device.managementMode,
       },
-      sources: this.sourcePlan(device),
+      sources: await this.sourcePlan(device),
       intervalMs: portClientService.intervalMs,
       collection: { ...portClientService.collection },
       lastSuccessAt,

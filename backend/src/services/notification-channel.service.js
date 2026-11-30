@@ -56,6 +56,10 @@ const MAX_ALARM_NAMES = 50;
 const KNOWN_ALARM_NAMES = [
   { provider: 'aruba_central', name: 'Port Flap' },
   { provider: 'juniper_mist', name: 'Port flap' },
+  // Meraki assurance alert titles from the examples in Cisco's API spec
+  // (v1.76); the real titles are among what first contact must confirm.
+  { provider: 'cisco_meraki', name: 'CRC errors detected' },
+  { provider: 'cisco_meraki', name: 'Low power mode' },
 ];
 const CACHE_TTL_MS = 60 * 1000;
 const JOB_OPTIONS = { attempts: 3, backoff: { type: 'exponential', delay: 10000 }, removeOnComplete: 100, removeOnFail: 100 };

@@ -64,7 +64,7 @@ describe('MerakiProvider: setup', () => {
 
   test('claims what it does, and not events or writes', async () => {
     const provider = make();
-    for (const capability of ['inventory', 'status', 'test', 'config-backup', 'scope-backup', 'topology', 'address-lookup', 'alarms']) {
+    for (const capability of ['inventory', 'status', 'test', 'config-backup', 'scope-backup', 'topology', 'address-lookup', 'alarms', 'wired-clients']) {
       expect(provider.supports(capability)).toBe(true);
     }
     expect(provider.supports('events')).toBe(false);
@@ -96,11 +96,36 @@ describe('MerakiProvider: transport', () => {
     expect(axios.mock.calls[1][0].params).toBeUndefined(); // the link carries the cursor
   });
 
-  test('a next link on another site is not followed', async () => {
+  test('a next link on another site is not followed, and the cut list is an error', async () => {
     axios.mockResolvedValue({ status: 200, data: [{ serial: 'Q1' }], headers: { link: '<https://evil.example/api/v1/x>; rel=next' } });
-    const items = await make().requestAllPages(`${ORG}/devices`);
-    expect(items).toHaveLength(1);
+    await expect(make().requestAllPages(`${ORG}/devices`)).rejects.toMatchObject({
+      isProviderError: true, message: expect.stringMatching(/incomplete/),
+    });
     expect(axios).toHaveBeenCalledTimes(1);
+
+    axios.mockClear();
+    expect(await make().requestAllPages(`${ORG}/devices`, { partialOk: true })).toHaveLength(1);
+    expect(axios).toHaveBeenCalledTimes(1);
+  });
+
+  test('a list longer than the page guard fails instead of coming back short', async () => {
+    let n = 0;
+    axios.mockImplementation(async () => {
+      n += 1;
+      return { status: 200, data: [{ serial: `Q${n}` }], headers: { link: `<${BASE}${ORG}/inventory/devices?startingAfter=Q${n}>; rel=next` } };
+    });
+    await expect(make().requestAllPages(`${ORG}/inventory/devices`)).rejects.toThrow(/after 200 pages/);
+    expect(axios).toHaveBeenCalledTimes(200);
+  });
+
+  test('a cut inventory fails the sync rather than releasing devices', async () => {
+    serve({
+      [`${ORG}/inventory/devices`]: { __raw: { status: 200, data: spec.inventory, headers: { link: '<https://evil.example/next>; rel=next' } } },
+      [`${ORG}/devices`]: spec.devices,
+      [`${ORG}/devices/availabilities`]: spec.availabilities,
+      [`${ORG}/networks`]: spec.networks,
+    });
+    await expect(make().listInventory()).rejects.toThrow(/incomplete/);
   });
 
   test('a redirect to the organization\'s shard is followed with the key', async () => {
@@ -449,6 +474,54 @@ describe('MerakiProvider: topology', () => {
     expect(parseAllowedVlans('all')).toEqual({ all: true, ids: [] });
     expect(parseAllowedVlans('1, 3,5-7,bogus,9-4')).toEqual({ all: false, ids: [1, 3, 5, 6, 7] });
     expect(parseAllowedVlans(null)).toEqual({ all: false, ids: [] });
+  });
+});
+
+describe('MerakiProvider: wired clients (Port Identity)', () => {
+  const now = Date.now();
+  const recent = Math.floor(now / 1000) - 120;
+  const stale = Math.floor(now / 1000) - 3 * 60 * 60;
+  const wired = () => [
+    { ...spec.wiredClients[0], lastSeen: recent },
+    { ...spec.wiredClients[1], lastSeen: stale },
+    ...spec.clients, // a wireless client and one without a switch: left out
+  ];
+
+  test('asks only networks with switches, for wired clients in the window', async () => {
+    serve({ [`${ORG}/networks`]: spec.networks, '/networks/N_1/clients': wired() });
+    const list = await make().listWiredClients({ windowMs: 60 * 60 * 1000 });
+
+    const calls = axios.mock.calls.filter(([c]) => c.url.endsWith('/clients'));
+    expect(calls.map(([c]) => c.url.replace(BASE, ''))).toEqual(['/networks/N_1/clients']); // N_2 is wireless only
+    expect(calls[0][0].params).toMatchObject({ timespan: 3600, recentDeviceConnections: ['Wired'], perPage: 1000 });
+
+    expect(list).toHaveLength(2);
+    expect(list[0]).toMatchObject({
+      switch: { serial: 'Q555-5555-5555', mac: '01:23:45:67:ab:cd', name: 'Example Switch' },
+      port: '7', mac: '00:1b:63:84:45:e6', ip: '10.0.0.61', hostname: 'PRINTER-2F', username: null, vlan: 20,
+      vendor: 'Apple', present: true, seenAt: new Date(recent * 1000), firstSeen: new Date(1764370000 * 1000),
+      profile: { category: 'Printer', vendor: 'Apple', source: 'Cisco Meraki' }, sources: ['cloud-wired'],
+    });
+    // Last seen before the window, and Meraki says offline. A randomised MAC
+    // names no vendor, and a MAC is no hostname.
+    expect(list[1]).toMatchObject({ port: '8', present: false, hostname: null, username: 'jdoe', vendor: null });
+  });
+
+  test('a network without client tracking is skipped; any other failure fails the read', async () => {
+    const networks = [...spec.networks, { id: 'N_3', name: 'Cams', productTypes: ['switch', 'camera'] }];
+    serve({ [`${ORG}/networks`]: networks, '/networks/N_1/clients': wired(), '/networks/N_3/clients': apiError(400) });
+    expect(await make().listWiredClients()).toHaveLength(2);
+
+    serve({ [`${ORG}/networks`]: networks, '/networks/N_1/clients': wired(), '/networks/N_3/clients': apiError(500) });
+    await expect(make().listWiredClients()).rejects.toMatchObject({ statusCode: 500 });
+  });
+
+  test('the window is whole seconds, between five minutes and 31 days', async () => {
+    serve({ [`${ORG}/networks`]: spec.networks, '/networks/N_1/clients': [] });
+    await make().listWiredClients({ windowMs: 1000 });
+    await make().listWiredClients({ windowMs: 90 * 24 * 60 * 60 * 1000 });
+    const spans = axios.mock.calls.filter(([c]) => c.url.endsWith('/clients')).map(([c]) => c.params.timespan);
+    expect(spans).toEqual([300, 31 * 24 * 60 * 60]);
   });
 });
 

@@ -1,6 +1,6 @@
 # Cisco Meraki integration (preview)
 
-**Status (2026-11-10): built from Cisco's API documentation, never run against a real Meraki organization.**
+**Status (2026-11-10, updated 2026-11-29): built from Cisco's API documentation, never run against a real Meraki organization.**
 It lives on the `wip/meraki` branch and is not part of any release. Tests use
 reply shapes taken from Cisco's OpenAPI spec (v1.76), and the same code was
 exercised against a local mock server; neither proves it against real gear.
@@ -20,10 +20,14 @@ The integration **only reads**. NetHelper never changes anything in Meraki.
 | Network Map | `/switch/ports/topology/discovery/byDevice`, `/switch/ports/bySwitch`, `/networks/{id}/topology/linkLayer` | LLDP/CDP neighbors, and switch port VLANs for the VLAN overlay |
 | Cloud alarms | `/organizations/{id}/assurance/alerts` | Active and recently resolved health alerts. "Unreachable device" is left out (NetHelper records offline itself) |
 | "Who has this address?" | `/devices`, `/networks/{id}/clients?ip=` | Clients are listed per network, so at most 20 networks are asked, nearest first |
+| What's plugged into each switch port (Ports tab) | `/networks/{id}/clients` for every network with a switch | Wired clients seen within two collection intervals (an hour by default), with IP, VLAN, hostname, user name and Meraki's device-type guess. Meraki only knows the client's most recent switch port. One request (or more, for over 1000 clients) per network every collection |
+| Notification filter | | Settings → Notifications suggests two Meraki alert names from Cisco's examples until real ones have been seen |
 
 Not available: live port state, an event stream (Meraki only offers webhooks,
 which need a public endpoint), a config-in-sync indicator, device credentials
 or SSH (Meraki devices have no local management NetHelper can use).
+
+A list NetHelper reads for sync, status or alarms that can't be read to the end (over 200 pages, or a next-page link to another host) fails the whole read rather than coming back short: a short device list would make NetHelper release the missing devices.
 
 Rate limit: Meraki allows 10 requests a second per organization, shared by
 every API client. NetHelper sends at most 5 a second, one at a time, and waits
@@ -53,7 +57,9 @@ the organization, and Docker on the host.
 3. In NetHelper: Settings → Cloud Integrations → Add → **Cisco Meraki (preview)**.
    Pick the region, paste the key and the organization ID, Save, then **Test**.
 4. Sync devices (Devices page), then try: Config Backups (a device, and Cloud
-   scopes → Run), the Network Map (Refresh), Activity, and a device page.
+   scopes → Run), the Network Map (Refresh), Activity, a device page, and a
+   switch's **Ports** tab (**Read now**; Port Identity collection must be on
+   under Settings → Data collection).
 
 ### What to check
 
@@ -65,6 +71,9 @@ the organization, and Docker on the host.
   twice with no change: is it reported as unchanged?
 - Does the map draw the links you expect?
 - Do Meraki health alerts appear in Activity?
+- On a switch's Ports tab: are the connected devices on the right ports, with
+  the right IP and VLAN? Does a device you unplug go away after a collection
+  or two?
 
 ### What to send back
 
@@ -78,10 +87,12 @@ docker compose cp backend:/tmp/meraki-probe ./meraki-probe
 
 Each reply is saved twice: `<name>.json` (secrets already replaced) and
 `<name>.anon.json` (serials, MACs, names, addresses and public IPs replaced
-too). Please send the **`.anon.json`** files and `_summary.json` **privately**
-(email, not a public GitHub issue), and look through them first: the
-anonymiser was written for other vendors and may miss something Meraki-specific
-(network IDs and client usernames are the likely ones).
+too). Please send the **`.anon.json`** files and `_summary.anon.json` **privately**
+(email, not a public GitHub issue), and look through them first. The
+anonymiser replaces Meraki network IDs, serials and the organization ID (also
+inside paths and file names), client user names and the names people typed,
+but it hasn't seen a real Meraki reply either. `_summary.json` and the plain
+`.json` files keep the real identifiers: they are for you, not for sending.
 
 ## What first contact has to confirm
 
@@ -116,13 +127,22 @@ Guesses the code makes because the spec does not say:
     hosts on the same domain as the configured API host.
 11. **Unassigned inventory**: spare devices sync as offline devices with no
     site. Is that useful or noise?
+12. **Wired clients**: whether `recentDeviceConnections[]=Wired` filters the
+    client list (the parser drops wireless clients either way), what
+    `switchport` looks like on a stack or an uplink, whether `description` is
+    the hostname, and whether `status` stays `Online` while a quiet client is
+    still plugged in.
+13. **Alert names**: the two suggested in Settings → Notifications ("CRC errors
+    detected", "Low power mode") are Cisco's examples; which titles real
+    organizations raise.
 
 ## Design notes
 
 - Provider: `backend/src/services/cloud-providers/meraki.provider.js`
   (capabilities `inventory`, `status`, `test`, `config-backup`, `scope-backup`,
-  `topology`, `address-lookup`, `alarms`). Topology parser:
-  `services/topology/parsers/meraki.js`.
+  `topology`, `address-lookup`, `alarms`, `wired-clients`). Topology parser:
+  `services/topology/parsers/meraki.js`; wired clients
+  `services/ports/parsers/cloud-clients.js` `parseMerakiWiredClients`.
 - Devices are `vendor: cisco`, `platform: meraki`, `managementMode: cloud`. The
   `cisco/meraki` transport row has no direct transports, so nothing ever tries
   SSH or a device credential.
