@@ -40,6 +40,9 @@ const logger = require('../../utils/logger');
  */
 
 const PAGE_LIMIT = 1000; // Mist caps `limit` at 1000 (default 100)
+// Page guard for every paged read: 100 pages of 1000. Hitting it is an error
+// unless the caller passes partialOk (requestAllPages, searchAll).
+const MAX_PAGES = 100;
 
 // Device stats fields sync reads. Without `fields` the reply leaves out
 // config_status; `fields=*` adds everything (interface tables, clients) and
@@ -199,8 +202,12 @@ class MistProvider extends BaseCloudProvider {
    * Follow Mist's page/limit pagination to completion. The inventory endpoint
    * became paginated in early 2026 (default 100), so a single unpaginated call
    * would silently truncate large orgs.
+   *
+   * A list longer than MAX_PAGES throws, unless `partialOk`: sync releases
+   * every device a successful inventory leaves out, so a cut list must never
+   * pass for a whole one. Only reads that merely add detail pass `partialOk`.
    */
-  async requestAllPages(endpoint, { params = {}, context = 'api_call' } = {}) {
+  async requestAllPages(endpoint, { params = {}, context = 'api_call', partialOk = false } = {}) {
     const items = [];
     let page = 1;
     for (;;) {
@@ -212,11 +219,11 @@ class MistProvider extends BaseCloudProvider {
       const batch = Array.isArray(data) ? data : (data.results || []);
       items.push(...batch);
       if (batch.length < PAGE_LIMIT) break;
-      page += 1;
-      if (page > 100) {
-        logger.warn(`Mist pagination stopped at page 100 for ${endpoint} (${items.length} items)`);
+      if (page >= MAX_PAGES) {
+        this.pagingStopped(endpoint, `after ${MAX_PAGES} pages`, items.length, context, partialOk);
         break;
       }
+      page += 1;
     }
     return items;
   }
@@ -224,21 +231,35 @@ class MistProvider extends BaseCloudProvider {
   /**
    * Follow a search endpoint's `next` link (search_after paging; the search
    * endpoints ignore `page`). `next` is a path on the same host; anything
-   * else is refused so the token never goes elsewhere.
+   * else is refused so the token never goes elsewhere. A search that can't be
+   * followed to the end throws, unless `partialOk` (see requestAllPages).
    */
-  async searchAll(endpoint, { params = {}, context = 'api_call' } = {}) {
+  async searchAll(endpoint, { params = {}, context = 'api_call', partialOk = false } = {}) {
     const items = [];
     let data = await this.request('GET', endpoint, { params: { ...params, limit: PAGE_LIMIT }, context });
     for (let pages = 1; ; pages++) {
       items.push(...(data?.results || []));
       if (!data?.next) break;
-      if (!/^\/api\/v1\//.test(data.next) || pages >= 100) {
-        logger.warn(`Mist search paging stopped for ${endpoint} after ${items.length} results`);
+      if (!/^\/api\/v1\//.test(data.next) || pages >= MAX_PAGES) {
+        const why = pages >= MAX_PAGES ? `after ${MAX_PAGES} pages` : 'at a next link outside the API';
+        this.pagingStopped(endpoint, why, items.length, context, partialOk);
         break;
       }
       data = await this.request('GET', data.next, { context });
     }
     return items;
+  }
+
+  /** A list that couldn't be read to the end: an error, or a warning when `partialOk`. */
+  pagingStopped(endpoint, why, count, context, partialOk) {
+    if (!partialOk) {
+      const error = new Error(`Juniper Mist stopped reading ${endpoint} ${why} (${count} items so far), so the list is incomplete`);
+      error.context = context;
+      error.isProviderError = true;
+      error.details = { context, method: 'GET', endpoint };
+      throw error;
+    }
+    logger.warn(`Mist paging stopped for ${endpoint} ${why} (${count} items)`);
   }
 
   /**
@@ -313,9 +334,11 @@ class MistProvider extends BaseCloudProvider {
     try {
       // `type` defaults to `ap` on this endpoint — without type=all we would
       // silently sync only access points.
+      // Enrichment only: a cut list leaves some devices without live IP/firmware.
       const stats = await this.requestAllPages(`/api/v1/orgs/${this.orgId}/stats/devices`, {
         params: { type: 'all', fields: STATS_FIELDS.join(',') },
         context: 'device_stats',
+        partialOk: true,
       });
       for (const stat of stats) {
         if (stat.mac) statsByMac.set(stat.mac.toLowerCase(), stat);

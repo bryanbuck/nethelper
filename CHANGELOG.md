@@ -4,6 +4,9 @@ All notable changes to NetHelper. Versions follow [Semantic Versioning](https://
 
 ## [Unreleased]
 
+### Fixed
+- **Juniper Mist: a list too long to read to the end now fails instead of coming back short.** Mist reads stopped quietly after 100 pages (100,000 items). For the device inventory that could make a sync treat the rest of the org as removed and release those devices. Inventory, status, neighbors, wired clients, alarms and scope backups now fail with a clear error at that point; only the device stats that add IP and firmware to a sync still take what they got.
+
 ## [0.9.1-beta.3] — 2026-11-29
 
 ### Added

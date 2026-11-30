@@ -137,14 +137,48 @@ describe('provider bulk reads', () => {
     expect(ports(table.get(serialOf(mist.inventory, 'JNEX-01')))).toHaveLength(2);
   });
 
-  test('Mist: a `next` that is not a path on the same API is not followed', async () => {
+  test('Mist: a `next` that is not a path on the same API is not followed, and the read fails', async () => {
     axios.mockImplementation(async ({ url }) => (url.endsWith('/stats/devices')
       ? { data: [] }
       : { data: { results: [], next: 'https://elsewhere.example/api/v1/x' } }));
 
-    await mistProvider().listNeighbors();
-
+    await expect(mistProvider().listNeighbors()).rejects.toMatchObject({
+      isProviderError: true, message: expect.stringMatching(/outside the API.*incomplete/),
+    });
     expect(axios).toHaveBeenCalledTimes(2);
+  });
+
+  test('Mist: a list longer than the page guard fails instead of coming back short', async () => {
+    const full = Array.from({ length: 1000 }, (_, i) => ({ serial: `S${i}` }));
+    axios.mockResolvedValue({ data: full });
+    await expect(mistProvider().requestAllPages('/api/v1/orgs/o/inventory')).rejects.toThrow(/after 100 pages/);
+    expect(axios).toHaveBeenCalledTimes(100);
+
+    axios.mockClear();
+    expect(await mistProvider().requestAllPages('/api/v1/orgs/o/stats/devices', { partialOk: true })).toHaveLength(100 * 1000);
+
+    axios.mockReset();
+    axios.mockResolvedValue({ data: { results: [{ id: 1 }], next: '/api/v1/orgs/o/alarms/search?search_after=x' } });
+    await expect(mistProvider().searchAll('/api/v1/orgs/o/alarms/search')).rejects.toThrow(/after 100 pages/);
+    expect(axios).toHaveBeenCalledTimes(100);
+  });
+
+  test('Mist: a cut inventory fails the sync; cut device stats only lose enrichment', async () => {
+    const full = Array.from({ length: 1000 }, (_, i) => ({ serial: `S${i}`, mac: `00000000${String(i).padStart(4, '0')}` }));
+    axios.mockImplementation(async ({ url }) => {
+      if (url.endsWith('/orgs/o/inventory')) return { data: full };
+      if (url.endsWith('/orgs/o/sites')) return { data: [] };
+      return { data: [] };
+    });
+    await expect(mistProvider().listInventory()).rejects.toThrow(/inventory after 100 pages/);
+
+    axios.mockReset();
+    axios.mockImplementation(async ({ url }) => {
+      if (url.endsWith('/orgs/o/inventory')) return { data: [{ serial: 'S1', mac: '000000000001', type: 'switch' }] };
+      if (url.endsWith('/orgs/o/stats/devices')) return { data: full };
+      return { data: [] };
+    });
+    expect(await mistProvider().listInventory()).toHaveLength(1);
   });
 
   test('Central: the inventory names the sites, then one v1 topology read per site', async () => {
