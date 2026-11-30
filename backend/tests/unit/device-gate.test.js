@@ -123,3 +123,30 @@ describe('mapPool', () => {
     expect(await mapPool([], 4, async () => 1)).toEqual([]);
   });
 });
+
+describe('device API status recording', () => {
+  const { DeviceGate } = require('../../src/utils/device-gate');
+  const svc = require('../../src/services/connection-test.service');
+  let spy;
+  beforeEach(() => { spy = jest.spyOn(svc, 'recordDeviceTest').mockResolvedValue(); });
+  afterEach(() => spy.mockRestore());
+
+  test('records success, throttles repeats, writes a changed outcome at once', async () => {
+    const g = new DeviceGate({ limit: 2 });
+    const d = { id: 'd1' };
+    await g.run(d, async () => 1);
+    await g.run(d, async () => 2);
+    expect(spy).toHaveBeenCalledTimes(1);
+    expect(spy.mock.calls[0][1].success).toBe(true);
+    await expect(g.run(d, async () => { throw new Error('boom'); })).rejects.toThrow('boom');
+    expect(spy).toHaveBeenCalledTimes(2);
+    expect(spy.mock.calls[1][1]).toMatchObject({ success: false, message: 'boom' });
+  });
+
+  test('no id or record:false writes nothing', async () => {
+    const g = new DeviceGate({ limit: 2 });
+    await g.run({ ipAddress: '10.0.0.1' }, async () => 1);
+    await g.run({ id: 'd2' }, async () => 1, { record: false });
+    expect(spy).not.toHaveBeenCalled();
+  });
+});

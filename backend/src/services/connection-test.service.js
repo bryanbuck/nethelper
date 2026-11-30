@@ -48,7 +48,7 @@ async function testDeviceConnection(device, credentials) {
       // AOS-CX's login..logout is a short-lived session like any other (the
       // device gate); Junos' testConnection takes its slot in withSession.
       result = deviceAPI instanceof CXSwitchAPI
-        ? await deviceGate.run(device, () => deviceAPI.testConnection())
+        ? await deviceGate.run(device, () => deviceAPI.testConnection(), { record: false })
         : await deviceAPI.testConnection();
 
       // NETCONF is off on this Junos device: not a failure, just means the

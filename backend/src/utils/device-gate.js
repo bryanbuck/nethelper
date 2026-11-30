@@ -27,6 +27,33 @@ class DeviceGate {
     this.gates = new Map();
     this.waited = 0;
     this.forced = 0;
+    // deviceId -> { at, success }: when a session's outcome was last stored on the device.
+    this.recorded = new Map();
+    this.recordIntervalMs = num(process.env.DEVICE_API_STATUS_MIN_INTERVAL_MS, 60000);
+  }
+
+  /**
+   * Store a session's outcome as the device's API status (Device.api*), so the
+   * Devices table shows when the API was last used, not only last tested.
+   * At most one write per device per recordIntervalMs, unless the outcome
+   * changed. Fire-and-forget; never throws.
+   */
+  record(device, success, error, elapsedMs) {
+    const id = device?.id;
+    if (!id) return;
+    const now = Date.now();
+    const last = this.recorded.get(id);
+    if (last && last.success === success && now - last.at < this.recordIntervalMs) return;
+    if (this.recorded.size > 5000) this.recorded.clear();
+    this.recorded.set(id, { at: now, success });
+    try {
+      const { recordDeviceTest } = require('../services/connection-test.service');
+      // A whole session (a backup, say) is not a latency: keep the response time to short ones.
+      const result = { success, message: error?.message, responseTime: elapsedMs < 10000 ? elapsedMs : null };
+      Promise.resolve(recordDeviceTest(id, result)).catch(() => {});
+    } catch (e) {
+      logger.debug(`device-gate: could not record API status: ${e.message}`);
+    }
   }
 
   keyFor(device) {
@@ -83,13 +110,19 @@ class DeviceGate {
     if (gate.active <= 0) this.gates.delete(key);
   }
 
-  /** Run fn holding one of the device's session slots. No key (no id or IP): not gated. */
-  async run(device, fn) {
+  /** Run fn holding one of the device's session slots. No key (no id or IP): not gated. Records the outcome as the device's API status unless `record: false` (a caller that stores its own result). */
+  async run(device, fn, { record = true } = {}) {
     const key = this.keyFor(device);
     if (!key) return fn();
     await this.acquire(key);
+    const started = Date.now();
     try {
-      return await fn();
+      const result = await fn();
+      if (record) this.record(device, true, null, Date.now() - started);
+      return result;
+    } catch (error) {
+      if (record) this.record(device, false, error, Date.now() - started);
+      throw error;
     } finally {
       this.release(key);
     }

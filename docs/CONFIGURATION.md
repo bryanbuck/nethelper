@@ -93,6 +93,7 @@ Production writes JSON logs to stdout. Values under secret-looking keys (passwor
 | `CX_REST_TIMEOUT` | `30000` | Milliseconds an AOS-CX REST request may take before it fails (login and logout at most 15000). |
 | `DEVICE_SESSION_LIMIT` | `2` | Short-lived sessions (AOS-CX REST, NETCONF, SSH) NetHelper holds on one device at the same time, across config backups, topology, port clients and polls (1–16). A further read waits its turn, so a switch with few login slots is not filled by NetHelper alone. The live monitor's standing session is not counted. |
 | `DEVICE_SESSION_MAX_WAIT_MS` | `120000` | Milliseconds a read waits for one of those slots before it goes ahead anyway (and logs a warning), so one session that never returns can't block every later read of that device. |
+| `DEVICE_API_STATUS_MIN_INTERVAL_MS` | `60000` | Every direct session (poll, backup, topology, port read) stores its outcome as the device's API status, so the Devices column shows when the API was last used, not only last tested. At most one write per device per this many milliseconds; a change between success and failure is written at once. |
 
 ### Live port/PoE state
 
