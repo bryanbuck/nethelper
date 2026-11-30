@@ -89,6 +89,43 @@ export function connectedText(c) {
   return `${c.deviceName} · ${c.portLabel || c.port}`
 }
 
+const samePort = (a, b) => String(a || '').toLowerCase() === String(b || '').toLowerCase()
+
+/**
+ * The Overview's "Moved here from ..." line: the newest port move
+ * (`lastMove` from GET /devices/:id), shown only while the device is still
+ * on the port it moved to. "Sw-CoreA 1/1/23" for another switch, "port
+ * 1/1/23" on the same one. null when there is nothing to say.
+ */
+export function moveInfo(lastMove, connected) {
+  if (!lastMove?.from || !lastMove.to || !connected || connected.state === 'gone') return null
+  if (lastMove.to.switchId !== connected.deviceId || !samePort(lastMove.to.port, connected.port)) return null
+  const { from } = lastMove
+  const fromText = from.switchId === lastMove.to.switchId ? `port ${from.port}` : `${from.switchName} ${from.port}`
+  return { from: fromText, vlan: from.vlan ?? null, at: lastMove.at }
+}
+
+/**
+ * The Overview's note when the switch port a watched device is on gave no
+ * address (or only the device's own, e.g. from a router's stale ARP entry)
+ * and its known one doesn't answer: after a move to another subnet,
+ * NetHelper keeps pinging the old IP until a switch it reads (the VLAN's
+ * router, or DHCP snooping) or the cloud reports the new one. null otherwise.
+ */
+export function addressUnknownInfo(device, connected) {
+  if (!connected || connected.state === 'gone') return null
+  if (connected.ip && connected.ip !== device?.ipAddress) return null
+  if (!device || device.pingStatus === 'online') return null
+  const where = `${connected.deviceName} ${connected.portLabel || connected.port}`
+  return {
+    title: `Its address on ${where} isn't known`,
+    text: 'None of the switches NetHelper reads has a current entry for this MAC in its ARP or DHCP snooping tables, and the cloud ' +
+      `doesn't report one, so NetHelper keeps pinging ${device.ipAddress || 'its last address'}. ` +
+      'If the switch that routes this VLAN is cloud-managed, turn on "Also read its own tables over SSH" on its Ports tab; ' +
+      'or turn on DHCP snooping for the VLAN on the access switch.'
+  }
+}
+
 // LLDP/CDP capability names as people say them (backend topology/neighbor.js caps()).
 const CAPABILITY_LABELS = { telephone: 'phone', station: 'end station', 'wlan-ap': 'access point', bridge: 'bridge', router: 'router' }
 

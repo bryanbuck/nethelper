@@ -207,6 +207,10 @@ model Device {
   // port link/PoE changes become DeviceEvent rows. Read-only, so it is allowed
   // on cloud-managed devices too when they have an IP and a device credential.
   liveMonitoring Boolean @default(false)
+  // Port Identity only: also read a cloud-managed switch's own tables (MAC,
+  // ARP, DHCP snooping) over SSH with its device credential. Off by default:
+  // a cloud-managed device is otherwise never SSHed.
+  sshClientReads Boolean @default(false)
 
   firmwareVersion String?
   // Boot images as the device last reported them (utils/firmware-images.js):

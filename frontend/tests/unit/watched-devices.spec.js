@@ -2,7 +2,7 @@ import { describe, it, expect } from 'vitest'
 import { createRequire } from 'node:module'
 import {
   WATCHED_TYPE, WATCHED_CATEGORIES, DEVICE_CLASSES, WATCHED_OFFLINE_RULE, WATCHED_CATEGORY_INFO,
-  categoryInfo, guessCategory, uptimeInfo, isWatched, connectedText, announcedAs,
+  categoryInfo, guessCategory, uptimeInfo, isWatched, connectedText, announcedAs, moveInfo, addressUnknownInfo,
   ALERT_DELAYS, ALERT_DELAY_OPTIONS, RULE_DELAY, delayToPicker, pickerToDelay, alertDelayInfo
 } from '@/models/watched-devices'
 import { isNetworkGear, deviceTypeInfo, DeviceType, DeviceTypeInfo } from '@/models/Device'
@@ -113,5 +113,49 @@ describe('displayStatus', () => {
     expect(displayStatus({ pingStatus: 'offline', offlineAckedAt: '2026-11-30T10:00:00Z' })).toBe('acknowledged')
     expect(displayStatus({ pingStatus: 'offline' })).toBe('offline')
     expect(displayStatus({ pingStatus: 'online', offlineAckedAt: '2026-11-30T10:00:00Z' })).toBe('online')
+  })
+})
+
+describe('moveInfo', () => {
+  const sw1 = { switchId: 's1', switchName: 'Sw-CoreA' }
+  const sw2 = { switchId: 's2', switchName: 'Sw-Studio' }
+  const at = '2026-11-29T22:20:51Z'
+  const here = { deviceId: 's1', port: '1/1/24', state: 'present' }
+
+  it('names only the port on the same switch, the switch too on another', () => {
+    const same = { at, from: { ...sw1, port: '1/1/23', vlan: 21 }, to: { ...sw1, port: '1/1/24', vlan: 20 } }
+    expect(moveInfo(same, here)).toEqual({ from: 'port 1/1/23', vlan: 21, at })
+    const other = { at, from: { ...sw2, port: 'ge-0/0/3', vlan: null }, to: { ...sw1, port: '1/1/24' } }
+    expect(moveInfo(other, here)).toEqual({ from: 'Sw-Studio ge-0/0/3', vlan: null, at })
+  })
+
+  it('says nothing once the device is no longer where it moved to', () => {
+    const move = { at, from: { ...sw1, port: '1/1/23' }, to: { ...sw1, port: '1/1/24' } }
+    expect(moveInfo(move, { ...here, port: '1/1/30' })).toBeNull()
+    expect(moveInfo(move, { ...here, deviceId: 's2' })).toBeNull()
+    expect(moveInfo(move, { ...here, state: 'gone' })).toBeNull()
+    expect(moveInfo(move, null)).toBeNull()
+    expect(moveInfo(null, here)).toBeNull()
+  })
+})
+
+describe('addressUnknownInfo', () => {
+  const here = { deviceId: 's2', deviceName: 'JNEX-01', port: 'ge-0/0/4', state: 'present', ip: null }
+  const laptop = { ipAddress: '192.168.20.172', pingStatus: 'offline' }
+
+  it('names the port and the address still pinged when the port gave no IP and ping fails', () => {
+    const info = addressUnknownInfo(laptop, here)
+    expect(info.title).toBe("Its address on JNEX-01 ge-0/0/4 isn't known")
+    expect(info.text).toContain('keeps pinging 192.168.20.172')
+    expect(info.text).toContain('Also read its own tables over SSH')
+  })
+
+  it('says nothing while it answers, once the port has an IP, or when it left the port', () => {
+    expect(addressUnknownInfo({ ...laptop, pingStatus: 'online' }, here)).toBeNull()
+    expect(addressUnknownInfo(laptop, { ...here, ip: '172.16.10.101' })).toBeNull()
+    // Its own dead address on the port (a stale ARP entry) still says so
+    expect(addressUnknownInfo(laptop, { ...here, ip: '192.168.20.172' })).not.toBeNull()
+    expect(addressUnknownInfo(laptop, { ...here, state: 'gone' })).toBeNull()
+    expect(addressUnknownInfo(laptop, null)).toBeNull()
   })
 })

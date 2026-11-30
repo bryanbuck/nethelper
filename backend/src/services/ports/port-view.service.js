@@ -104,7 +104,7 @@ class PortViewService {
       where: { id: deviceId },
       select: {
         id: true, name: true, type: true, vendor: true, platform: true, managementMode: true,
-        model: true, ipAddress: true, apiCredentialId: true,
+        model: true, ipAddress: true, apiCredentialId: true, sshClientReads: true,
       },
     });
     if (!device) throw new PortError('Device not found', 404);

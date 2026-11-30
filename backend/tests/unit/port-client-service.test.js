@@ -72,6 +72,8 @@ jest.mock('../../src/services/cloud-providers/cloud-provider-factory', () => ({
   forDevice: jest.fn(async () => mockProvider),
 }));
 jest.mock('../../src/services/discovery.service', () => ({ lookupVendor: () => null }));
+const mockQueue = { getWaiting: jest.fn(async () => []), add: jest.fn(async () => ({ id: 'j1' })) };
+jest.mock('../../src/config/bull', () => ({ getQueue: () => mockQueue }));
 
 const { parseCentralWiredClients } = require('../../src/services/ports/parsers/cloud-clients');
 const devicePoller = require('../../src/services/device-poller.service');
@@ -272,6 +274,82 @@ describe('direct reads of AOS-S and Junos', () => {
   });
 });
 
+describe('a cloud-managed AOS-S with SSH reads on', () => {
+  it('reads its own tables over SSH and its cloud', async () => {
+    const labCore = { ...mgmt, id: 'd-labcore', name: 'Lab-Core', sshClientReads: true };
+    setDevices([labCore]);
+    const summary = await service.collectAll();
+    expect(summary.results[0]).toMatchObject({ status: 'ok', source: 'SSH' });
+    expect(mockSsh.getClientTables).toHaveBeenCalledTimes(1);
+    expect(mockProvider.listWiredClients).toHaveBeenCalledTimes(1);
+    const rows = mockPrisma.portClient.createMany.mock.calls.map(([a]) => a.data).flat();
+    expect(rows.find((r) => r.port === '3')).toMatchObject({ ip: '10.20.1.25' });
+  });
+});
+
+describe('fleetAddresses: which IP a MAC gets when switches disagree', () => {
+  const { fleetAddresses } = service;
+  const mac = 'a8:20:66:11:75:83';
+  const read = ({ arp = [], seen = [], bindings = [], cloud = null }) => ({
+    read: { direct: { arp, bindings, observations: seen.map((m) => ({ mac: m })) }, cloud },
+  });
+
+  it("a router that still sees the MAC beats another's stale ARP entry, whatever the order", () => {
+    const stale = read({ arp: [{ mac, ip: '192.168.20.172' }] });
+    const live = read({ arp: [{ mac, ip: '172.16.10.101' }], seen: [mac] });
+    expect(fleetAddresses([stale, live]).get(mac)).toEqual({ ip: '172.16.10.101', source: 'arp' });
+    expect(fleetAddresses([live, stale]).get(mac)).toEqual({ ip: '172.16.10.101', source: 'arp' });
+  });
+
+  it('liveArp keeps only entries whose switch still sees the MAC', () => {
+    const stale = read({ arp: [{ mac, ip: '192.168.20.172' }] });
+    const live = read({ arp: [{ mac, ip: '172.16.10.101' }], seen: [mac] });
+    expect([...service.liveArp([stale, live])]).toEqual([[mac, '172.16.10.101']]);
+    expect(service.liveArp([stale]).size).toBe(0);
+  });
+
+  it('a DHCP snooping binding beats a stale ARP entry; a stale entry beats nothing', () => {
+    const stale = read({ arp: [{ mac, ip: '192.168.20.172' }] });
+    expect(fleetAddresses([stale, read({ bindings: [{ mac, ip: '172.16.10.101' }] })]).get(mac))
+      .toEqual({ ip: '172.16.10.101', source: 'dhcp-snooping' });
+    expect(fleetAddresses([stale]).get(mac)).toEqual({ ip: '192.168.20.172', source: 'arp' });
+    expect(fleetAddresses([read({ cloud: [{ mac, ip: '10.0.0.9' }] })]).get(mac)).toEqual({ ip: '10.0.0.9', source: 'arp' });
+  });
+});
+
+describe('follow-up read for a watched address', () => {
+  const watched = require('../../src/services/watched-device.service');
+  afterEach(() => jest.restoreAllMocks());
+
+  it('a one-switch read that saw a watched device without an address queues a read of every switch', async () => {
+    setDevices([studio]);
+    const wanted = jest.spyOn(watched, 'addressesWanted').mockResolvedValue(['Yorktown']);
+    const summary = await service.collectAll({ deviceIds: ['d-studio'], trigger: 'manual' });
+    expect(wanted).toHaveBeenCalledWith(['d-studio'], expect.any(Set));
+    expect(summary.followUp).toBe(true);
+    expect(mockQueue.add).toHaveBeenCalledWith('collect', expect.objectContaining({ deviceIds: null, triggeredBy: 'follow-up' }), { attempts: 1 });
+  });
+
+  it('a full read never queues another, and one already waiting is enough', async () => {
+    setDevices([studio]);
+    const wanted = jest.spyOn(watched, 'addressesWanted').mockResolvedValue(['Yorktown']);
+    await service.collectAll();
+    expect(wanted).not.toHaveBeenCalled();
+    mockQueue.getWaiting.mockResolvedValueOnce([{ name: 'collect', data: { deviceIds: null } }]);
+    const summary = await service.collectAll({ deviceIds: ['d-studio'], trigger: 'manual' });
+    expect(summary.followUp).toBe(false);
+    expect(mockQueue.add).not.toHaveBeenCalled();
+  });
+
+  it('nothing wanted, nothing queued', async () => {
+    setDevices([studio]);
+    jest.spyOn(watched, 'addressesWanted').mockResolvedValue([]);
+    const summary = await service.collectAll({ deviceIds: ['d-studio'], trigger: 'manual' });
+    expect(summary.followUp).toBeUndefined();
+    expect(mockQueue.add).not.toHaveBeenCalled();
+  });
+});
+
 describe('read failures are filed under the source that failed', () => {
   // A Central-managed CX switch with no linked credential: only its cloud is tried.
   const noCredCx = { ...studio, id: 'no-cred', name: 'Lab-Edge2' };
@@ -322,7 +400,7 @@ describe('read failures are filed under the source that failed', () => {
 describe('clientSourcePlan', () => {
   const { clientSourcePlan } = service;
   it('says a platform with no reader is unsupported', () => {
-    expect(clientSourcePlan(noReader)).toEqual({ supported: false, platform: 'meraki', sources: [] });
+    expect(clientSourcePlan(noReader)).toEqual({ supported: false, platform: 'meraki', sources: [], sshOptIn: null });
     // An unclassified switch: guessing a CLI dialect is worse than "unsupported".
     expect(clientSourcePlan({ type: 'switch', vendor: 'other', managementMode: 'direct', ipAddress: '10.0.0.9' })).toMatchObject({ supported: false });
   });
@@ -337,6 +415,19 @@ describe('clientSourcePlan', () => {
     ]);
   });
 
+  it('a cloud-managed AOS-S or Junos switch offers the SSH opt-in, and reads SSH once it is on', () => {
+    const cloudAosS = { ...directAosS, managementMode: 'cloud' };
+    expect(clientSourcePlan(cloudAosS, { hasCredential: true }).sshOptIn).toEqual({ available: true, enabled: false });
+    const on = clientSourcePlan({ ...cloudAosS, sshClientReads: true }, { hasCredential: true });
+    expect(on.sshOptIn).toEqual({ available: true, enabled: true });
+    expect(on.sources.map((x) => [x.source, x.ready])).toEqual([['ssh', true], ['cloud', true]]);
+    expect(clientSourcePlan({ ...cloudAosS, sshClientReads: true }).sources[0])
+      .toEqual({ source: 'ssh', ready: false, note: 'needs an IP address and a linked device credential' });
+    expect(clientSourcePlan({ ...directJunos, managementMode: 'cloud' }).sshOptIn).toEqual({ available: true, enabled: false });
+    expect(clientSourcePlan(studio).sshOptIn).toBeNull();
+    expect(clientSourcePlan(directAosS).sshOptIn).toBeNull();
+  });
+
   it('a cloud-managed switch is never offered SSH', () => {
     expect(clientSourcePlan({ ...directAosS, managementMode: 'cloud' }, { hasCredential: true }).sources.map((x) => x.source)).toEqual(['cloud']);
     expect(clientSourcePlan({ ...directJunos, managementMode: 'cloud' }, { hasCredential: true }).sources.map((x) => x.source))
@@ -349,6 +440,7 @@ describe('clientSourcePlan', () => {
       supported: true,
       platform: 'aos-cx',
       sources: [{ source: 'device-rest', ready: false, note: 'needs an IP address and a linked device credential' }],
+      sshOptIn: null,
     });
     expect(clientSourcePlan({ ...studio, managementMode: 'direct' }, { hasCredential: true }).sources[0].ready).toBe(true);
   });

@@ -44,6 +44,21 @@
       />
     </v-card-text>
 
+    <v-card-text v-if="canEdit && sshOptIn" class="pt-0 pb-2">
+      <v-switch
+        :model-value="sshOptIn.enabled"
+        color="primary"
+        density="compact"
+        hide-details="auto"
+        :loading="savingSsh"
+        :disabled="savingSsh"
+        label="Also read its own tables over SSH"
+        hint="Read-only show commands with its device credential (MAC, ARP and DHCP snooping tables), for connected devices only. Turn on when this switch routes a VLAN: its cloud doesn't report the switch's ARP table, so addresses behind it stay unknown."
+        persistent-hint
+        @update:model-value="setSshReads"
+      />
+    </v-card-text>
+
     <v-alert v-if="collectionOff" type="info" variant="tonal" density="compact" class="mx-4 mb-2">{{ collectionOff }}</v-alert>
     <v-alert v-if="loadError" type="error" variant="tonal" density="compact" class="mx-4 mb-2">{{ loadError }}</v-alert>
 
@@ -183,6 +198,7 @@
 import { ref, computed, watch, onMounted, onUnmounted } from 'vue'
 import { useRoute } from 'vue-router'
 import portsService from '@/services/ports.service'
+import deviceService from '@/services/device.service'
 import { useAuthStore } from '@/stores/auth'
 import { useNotificationsStore } from '@/stores/notifications'
 import { useWebSocket } from '@/composables/useWebSocket'
@@ -265,6 +281,20 @@ const rows = computed(() => {
 const availability = computed(() => readAvailability(view.value?.sources, PlatformInfo[props.device.platform]?.label))
 
 const collectionOff = computed(() => collectionOffText(view.value?.collection))
+const sshOptIn = computed(() => (view.value?.sources?.sshOptIn?.available ? view.value.sources.sshOptIn : null))
+const savingSsh = ref(false)
+async function setSshReads(enabled) {
+  savingSsh.value = true
+  try {
+    await deviceService.updateDevice(props.device.id, { sshClientReads: Boolean(enabled) })
+    notifications.showSuccess(enabled ? 'The next read also uses SSH' : 'Reads no longer use SSH')
+    await load()
+  } catch (error) {
+    notifications.showError(error.userMessage || 'Failed to save the setting')
+  } finally {
+    savingSsh.value = false
+  }
+}
 
 const noDataText = computed(() => {
   if (loading.value) return 'Loading ports'

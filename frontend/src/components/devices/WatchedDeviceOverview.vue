@@ -102,6 +102,14 @@
                 {{ connectedTo.state === 'gone' ? 'not there now' : connectedTo.state === 'unconfirmed' ? 'unconfirmed' : 'here' }}
               </v-chip>
             </div>
+            <div v-if="move" class="text-body-2 text-medium-emphasis mt-1">
+              <v-icon size="small" class="mr-1">mdi-swap-horizontal</v-icon>
+              Moved here from {{ move.from }}<template v-if="move.vlan != null"> (VLAN {{ move.vlan }})</template>,
+              <router-link :to="activityLink" class="text-primary">{{ timeAgo(move.at) }}</router-link>
+            </div>
+            <v-alert v-if="addressUnknown" type="warning" variant="tonal" density="compact" class="mt-2" :title="addressUnknown.title">
+              {{ addressUnknown.text }}
+            </v-alert>
             <v-list density="compact" class="wrap-lines pa-0 mt-2">
               <v-list-item v-if="connectedTo.noteLabel" class="px-0" title="Port label" :subtitle="connectedTo.noteLabel" />
               <v-list-item v-if="connectedTo.description" class="px-0" title="Port description" :subtitle="connectedTo.description" />
@@ -203,8 +211,8 @@ import { ref, computed, watch, onUnmounted } from 'vue'
 import deviceService from '@/services/device.service'
 import { useNotificationsStore } from '@/stores/notifications'
 import { useWebSocket } from '@/composables/useWebSocket'
-import { timeAgo, durationLabel } from '@/models/activity'
-import { categoryInfo, uptimeInfo, announcedAs, ALERT_DELAY_OPTIONS, delayToPicker, pickerToDelay, alertDelayInfo } from '@/models/watched-devices'
+import { timeAgo, durationLabel, DEFAULT_ACTIVITY_CATEGORIES } from '@/models/activity'
+import { categoryInfo, uptimeInfo, announcedAs, moveInfo, addressUnknownInfo, ALERT_DELAY_OPTIONS, delayToPicker, pickerToDelay, alertDelayInfo } from '@/models/watched-devices'
 import { poeChip } from '@/models/port-clients'
 
 const props = defineProps({
@@ -214,8 +222,8 @@ const props = defineProps({
 const emit = defineEmits(['patch'])
 const notifications = useNotificationsStore()
 
-// connectedTo and availability come with GET /devices/:id, not with a list row
-const context = ref({ connectedTo: null, availability: null })
+// connectedTo, lastMove and availability come with GET /devices/:id, not with a list row
+const context = ref({ connectedTo: null, lastMove: null, availability: null })
 // A failed load must not read as "no ping history": say so, with a retry
 const loadError = ref(null)
 let seq = 0
@@ -225,7 +233,7 @@ async function load() {
     const response = await deviceService.getDevice(props.device.id)
     if (mine !== seq) return
     const row = response.data || {}
-    context.value = { connectedTo: row.connectedTo || null, availability: row.availability || null }
+    context.value = { connectedTo: row.connectedTo || null, lastMove: row.lastMove || null, availability: row.availability || null }
     loadError.value = null
     // The address may have followed the MAC since the page's row was loaded
     if (row.ipAddress && row.ipAddress !== props.device.ipAddress) emit('patch', { ipAddress: row.ipAddress })
@@ -255,6 +263,13 @@ const lastReply = computed(() => props.device.pingLastSeen || null)
 const connectedTo = computed(() => context.value.connectedTo)
 const poe = computed(() => poeChip(connectedTo.value?.poe))
 const announced = computed(() => announcedAs(connectedTo.value?.lldp))
+const move = computed(() => moveInfo(context.value.lastMove, connectedTo.value))
+const addressUnknown = computed(() => addressUnknownInfo(props.device, connectedTo.value))
+// The move's entry in the feed: watched devices' events are off by default there
+const activityLink = computed(() => ({
+  path: '/activity',
+  query: { deviceId: props.device.id, categories: [...DEFAULT_ACTIVITY_CATEGORIES, 'watched'].join(',') }
+}))
 const portLink = computed(() => ({
   path: `/devices/${connectedTo.value.deviceId}`,
   query: { tab: 'ports', port: connectedTo.value.portLabel || connectedTo.value.port }

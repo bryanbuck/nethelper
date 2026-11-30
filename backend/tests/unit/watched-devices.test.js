@@ -272,6 +272,13 @@ describe('the address follows the MAC', () => {
     mockPrisma.device.findMany.mockRejectedValueOnce(new Error('down'));
     expect(await follow(['10.0.0.77'])).toBe(0);
   });
+
+  test("this run's live ARP wins over a stale IP kept on a sighting", async () => {
+    // The sighting kept the old address; the router read now says the new one.
+    mockPrisma.portClient.findMany.mockResolvedValue([{ mac, ip: '10.0.0.5' }, { mac, ip: '10.0.0.6' }]);
+    expect(await watched.followFromPortClients(new Map([[mac, '10.0.0.77']]))).toBe(1);
+    expect(mockPrisma.device.update).toHaveBeenCalledWith(expect.objectContaining({ data: expect.objectContaining({ ipAddress: '10.0.0.77' }) }));
+  });
 });
 
 describe('a MAC from Port Identity', () => {
@@ -363,6 +370,56 @@ describe('moves to another port', () => {
     mockPrisma.device.findMany.mockRejectedValueOnce(new Error('db down'));
     expect(await watched.recordMoves(new Map([['p1', { switchId: 'sw1', port: '1' }]]))).toBe(0);
   });
+
+  test('tells the caller which devices moved', async () => {
+    mockPrisma.portClient.findMany.mockResolvedValueOnce([at('sw1', 'Sw-CoreA', '1/1/10')]);
+    const before = await watched.locations();
+    mockPrisma.portClient.findMany.mockResolvedValueOnce([at('sw2', 'JNEX-01', 'ge-0/0/4', { lastSeen: new Date('2026-11-27T11:00:00Z') })]);
+    const moved = new Set();
+    await watched.recordMoves(before, moved);
+    expect([...moved]).toEqual(['p1']);
+  });
+});
+
+describe('addressesWanted', () => {
+  const mac = 'aa:bb:cc:00:00:01';
+  const sighting = (over = {}) => ({
+    mac, deviceId: 'sw2', port: 'ge-0/0/4', ip: null, state: 'present', lastSeen: new Date(), device: { id: 'sw2', name: 'JNEX-01' }, ...over,
+  });
+  const laptop = (over = {}) => ({ id: 'p1', name: 'Yorktown', macAddress: mac, ipAddress: '192.168.20.172', pingStatus: 'offline', ...over });
+
+  test('a device on a read switch with no IP that moved or does not answer', async () => {
+    mockPrisma.device.findMany.mockResolvedValue([laptop()]);
+    mockPrisma.portClient.findMany.mockResolvedValue([sighting()]);
+    expect(await watched.addressesWanted(['sw2'])).toEqual(['Yorktown']);
+    mockPrisma.device.findMany.mockResolvedValue([laptop({ pingStatus: 'online' })]);
+    expect(await watched.addressesWanted(['sw2'])).toEqual([]);
+    expect(await watched.addressesWanted(['sw2'], new Set(['p1']))).toEqual(['Yorktown']);
+  });
+
+  test("the device's own address on the sighting that doesn't answer (a stale ARP entry) still counts", async () => {
+    mockPrisma.device.findMany.mockResolvedValue([laptop()]);
+    mockPrisma.portClient.findMany.mockResolvedValue([sighting({ ip: '192.168.20.172' })]);
+    expect(await watched.addressesWanted(['sw2'])).toEqual(['Yorktown']);
+    mockPrisma.device.findMany.mockResolvedValue([laptop({ pingStatus: 'online' })]);
+    expect(await watched.addressesWanted(['sw2'])).toEqual([]);
+  });
+
+  test('not when the sighting has another IP, is gone, or is on a switch not read', async () => {
+    mockPrisma.device.findMany.mockResolvedValue([laptop()]);
+    mockPrisma.portClient.findMany.mockResolvedValueOnce([sighting({ ip: '172.16.10.101' })]);
+    expect(await watched.addressesWanted(['sw2'])).toEqual([]);
+    mockPrisma.portClient.findMany.mockResolvedValueOnce([sighting({ state: 'gone', goneAt: new Date() })]);
+    expect(await watched.addressesWanted(['sw2'])).toEqual([]);
+    mockPrisma.portClient.findMany.mockResolvedValueOnce([sighting()]);
+    expect(await watched.addressesWanted(['sw1'])).toEqual([]);
+    expect(await watched.addressesWanted([])).toEqual([]);
+  });
+
+  test('never throws', async () => {
+    mockPrisma.device.findMany.mockRejectedValueOnce(new Error('db down'));
+    expect(await watched.addressesWanted(['sw2'])).toEqual([]);
+  });
 });
 
 describe('connected to', () => {
@@ -390,6 +447,22 @@ describe('connected to', () => {
     expect(await watched.connectedTo(printer({ macAddress: null }))).toBeNull();
     mockPrisma.portClient.findMany.mockResolvedValue([]);
     expect(await watched.connectedTo(printer())).toBeNull();
+  });
+});
+
+describe('lastMove', () => {
+  test("the newest connection.moved event's from/to, or null", async () => {
+    const from = { switchId: 's1', switchName: 'sw-1', port: '1/1/23', vlan: 21 };
+    const to = { switchId: 's1', switchName: 'sw-1', port: '1/1/24', vlan: 20 };
+    const at = new Date('2026-11-29T22:20:51Z');
+    mockPrisma.deviceEvent.findFirst.mockResolvedValueOnce({ occurredAt: at, data: { previous: 'sw-1 1/1/23', from, to } });
+    expect(await watched.lastMove({ id: 'p1' })).toEqual({ at, from, to });
+    expect(mockPrisma.deviceEvent.findFirst).toHaveBeenLastCalledWith(expect.objectContaining({
+      where: { deviceId: 'p1', type: 'connection.moved' }, orderBy: { occurredAt: 'desc' },
+    }));
+    expect(await watched.lastMove({ id: 'p1' })).toBeNull();
+    mockPrisma.deviceEvent.findFirst.mockResolvedValueOnce({ occurredAt: at, data: { previous: 'x' } });
+    expect(await watched.lastMove({ id: 'p1' })).toBeNull();
   });
 });
 

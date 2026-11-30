@@ -21,7 +21,7 @@ const logger = debugLog.createLogger(Services.DEVICE);
 const EDITABLE_FIELDS = [
   'name', 'type', 'vendor', 'platform', 'model', 'ipAddress', 'macAddress', 'location',
   'serial', 'managementMode', 'cloudIntegrationId', 'apiCredentialId',
-  'category', 'alertWhenOffline', 'alertDelaySeconds',
+  'category', 'alertWhenOffline', 'alertDelaySeconds', 'sshClientReads',
 ];
 
 /** The Devices list `class` filter as a where clause: network gear, or watched devices. */
@@ -43,7 +43,7 @@ function applyDeviceClass(data, type) {
       vendor: 'other', platform: null, managementMode: 'direct', cloudIntegrationId: null, apiCredentialId: null,
       // No serial: cloud sync matches by serial and would turn the row back into
       // network gear. Nothing is live-monitored on a device that is only pinged.
-      serial: null, liveMonitoring: false,
+      serial: null, liveMonitoring: false, sshClientReads: false,
     });
     if ('category' in data && !WATCHED_CATEGORIES.includes(data.category)) data.category = 'other';
   } else if (type) {
@@ -367,9 +367,10 @@ class DeviceService {
       // systemPoll tells the device page whether polling the device can work,
       // imagePoll whether a poll can read its boot images.
       const [checked] = await this.withCloudChecks([device]);
-      // A watched device: where Port Identity last saw it, and its ping availability.
+      // A watched device: where Port Identity last saw it, its newest port move, and its ping availability.
       const watched = isNetworkGear(device) ? {} : {
         connectedTo: await watchedDevices.connectedTo(device).catch(() => null),
+        lastMove: await watchedDevices.lastMove(device).catch(() => null),
         availability: (await deviceHistory.availability([device.id]).catch(() => new Map())).get(device.id) || null,
       };
       return {

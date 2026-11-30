@@ -60,8 +60,12 @@ function resolveTransport(device, operation) {
   // Topology (neighbors) and clients (Port Identity: MAC/ARP tables, cloud
   // wired clients) are read-only: local REST when the device has an IP, then
   // the cloud plane (a provider capability, which may be unsupported).
+  // The one SSH exception, opt-in per device (`sshClientReads`): a client
+  // read may also use the switch's own tables over SSH, e.g. the ARP table of
+  // a cloud-managed AOS-S that routes a VLAN, which its cloud doesn't report.
   if ((operation === 'topology' || operation === 'clients') && device?.managementMode === 'cloud') {
-    const direct = device.ipAddress ? transports.filter((t) => t === 'device-rest') : [];
+    const sshToo = operation === 'clients' && device.sshClientReads === true;
+    const direct = device.ipAddress ? transports.filter((t) => t === 'device-rest' || (sshToo && t === 'ssh')) : [];
     return [...direct, 'cloud'];
   }
 
@@ -84,6 +88,17 @@ function resolveTransport(device, operation) {
  * readers in device-poller.service.js readVersion(): device REST means AOS-CX
  * REST or Junos NETCONF.
  */
+/**
+ * Whether the per-device "also read its tables over SSH" switch applies: a
+ * cloud-managed switch whose platform reads clients over SSH. The setting
+ * itself is `Device.sshClientReads`.
+ */
+function sshClientReadsApplies(device) {
+  if (!isNetworkGear(device) || device?.managementMode !== 'cloud' || device?.type !== 'switch') return false;
+  const row = TRANSPORT_MATRIX[`${detectVendor(device)}/${detectPlatform(device)}`];
+  return Boolean(row?.clients?.includes('ssh'));
+}
+
 function localPollAvailability(device) {
   if (!isNetworkGear(device)) return { available: false, reason: 'unsupported' };
   const readable = resolveTransport(device, 'poll').some((t) =>
@@ -108,4 +123,6 @@ function imagePollAvailability(device) {
   return localPollAvailability(device);
 }
 
-module.exports = { resolveTransport, localPollAvailability, imagePollAvailability };
+module.exports = {
+  resolveTransport, localPollAvailability, imagePollAvailability, sshClientReadsApplies,
+};

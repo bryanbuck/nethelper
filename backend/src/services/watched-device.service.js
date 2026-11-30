@@ -166,8 +166,14 @@ async function followAddresses(addresses, source) {
   return changed;
 }
 
-/** After a Port Identity collection: follow the IPs of the MACs switches see right now. */
-async function followFromPortClients() {
+/**
+ * After a Port Identity collection: follow the IPs of the MACs switches see
+ * right now. `live` (Map MAC -> IP, from this run's ARP entries on switches
+ * whose MAC table still has the MAC) wins over the sightings' IPs, so a read
+ * of the VLAN's router alone moves the address, and a stale IP kept on a
+ * sighting doesn't make it ambiguous.
+ */
+async function followFromPortClients(live = new Map()) {
   try {
     const prisma = getPrisma();
     const watched = await prisma.device.findMany({
@@ -180,7 +186,9 @@ async function followFromPortClients() {
       where: { mac: { in: macs }, state: 'present', ip: { not: null } },
       select: { mac: true, ip: true },
     });
-    return followAddresses(groupAddresses(rows.map((r) => [r.mac, r.ip])), 'port-identity');
+    const grouped = groupAddresses(rows.map((r) => [r.mac, r.ip]));
+    for (const mac of macs) if (live.has(mac)) grouped.set(mac, new Set([live.get(mac)]));
+    return followAddresses(grouped, 'port-identity');
   } catch (error) {
     logger.warn(`Could not follow watched-device addresses (port-identity): ${error.message}`);
     return 0;
@@ -252,6 +260,23 @@ async function learnMacs(deviceIds = null) {
 const placeName = (at) => `${at.switchName} ${at.port}`;
 
 /**
+ * The device's newest port move (`connection.moved`), for the device page's
+ * "Moved here from ..." line: { at, from, to } with from/to = { switchId,
+ * switchName, port, vlan }. null when it never moved. The caller decides
+ * whether `to` is still where the device is.
+ */
+async function lastMove(device) {
+  if (!device?.id) return null;
+  const event = await getPrisma().deviceEvent.findFirst({
+    where: { deviceId: device.id, type: 'connection.moved' },
+    orderBy: { occurredAt: 'desc' },
+    select: { occurredAt: true, data: true },
+  });
+  if (!event?.data?.from || !event.data.to) return null;
+  return { at: event.occurredAt, from: event.data.from, to: event.data.to };
+}
+
+/**
  * Where each watched device with a MAC is: Map device id -> { switchId,
  * switchName, port, vlan, live } from its best sighting (the newest live
  * one, else the newest gone one).
@@ -276,9 +301,10 @@ async function locations() {
  * (`before` = locations() taken before it). A device seen for the first time
  * is not a move. data: { previous: 'Switch port', from, to } with
  * from/to = { switchId, switchName, port, vlan }. Never throws.
+ * @param moved  optional Set, given the ids of the devices that moved
  * @returns {Promise<number>} how many moves were recorded
  */
-async function recordMoves(before) {
+async function recordMoves(before, moved = null) {
   let moves = 0;
   try {
     if (!before?.size) return 0;
@@ -299,12 +325,45 @@ async function recordMoves(before) {
         data: { previous: placeName(was), from: strip(was), to: strip(now) },
       }, 'port-identity');
       logger.info(`Watched device ${device.name}: moved from ${placeName(was)} to ${placeName(now)}`);
+      moved?.add(id);
       moves += 1;
     }
   } catch (error) {
     logger.warn(`Could not record watched-device moves: ${error.message}`);
   }
   return moves;
+}
+
+/**
+ * After a read of some switches: the watched devices whose address is worth
+ * looking for on every switch (their router may be one that wasn't read).
+ * A device qualifies when its best sighting is live on one of `switchIds`
+ * and either has no IP while the device moved in this run (`movedIds`) or
+ * doesn't answer ping, or has the device's own address and that doesn't
+ * answer (a router's stale ARP entry kept it).
+ * Never throws.
+ * @returns {Promise<string[]>} device names
+ */
+async function addressesWanted(switchIds, movedIds = new Set()) {
+  try {
+    if (!switchIds?.length) return [];
+    const devices = await getPrisma().device.findMany({
+      where: { type: WATCHED_TYPE, macAddress: { not: null } },
+      select: { id: true, name: true, macAddress: true, ipAddress: true, pingStatus: true },
+    });
+    const byMac = await sightingsByMac(devices.map((d) => d.macAddress));
+    const read = new Set(switchIds);
+    return devices.filter((d) => {
+      const row = byMac.get(normalizeMac(d.macAddress));
+      if (!row || !live(row) || !read.has(row.device.id)) return false;
+      const answers = d.pingStatus === 'online';
+      if (!row.ip) return movedIds.has(d.id) || !answers;
+      return row.ip === d.ipAddress && !answers;
+    }).map((d) => d.name);
+  } catch (error) {
+    logger.warn(`Could not check watched-device addresses: ${error.message}`);
+    return [];
+  }
 }
 
 function groupAddresses(pairs) {
@@ -319,5 +378,5 @@ function groupAddresses(pairs) {
 
 module.exports = {
   connectedTo, connections, watchedByMac, followAddresses, followFromPortClients, followFromScan, bestSighting, groupAddresses,
-  macsByIp, learnMacs, locations, recordMoves,
+  macsByIp, learnMacs, locations, recordMoves, lastMove, addressesWanted,
 };

@@ -1,4 +1,4 @@
-const { resolveTransport, localPollAvailability, imagePollAvailability } = require('../../src/utils/transport-router');
+const { resolveTransport, localPollAvailability, imagePollAvailability, sshClientReadsApplies } = require('../../src/utils/transport-router');
 const { detectPlatform, detectVendor, isCxRestCapable, useSshTransport } = require('../../src/utils/device-platform');
 const { TRANSPORT_MATRIX, PLATFORMS } = require('../../src/constants/vendors');
 
@@ -45,6 +45,35 @@ describe('utils/transport-router resolveTransport', () => {
     for (const [id, platform] of Object.entries(PLATFORMS)) {
       expect(TRANSPORT_MATRIX[`${platform.vendor}/${id}`]).toBeDefined();
     }
+  });
+});
+
+describe('sshClientReads: the one opt-in SSH read of a cloud-managed switch', () => {
+  const aosS = cloud({ vendor: 'aruba', platform: 'aos-s', ipAddress: '10.0.0.3' });
+  const junos = cloud({ vendor: 'juniper', platform: 'junos', ipAddress: '10.0.0.5' });
+
+  test('off by default: client reads go to the cloud only', () => {
+    expect(resolveTransport(aosS, 'clients')).toEqual(['cloud']);
+    expect(resolveTransport(junos, 'clients')).toEqual(['device-rest', 'cloud']);
+  });
+
+  test('on: client reads add SSH before the cloud, and nothing else changes', () => {
+    const on = { ...aosS, sshClientReads: true };
+    expect(resolveTransport(on, 'clients')).toEqual(['ssh', 'cloud']);
+    expect(resolveTransport({ ...junos, sshClientReads: true }, 'clients')).toEqual(['device-rest', 'ssh', 'cloud']);
+    for (const op of ['config', 'test', 'poll', 'topology']) expect(resolveTransport(on, op)).toEqual(['cloud']);
+    expect(resolveTransport(on, 'live')).toEqual([]);
+    // No IP: nothing to SSH to.
+    expect(resolveTransport({ ...on, ipAddress: null }, 'clients')).toEqual(['cloud']);
+  });
+
+  test('applies to cloud-managed switches whose platform reads clients over SSH', () => {
+    expect(sshClientReadsApplies(aosS)).toBe(true);
+    expect(sshClientReadsApplies(junos)).toBe(true);
+    expect(sshClientReadsApplies(cloud({ vendor: 'aruba', platform: 'aos-cx' }))).toBe(false);
+    expect(sshClientReadsApplies(direct({ vendor: 'aruba', platform: 'aos-s' }))).toBe(false);
+    expect(sshClientReadsApplies(cloud({ type: 'access_point', vendor: 'aruba' }))).toBe(false);
+    expect(sshClientReadsApplies({ type: 'endpoint', managementMode: 'cloud', vendor: 'aruba', platform: 'aos-s' })).toBe(false);
   });
 });
 
