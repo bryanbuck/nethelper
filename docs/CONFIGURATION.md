@@ -24,7 +24,7 @@ Where environment settings live:
 
 | Variable | Notes |
 |---|---|
-| `DATABASE_URL` | `postgresql://user:password@host:5432/db?schema=public`. Use a URL-safe (hex) password. |
+| `DATABASE_URL` | `postgresql://user:password@host:5432/db?schema=public`. Use a URL-safe (hex) password. The backend keeps a pool of database connections: by default twice the host's CPU cores plus one. Append `&connection_limit=20` to set it yourself (keep it well under PostgreSQL's `max_connections`; the **Database near connection limit** alert watches the total), and `&pool_timeout=20` to change how many seconds a query waits for a free connection (default 10). |
 | `JWT_SECRET` | Signs access tokens. At least 32 characters. |
 | `JWT_REFRESH_SECRET` | Signs refresh tokens. At least 32 characters, and different from `JWT_SECRET`. |
 | `ENCRYPTION_KEY` | Encrypts stored secrets: device, cloud and Git credentials, notification webhooks, the app backup passphrase and SFTP login, automation HTTP headers. At least 32 characters. **Back it up separately from the database**: without it the stored credentials can't be decrypted. To change it, see [Rotating the encryption key](OPERATIONS.md#rotating-the-encryption-key). |
@@ -83,12 +83,17 @@ Production writes JSON logs to stdout. Values under secret-looking keys (passwor
 | `PING_MONITOR_TIMEOUT` | `2` | Seconds to wait for each ping reply. A device that misses one is pinged up to twice more in the same sweep; a device already offline is pinged once. |
 | `PING_MONITOR_BATCH_SIZE` | `20` | Devices pinged at the same time. |
 | `PING_MONITOR_FAILURE_THRESHOLD` | `3` | Consecutive failures before a device is marked offline. |
+| `PING_MONITOR_ADAPTIVE` | `true` | When a sweep would not finish inside its interval (many devices stopped answering at once, or many never answer), it loosens its own rules for the devices still to ping: two attempts instead of three, then one attempt with a 1 s timeout, then more devices at once. The offline rule does not change (still `PING_MONITOR_FAILURE_THRESHOLD` missed sweeps), and the next sweep starts from the normal rules again. `false` keeps the rules fixed and lets sweeps run long. See [Ping monitor capacity](OPERATIONS.md#ping-monitor-capacity). |
+| `PING_MONITOR_MAX_CONCURRENCY` | twice the batch size | The most devices pinged at once on the loosest rules. One `ping` process each. |
 | `DISCOVERY_SCAN_TIMEOUT` | `300000` | Milliseconds allowed per nmap run. |
 | `SSH_PORT` | `22` | SSH CLI transport (AOS-S, Junos fallback, Cisco IOS/IOS-XE). |
 | `NETCONF_PORT` | `830` | Junos NETCONF. |
 | `SSH_CONNECT_TIMEOUT` | `15000` | Milliseconds; SSH and NETCONF. |
 | `SSH_COMMAND_TIMEOUT` | `45000` | Milliseconds; SSH and NETCONF. |
 | `CX_REST_TIMEOUT` | `30000` | Milliseconds an AOS-CX REST request may take before it fails (login and logout at most 15000). |
+| `DEVICE_SESSION_LIMIT` | `2` | Short-lived sessions (AOS-CX REST, NETCONF, SSH) NetHelper holds on one device at the same time, across config backups, topology, port clients and polls (1–16). A further read waits its turn, so a switch with few login slots is not filled by NetHelper alone. The live monitor's standing session is not counted. |
+| `DEVICE_SESSION_MAX_WAIT_MS` | `120000` | Milliseconds a read waits for one of those slots before it goes ahead anyway (and logs a warning), so one session that never returns can't block every later read of that device. |
+| `DEVICE_API_STATUS_MIN_INTERVAL_MS` | `60000` | Every direct session (poll, backup, topology, port read) stores its outcome as the device's API status, so the Devices column shows when the API was last used, not only last tested. At most one write per device per this many milliseconds; a change between success and failure is written at once. |
 
 ### Live port/PoE state
 
@@ -108,12 +113,18 @@ Production writes JSON logs to stdout. Values under secret-looking keys (passwor
 |---|---|---|
 | `ALERT_RETENTION_DAYS` | `90` | Resolved alerts older than this are deleted daily. |
 | `EXECUTION_RETENTION_DAYS` | `90` | Finished automation runs (Run History) older than this are deleted daily. |
+| `BACKUP_FAILED_RETENTION_DAYS` | `90` | Failed config backup entries (device and cloud scope) older than this are deleted daily. They have no file; successful backups follow their schedule's retention instead. |
+| `DISCOVERY_SCAN_RETENTION_DAYS` | `90` | Discovery scans, and the hosts they found, older than this are deleted daily. The newest finished scan is always kept. |
+
+The same daily cleanup marks a backup, automation run or discovery scan that is still "running" a day after it began as failed: it belonged to a process that stopped mid-run.
 
 ### System Status page
 
 | Variable | Default | Notes |
 |---|---|---|
 | `SYSTEM_SAMPLE_INTERVAL_MS` | `5000` | Milliseconds between samples of process, request, socket and queue stats (minimum 1000). The last hour is kept in memory and lost on restart. Database, Redis, disk and usage figures are read at most once a minute, and only while an admin has the page open. |
+| `SLOW_QUERY_MS` | `500` | A database query that takes at least this many milliseconds counts as slow. The PostgreSQL card on System Status shows how many there were in the last hour and day and the slowest ones (the statement only, never its values); the log gets at most one line a minute. Kept in memory, lost on restart. |
+| `HEALTH_WATCH_ENABLED` | `true` | Once a minute NetHelper checks itself and raises alerts: scheduled work that keeps running longer than its interval or has stopped, low disk space where it writes backups and logs, a backend too busy to answer promptly, a database near its connection limit, and devices left unmonitored at `LIVE_MAX_CONNECTIONS`. The rules are listed (and can be turned off one by one) under **Settings → Alerts**. `false` turns all of these checks off. See [NetHelper's own alerts](OPERATIONS.md#nethelpers-own-alerts). |
 | `UPDATE_CHECK_ENABLED` | `true` | Once a day (and a minute after start) NetHelper reads this project's public release list on GitHub: one anonymous request to `api.github.com`, with nothing about your install in it. When a newer version is out, admins see it on the System Status page and on the version at the right of the status bar, with the command to run on the host. NetHelper never updates itself. A pre-release is offered only to an install that runs a pre-release. `false` turns the check off; a host without internet access just shows that it couldn't check. |
 
 ### Cloud sync and status
@@ -165,7 +176,7 @@ On/off and the interval are also in the app: **Settings → Data collection** (a
 
 | Variable | Notes |
 |---|---|
-| `SMTP_HOST`, `SMTP_PORT` (587), `SMTP_SECURE`, `SMTP_USER`, `SMTP_PASS`, `SMTP_FROM` (`nethelper@localhost`) | Email for alert notification channels (Settings → Notifications). Only `SMTP_HOST` is required: leave `SMTP_USER`/`SMTP_PASS` empty for a relay that accepts mail without a login. `SMTP_SECURE=true` for TLS from the first byte (port 465, the default there); otherwise STARTTLS is used when the server offers it. Read once at startup. Docker Compose passes these from `deploy/.env`. Webhook channels need none of this. |
+| `SMTP_HOST`, `SMTP_PORT` (587), `SMTP_SECURE`, `SMTP_USER`, `SMTP_PASS`, `SMTP_FROM` (`nethelper@localhost`) | Email for alert notification channels, set in the environment instead of in the app. Usually not needed: an admin can set up the mail server under **Settings → Notifications → Email server**, applied without a restart. When `SMTP_HOST` is set it takes precedence and that card is read-only. Only `SMTP_HOST` is required: leave `SMTP_USER`/`SMTP_PASS` empty for a relay that accepts mail without a login. `SMTP_SECURE=true` for TLS from the first byte (port 465, the default there); otherwise STARTTLS is used when the server offers it. With no `SMTP_FROM`, mail is sent from `SMTP_USER` when it is an address. Read once at startup. Docker Compose passes these from `deploy/.env`. Webhook channels need none of this. |
 | `APP_BASE_URL` | The web UI's public address (e.g. `https://nethelper.example.com`), used for the link in notifications (alert channels and automation notification steps' `{{link}}`). Defaults to the first `CORS_ORIGINS` entry, then `FRONTEND_URL`; with none, notifications carry no link. |
 | `ARUBA_CENTRAL_BASE_URL`, `_CLIENT_ID`, `_CLIENT_SECRET`, `_WORKSPACE_ID` | **Legacy.** When no cloud integration exists and the first two are set, a single Central integration is built from these (a New Central cluster URL and a GreenLake API client; `_WORKSPACE_ID` only for a GreenLake-platform client). `_CUSTOMER_ID` is no longer used. Prefer Settings → Cloud Integrations. |
 

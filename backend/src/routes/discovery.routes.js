@@ -22,6 +22,9 @@ router.get('/scans/:scanId', validateDiscovery.scanId, discoveryController.getSc
 // Delete a scan and its results
 router.delete('/scans/:scanId', authorize('admin'), validateDiscovery.scanId, discoveryController.deleteScan);
 
+// Watch discovered hosts: add them as watched devices (ping only), in bulk
+router.post('/watch', authorize('admin', 'operator'), validateDiscovery.watch, discoveryController.watchDevices);
+
 // Import a discovered device into the inventory (or merge into a conflicting device)
 router.post(
   '/devices/:discoveredId/import',

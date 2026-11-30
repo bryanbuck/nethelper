@@ -64,6 +64,7 @@ const mockPrisma = {
       });
     }),
   },
+  device: { updateMany: jest.fn(async () => ({ count: 1 })) },
   alertRule: {
     findMany: jest.fn(async () => [...mockRules.values()]),
     upsert: jest.fn(async ({ where: w, create, update }) => {
@@ -137,6 +138,20 @@ test('clear also resolves an acknowledged alert', async () => {
   expect(mockAlerts[0].status).toBe('resolved');
 });
 
+test('acknowledging an offline alert marks the device, and clearing it unmarks it', async () => {
+  const first = await alerts.raise('device.offline', offline());
+  await alerts.acknowledge([first.id], { id: 'u1' });
+  expect(mockPrisma.device.updateMany).toHaveBeenLastCalledWith({
+    where: { id: 'd1' },
+    data: { offlineAckedAt: expect.any(Date) },
+  });
+  await alerts.clear('device.offline', { subjectKey: 'd1' });
+  expect(mockPrisma.device.updateMany).toHaveBeenLastCalledWith({
+    where: { id: 'd1', offlineAckedAt: { not: null } },
+    data: { offlineAckedAt: null },
+  });
+});
+
 test('a condition that clears inside the settle window never becomes an alert', async () => {
   jest.useFakeTimers();
   const fault = { subjectKey: 'd1', deviceId: 'd1', port: '1/1/4', title: 'PoE fault', message: 'fault' };
@@ -155,6 +170,25 @@ test('a condition that holds past the settle window opens', async () => {
   await jest.advanceTimersByTimeAsync(31000);
   expect(mockAlerts).toHaveLength(1);
   expect(mockAlerts[0]).toMatchObject({ port: '1/1/4', occurrences: 1 });
+});
+
+test("a caller's settle time overrides the rule's for that raise (a watched device's own delay)", async () => {
+  jest.useFakeTimers();
+  const fault = { subjectKey: 'd1', deviceId: 'd1', port: '1/1/4', title: 'PoE fault', message: 'fault' };
+  await alerts.raise('live.poe-fault', fault, { settleSeconds: 0 }); // rule: 30 s
+  expect(mockAlerts).toHaveLength(1);
+
+  const other = { ...fault, subjectKey: 'd2', deviceId: 'd2' };
+  await alerts.raise('live.poe-fault', other, { settleSeconds: 120 });
+  await jest.advanceTimersByTimeAsync(60000);
+  expect(mockAlerts).toHaveLength(1);
+  await jest.advanceTimersByTimeAsync(61000);
+  expect(mockAlerts).toHaveLength(2);
+
+  const third = { ...fault, subjectKey: 'd3', deviceId: 'd3' };
+  await alerts.raise('live.poe-fault', third, { settleSeconds: null }); // null = the rule's
+  await jest.advanceTimersByTimeAsync(31000);
+  expect(mockAlerts).toHaveLength(3);
 });
 
 test('rule overrides: disabled rules do nothing, severity and settle apply', async () => {
@@ -280,4 +314,27 @@ test('an automation acknowledges with its id and no user', async () => {
   const a = await alerts.raise('device.offline', offline());
   await alerts.acknowledge([a.id], null, { automationId: 'auto1' });
   expect(mockAlerts[0]).toMatchObject({ status: 'acknowledged', acknowledgedById: null, acknowledgedByAutomationId: 'auto1' });
+});
+
+test('a burst of alerts shares summary reads, and each broadcast counts its own alert', async () => {
+  mockPrisma.alert.groupBy.mockClear();
+  const devices = Array.from({ length: 50 }, (_, i) => `d${i}`);
+  await Promise.all(devices.map((id) => alerts.raise('device.offline', offline({ subjectKey: id, deviceId: id }))));
+
+  expect(mockAlerts).toHaveLength(50);
+  expect(mockPrisma.alert.groupBy.mock.calls.length).toBeLessThan(10);
+  const sent = mockEmit.mock.calls.filter(([event]) => event === 'alert:new').map(([, payload]) => payload);
+  expect(sent).toHaveLength(50);
+  // No broadcast carries a count from before its own alert existed.
+  sent.forEach((payload, i) => expect(payload.summary.open).toBeGreaterThanOrEqual(i + 1));
+  expect(sent[sent.length - 1].summary.open).toBe(50);
+});
+
+test('a failed summary read fails only the callers that shared it', async () => {
+  mockPrisma.alert.groupBy.mockRejectedValueOnce(new Error('db down'));
+  const first = alerts.summary();
+  const second = alerts.summary();
+  await expect(first).rejects.toThrow('db down');
+  await expect(second).resolves.toMatchObject({ open: 0 });
+  await expect(alerts.summary()).resolves.toMatchObject({ open: 0 });
 });

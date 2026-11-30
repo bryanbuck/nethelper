@@ -21,10 +21,14 @@
                 variant="tonal"
                 density="compact"
               >
-                This device conflicts with an existing inventory device
-                ({{ formatConflict(target.conflictType) }}).
-                Enable "Update existing device" below to merge the scanned
-                IP/MAC into the existing record instead of creating a new one.
+                <template v-if="inventoryInfo(target)">
+                  {{ inventoryInfo(target).tooltip }}
+                </template>
+                <template v-else>
+                  This host matches a device already in the inventory ({{ formatConflict(target.conflictType) }}).
+                </template>
+                Turn on "Update existing device" below to put the scanned IP/MAC on that device instead of adding a
+                second one.
               </v-alert>
 
               <v-alert
@@ -145,6 +149,7 @@
 import { ref, computed, watch } from 'vue'
 import { useDiscoveryStore } from '@/stores/discovery'
 import { cloudProviderLabel } from '@/models/vendors'
+import { inventoryInfo } from '@/models/discovered-inventory'
 
 const props = defineProps({
   modelValue: { type: Boolean, default: false },
@@ -213,9 +218,9 @@ const serialHint = computed(() => {
 
 const formatConflict = (conflictType) => {
   const labels = {
-    ip_conflict: 'IP Conflict',
-    mac_conflict: 'MAC Conflict',
-    serial_conflict: 'Serial Conflict',
+    ip_conflict: 'same IP',
+    mac_conflict: 'same MAC',
+    serial_conflict: 'same serial',
     central_managed: 'Cloud Managed'
   }
   return labels[conflictType] || conflictType

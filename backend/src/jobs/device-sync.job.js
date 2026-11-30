@@ -2,6 +2,7 @@ const deviceService = require('../services/device.service');
 const cloudStatusService = require('../services/cloud-status.service');
 const cloudAlarmService = require('../services/cloud-alarm.service');
 const CloudProviderFactory = require('../services/cloud-providers/cloud-provider-factory');
+const runStats = require('../services/run-stats');
 const { debugLog, Services } = require('../utils/debug-logger');
 
 // Create service-specific logger
@@ -24,16 +25,23 @@ async function processDeviceSync(job) {
   const trigger = job.opts?.repeat ? 'scheduled' : 'manual';
   try {
     const integrationId = job.data?.integrationId || null;
-    // Nothing configured: skip quietly. Integrations that exist but can't be
-    // loaded still run the sync, which raises sync.failed for each.
-    if (trigger === 'scheduled') {
-      const { providers, skipped } = await CloudProviderFactory.activeIntegrations();
-      if (!providers.length && !skipped.length) return { skipped: 'no active cloud integrations' };
+    // Timed against the sync interval; an hourly run that finds the last one
+    // still going is skipped (services/run-stats.js).
+    const result = await runStats.track('syncDevices', { manual: trigger === 'manual', items: (r) => r?.total ?? null }, async () => {
+      // Nothing configured: skip quietly. Integrations that exist but can't be
+      // loaded still run the sync, which raises sync.failed for each.
+      if (trigger === 'scheduled') {
+        const { providers, skipped } = await CloudProviderFactory.activeIntegrations();
+        if (!providers.length && !skipped.length) return { skipped: 'no active cloud integrations' };
+      }
+      logger.progress('Starting device sync job', { jobId: job.id, integrationId, trigger });
+      return deviceService.syncDevicesFromCloud(integrationId);
+    });
+    if (result?.skipped) {
+      if (result.reason) logger.warn(`Scheduled device sync skipped: ${result.reason}`);
+      return result;
     }
-    logger.progress('Starting device sync job', { jobId: job.id, integrationId, trigger });
 
-    const result = await deviceService.syncDevicesFromCloud(integrationId);
-    
     logger.success('Device sync job completed', { 
       jobId: job.id, 
       ...result 
@@ -68,7 +76,11 @@ async function processDeviceSync(job) {
 
 // Cloud status refresh: what each cloud reports now, between full syncs.
 async function processStatusRefresh() {
-  const results = await cloudStatusService.refreshAll();
+  const results = await runStats.track('refreshStatuses', {}, () => cloudStatusService.refreshAll());
+  if (results?.skipped) {
+    logger.warn(`Cloud status refresh skipped: ${results.reason}`);
+    return results;
+  }
   const changes = results.reduce((sum, r) => sum + (r.statusChanges || 0), 0);
   if (changes) logger.info('Cloud status refresh', { statusChanges: changes });
   return { results };
@@ -76,7 +88,11 @@ async function processStatusRefresh() {
 
 // Cloud alarm mirror: new and cleared alarms from every cloud that has them.
 async function processAlarmPoll() {
-  const results = await cloudAlarmService.pollAll();
+  const results = await runStats.track('pollCloudAlarms', {}, () => cloudAlarmService.pollAll());
+  if (results?.skipped) {
+    logger.warn(`Cloud alarm poll skipped: ${results.reason}`);
+    return results;
+  }
   const raised = results.reduce((sum, r) => sum + (r.raised || 0), 0);
   if (raised) logger.info('Cloud alarm poll', { raised });
   return { results };
@@ -85,18 +101,21 @@ async function processAlarmPoll() {
 const SCHEDULES = [
   {
     name: 'syncDevices',
+    label: 'Cloud sync',
     jobId: 'cloud-sync-recurring',
     enabled: () => process.env.CLOUD_SYNC_ENABLED !== 'false',
     interval: () => parseInt(process.env.CLOUD_SYNC_INTERVAL, 10) || 3600000,
   },
   {
     name: 'refreshStatuses',
+    label: 'Cloud status refresh',
     jobId: 'cloud-status-recurring',
     enabled: () => process.env.CLOUD_STATUS_ENABLED !== 'false',
     interval: () => parseInt(process.env.CLOUD_STATUS_INTERVAL, 10) || 300000,
   },
   {
     name: 'pollCloudAlarms',
+    label: 'Cloud alarm poll',
     jobId: 'cloud-alarms-recurring',
     enabled: () => process.env.CLOUD_ALARMS_ENABLED !== 'false',
     interval: () => parseInt(process.env.CLOUD_ALARM_INTERVAL, 10) || 300000,
@@ -105,7 +124,7 @@ const SCHEDULES = [
 
 async function schedule(queue) {
   const repeatables = await queue.getRepeatableJobs();
-  for (const { name, jobId, enabled, interval } of SCHEDULES) {
+  for (const { name, label, jobId, enabled, interval } of SCHEDULES) {
     // A changed interval would otherwise leave the old repeatable job running too.
     for (const job of repeatables) {
       if (job.name === name && (!enabled() || Number(job.every) !== interval())) {
@@ -114,8 +133,10 @@ async function schedule(queue) {
     }
     if (!enabled()) {
       logger.info(`Scheduled ${name} disabled`);
+      runStats.forget(name);
       continue;
     }
+    runStats.expect(name, { label, intervalMs: interval() });
     // One attempt: the next run is the retry.
     await queue.add(name, {}, {
       repeat: { every: interval() },

@@ -31,77 +31,107 @@
             @click="groupsDialog = true"
           />
           <ActionButton
-            v-if="canEdit"
+            v-if="canEdit && deviceClass === 'network'"
             color="secondary"
             icon="mdi-plus"
             label="Add Device"
             keep-label
             @click="addDevice"
           />
+          <ActionButton
+            v-if="canEdit && deviceClass === 'watched'"
+            color="secondary"
+            icon="mdi-eye-plus-outline"
+            label="Watch a Device"
+            keep-label
+            @click="watchOpen = true"
+          />
         </div>
       </div>
-      
-      <!-- Quick Stats Cards: fleet-wide counts; a click filters the table by that status -->
-      <v-row class="mb-6">
-        <v-col v-for="card in statCards" :key="card.key" cols="6" md="3">
-          <v-card
-            :variant="isActiveCard(card) ? 'flat' : 'tonal'"
-            :color="card.color"
-            class="stats-card"
-            link
-            :aria-pressed="isActiveCard(card)"
-            @click="selectStatus(card.status)"
-          >
-            <v-card-text class="d-flex align-center">
-              <div class="flex-grow-1">
-                <div class="text-h5 font-weight-bold">{{ devicesStore.stats[card.key] }}</div>
-                <div class="text-body-2">{{ card.label }}</div>
-              </div>
-              <v-icon size="32">{{ isActiveCard(card) && card.status ? 'mdi-filter' : card.icon }}</v-icon>
-            </v-card-text>
-          </v-card>
-        </v-col>
-      </v-row>
-      
-      <!-- Likely duplicates (e.g. a device added by hand, then synced from the cloud) -->
-      <v-alert
-        v-if="currentDuplicate"
-        type="warning"
-        variant="tonal"
-        icon="mdi-content-duplicate"
+
+      <!-- Network gear (switches, APs, gateways) or watched devices (printers, IoT...: ping only) -->
+      <v-btn-toggle
+        :model-value="deviceClass"
+        mandatory
+        color="primary"
+        variant="outlined"
+        density="comfortable"
         class="mb-4"
+        aria-label="Device class"
+        @update:model-value="setDeviceClass"
       >
-        <div class="font-weight-medium">
-          {{ visibleDuplicates.length === 1 ? 'Possible duplicate device' : `${visibleDuplicates.length} possible duplicate devices` }}
-        </div>
-        <div class="text-body-2">
-          {{ currentDuplicate.devices.map((d) => `"${d.name}"`).join(' and ') }} share
-          {{ currentDuplicate.reason === 'mac' ? 'a MAC address' : `${currentDuplicate.reason === 'name-ip' ? 'a name and ' : ''}IP ${currentDuplicate.devices[0].ipAddress}` }}
-          and are probably the same device.
-        </div>
-        <template #append>
-          <div class="d-flex flex-wrap ga-2">
-            <v-btn v-if="canEdit" variant="tonal" color="warning" size="small" @click="showMergeDialog = true">
-              Review and merge
-            </v-btn>
-            <v-btn variant="text" size="small" @click="dismissDuplicate(currentDuplicate)">Not duplicates</v-btn>
+        <v-btn value="network" prepend-icon="mdi-lan">Network</v-btn>
+        <v-btn value="watched" prepend-icon="mdi-eye-outline">Watched</v-btn>
+      </v-btn-toggle>
+
+      <template v-if="deviceClass === 'watched'">
+        <WatchedDevicesPanel ref="watchedPanel" />
+        <WatchDeviceDialog v-model="watchOpen" @watched="watchedPanel?.load()" />
+      </template>
+
+      <template v-else>
+        <!-- Quick Stats Cards: fleet-wide counts; a click filters the table by that status -->
+        <v-row class="mb-6">
+          <v-col v-for="card in statCards" :key="card.key" cols="6" md="3">
+            <v-card
+              :variant="isActiveCard(card) ? 'flat' : 'tonal'"
+              :color="card.color"
+              class="stats-card"
+              link
+              :aria-pressed="isActiveCard(card)"
+              @click="selectStatus(card.status)"
+            >
+              <v-card-text class="d-flex align-center">
+                <div class="flex-grow-1">
+                  <div class="text-h5 font-weight-bold">{{ devicesStore.stats[card.key] }}</div>
+                  <div class="text-body-2">{{ card.label }}</div>
+                </div>
+                <v-icon size="32">{{ isActiveCard(card) && card.status ? 'mdi-filter' : card.icon }}</v-icon>
+              </v-card-text>
+            </v-card>
+          </v-col>
+        </v-row>
+      
+        <!-- Likely duplicates (e.g. a device added by hand, then synced from the cloud) -->
+        <v-alert
+          v-if="currentDuplicate"
+          type="warning"
+          variant="tonal"
+          icon="mdi-content-duplicate"
+          class="mb-4"
+        >
+          <div class="font-weight-medium">
+            {{ visibleDuplicates.length === 1 ? 'Possible duplicate device' : `${visibleDuplicates.length} possible duplicate devices` }}
           </div>
-        </template>
-      </v-alert>
+          <div class="text-body-2">
+            {{ currentDuplicate.devices.map((d) => `"${d.name}"`).join(' and ') }} share
+            {{ currentDuplicate.reason === 'mac' ? 'a MAC address' : `${currentDuplicate.reason === 'name-ip' ? 'a name and ' : ''}IP ${currentDuplicate.devices[0].ipAddress}` }}
+            and are probably the same device.
+          </div>
+          <template #append>
+            <div class="d-flex flex-wrap ga-2">
+              <v-btn v-if="canEdit" variant="tonal" color="warning" size="small" @click="showMergeDialog = true">
+                Review and merge
+              </v-btn>
+              <v-btn variant="text" size="small" @click="dismissDuplicate(currentDuplicate)">Not duplicates</v-btn>
+            </div>
+          </template>
+        </v-alert>
 
-      <!-- Device Table -->
-      <DeviceTable
-        ref="deviceTable"
-        v-model:view="view"
-        @edit-device="handleEditDevice"
-      />
+        <!-- Device Table -->
+        <DeviceTable
+          ref="deviceTable"
+          v-model:view="view"
+          @edit-device="handleEditDevice"
+        />
 
-      <DeviceMergeDialog
-        v-if="currentDuplicate"
-        v-model="showMergeDialog"
-        :devices="currentDuplicate.devices"
-        @merged="onDuplicateMerged"
-      />
+        <DeviceMergeDialog
+          v-if="currentDuplicate"
+          v-model="showMergeDialog"
+          :devices="currentDuplicate.devices"
+          @merged="onDuplicateMerged"
+        />
+      </template>
     </v-container>
     
     <!-- Add Device Dialog -->
@@ -307,6 +337,8 @@ import { useRoute, useRouter } from 'vue-router'
 import { useDevicesStore } from '@/stores/devices'
 import { useSettingsStore } from '@/stores/settings'
 import { useWebSocket } from '@/composables/useWebSocket'
+import WatchedDevicesPanel from '@/components/devices/WatchedDevicesPanel.vue'
+import WatchDeviceDialog from '@/components/devices/WatchDeviceDialog.vue'
 import DeviceTable from '@/components/devices/DeviceTable.vue'
 import DeviceEditDialog from '@/components/devices/DeviceEditDialog.vue'
 import DeviceCredentialSelect from '@/components/devices/DeviceCredentialSelect.vue'
@@ -317,7 +349,10 @@ import { vendorOptions, platformOptions } from '@/models/vendors'
 import { useDeviceForm, deviceTypes, managementModeOptions, deviceFormRules as rules } from '@/composables/useDeviceForm'
 import {
   defaultView, normalizeView, viewFromQuery, viewToQuery, hasViewQuery, otherQuery, sameView,
-  readLastView, writeLastView
+  readLastView, writeLastView,
+  readLastClass,
+  writeLastClass,
+  classForQuery
 } from '@/models/device-view'
 
 const route = useRoute()
@@ -499,6 +534,11 @@ const view = ref(initialView())
 
 const syncUrl = (v) => {
   const query = { ...otherQuery(route.query), ...viewToQuery(v) }
+  // A bare /devices reopens the class the user was last on (this session)
+  const wanted = classForQuery(route.query, readLastClass(userId))
+  writeLastClass(userId, wanted)
+  if (wanted === 'watched') query.class = 'watched'
+  else delete query.class
   if (JSON.stringify(query) !== JSON.stringify(route.query)) router.replace({ query })
 }
 // Immediate: a view that came from a link becomes the remembered one too
@@ -517,6 +557,21 @@ watch(() => route.query, (query) => {
   const next = viewFromQuery(query)
   if (!sameView(next, view.value)) view.value = next
 })
+
+// Which class of devices the page lists: network gear (the default) or
+// watched devices (?class=watched). Not part of the table's view: the two
+// lists have their own filters.
+const deviceClass = computed(() => (route.query.class === 'watched' ? 'watched' : 'network'))
+const setDeviceClass = (value) => {
+  if (value === deviceClass.value) return
+  writeLastClass(userId, value)
+  const query = { ...route.query }
+  if (value === 'watched') query.class = 'watched'
+  else delete query.class
+  router.replace({ query })
+}
+const watchOpen = ref(false)
+const watchedPanel = ref(null)
 
 const statusFilter = computed(() => view.value.filters.status)
 const setFilter = (key, value) => {

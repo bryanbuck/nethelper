@@ -2,6 +2,7 @@ const BaseDeviceAPI = require('./base-device-api');
 const NetconfClient = require('./netconf-client');
 const junosTopology = require('../topology/parsers/junos');
 const logger = require('../../utils/logger');
+const deviceGate = require('../../utils/device-gate');
 const { assertJunosConfigReadable } = require('../../utils/config-format');
 
 /**
@@ -56,12 +57,15 @@ class JunosAPI extends BaseDeviceAPI {
 
   /** Run fn against an open session, always closing it afterwards. */
   async withSession(fn) {
-    await this.login();
-    try {
-      return await fn(this.client);
-    } finally {
-      await this.logout();
-    }
+    // One of the device's few session slots (utils/device-gate.js).
+    return deviceGate.run(this.device, async () => {
+      await this.login();
+      try {
+        return await fn(this.client);
+      } finally {
+        await this.logout();
+      }
+    });
   }
 
   async testConnection() {

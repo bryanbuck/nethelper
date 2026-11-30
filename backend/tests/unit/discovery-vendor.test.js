@@ -90,3 +90,26 @@ test('a routed host (no MAC) matches the cloud by IP, unless two cloud devices s
   expect(byIp.get('192.0.2.5')).toMatchObject({ serial: 'SG39', deviceName: 'Sw-CoreB' });
   expect(byIp.has('192.0.2.4')).toBe(false);
 });
+
+describe('how a scanned host relates to the inventory', () => {
+  const { inventoryMatch } = require('../../src/services/discovery.service');
+  const norm = discoveryService.normalizeMac.bind(discoveryService);
+  const row = (over = {}) => ({ ipAddress: '10.0.0.5', macAddress: 'aa:bb:cc:00:00:01', existingDeviceId: 'd1', conflictType: 'mac_conflict', ...over });
+  const dev = (over = {}) => ({ id: 'd1', name: 'Printer', type: 'endpoint', ipAddress: '10.0.0.5', macAddress: 'AA-BB-CC-00-00-01', ...over });
+
+  test.each([
+    ['same MAC and address: the device you have, not a conflict', row(), dev(), 'same'],
+    ['same MAC, the inventory has another address', row(), dev({ ipAddress: '10.0.0.9' }), 'moved'],
+    ['same IP, another MAC: something else holds the address', row({ conflictType: 'ip_conflict', macAddress: 'aa:bb:cc:00:00:02' }), dev(), 'address-taken'],
+    ['same IP, no MAC to compare: the same device', row({ conflictType: 'ip_conflict', macAddress: null }), dev(), 'same'],
+    ['cloud serial, same address', row({ conflictType: 'serial_conflict', macAddress: null }), dev({ type: 'switch' }), 'same'],
+  ])('%s', (name, r, d, match) => {
+    expect(inventoryMatch(r, d, norm)).toMatchObject({ id: 'd1', name: d.name, match });
+  });
+
+  test('a watched device says so; no match or a deleted device is null', () => {
+    expect(inventoryMatch(row(), dev(), norm).watched).toBe(true);
+    expect(inventoryMatch(row({ existingDeviceId: null }), null, norm)).toBeNull();
+    expect(inventoryMatch(row(), undefined, norm)).toBeNull();
+  });
+});

@@ -4,8 +4,9 @@
  * goes where; this module only sends, and throws on failure so the Bull job
  * can retry and the channel can show why.
  *
- * Email uses SMTP_* from the environment (an unauthenticated relay needs only
- * SMTP_HOST). Webhook URLs carry their secret in the path (Slack, Teams), so
+ * Email goes through the mail server email-server.service.js says applies:
+ * SMTP_* from the environment when SMTP_HOST is set, else the one saved in
+ * Settings → Notifications (an unauthenticated relay needs only a host). Webhook URLs carry their secret in the path (Slack, Teams), so
  * they are never logged.
  */
 
@@ -13,6 +14,8 @@ const nodemailer = require('nodemailer');
 const axios = require('axios');
 const { ALERT_RULES } = require('../constants/alert-rules');
 const logger = require('../utils/logger');
+const emailServer = require('./email-server.service');
+const { transportOptions, fromAddress, smtpError } = require('./email-server.service');
 
 const WEBHOOK_TIMEOUT_MS = 5000;
 
@@ -116,39 +119,82 @@ function formatCloudAlarm(event, alarm, baseUrl = appBaseUrl()) {
   return { subject, text: lines.join('\n'), payload };
 }
 
+const DIGEST_TITLES = 20;
+const DIGEST_STATE = { opened: 'opened', resolved: 'resolved', raised: 'raised by a cloud', cleared: 'cleared by a cloud' };
+
+/**
+ * Subject, plain text and webhook payload for a digest: what a channel
+ * would have sent one by one during a burst (notification-channel.service
+ * `take()`), as one message.
+ * @param {{ from: string, to: string, total: number,
+ *           counts: Array<{ label: string, event: string, count: number }>,
+ *           alerts: Array<{ kind: 'alert'|'cloud-alarm', event: string, id, label, severity, title, device }> }} digest
+ *   `alerts` may hold fewer entries than `total` (the first ones).
+ */
+function formatDigest(digest, baseUrl = appBaseUrl()) {
+  const url = baseUrl ? `${baseUrl}/alerts` : null;
+  const byEvent = {};
+  for (const row of digest.counts) byEvent[row.event] = (byEvent[row.event] || 0) + row.count;
+  const parts = Object.keys(DIGEST_STATE).filter((event) => byEvent[event]).map((event) => `${byEvent[event]} ${DIGEST_STATE[event]}`);
+  const subject = `[Digest] ${digest.total} alert notifications: ${parts.join(', ')}`;
+  const shown = digest.alerts.slice(0, DIGEST_TITLES);
+  const lines = [
+    `${digest.total} alert notifications between ${new Date(digest.from).toISOString()} and ${new Date(digest.to).toISOString()}, sent as one message because so many arrived together.`,
+    '',
+    ...digest.counts.map((row) => `${row.count} × ${row.label}: ${DIGEST_STATE[row.event] || row.event}`),
+    '',
+    ...shown.map((a) => `- ${a.event === 'resolved' || a.event === 'cleared' ? `${a.event[0].toUpperCase()}${a.event.slice(1)}: ` : ''}${a.title}`),
+    ...(digest.total > shown.length ? [`…and ${digest.total - shown.length} more`] : []),
+    ...(url ? ['', url] : []),
+  ];
+  const payload = {
+    event: 'alert.digest',
+    text: `${subject}\n${digest.counts.map((row) => `${row.count} × ${row.label}: ${DIGEST_STATE[row.event] || row.event}`).join('\n')}${url ? `\n${url}` : ''}`,
+    total: digest.total,
+    from: digest.from,
+    to: digest.to,
+    counts: digest.counts,
+    alerts: digest.alerts,
+    url,
+    sentAt: new Date().toISOString(),
+  };
+  return { subject, text: lines.join('\n'), payload };
+}
+
 class NotificationService {
   constructor() {
     this.transport = null;
+    this.transportKey = null;
   }
 
-  /** SMTP is usable: SMTP_HOST is set (credentials optional). */
-  emailConfigured() {
-    return Boolean(process.env.SMTP_HOST);
+  /** Email can go out: SMTP_HOST is set, or a mail server was saved in Settings. */
+  async emailConfigured() {
+    return emailServer.configured();
   }
 
-  emailTransport() {
-    if (!this.emailConfigured()) {
-      throw new Error('Email is not configured on the server (set SMTP_HOST, see docs/CONFIGURATION.md)');
+  /** A transport for the mail server that applies now, rebuilt when it changes. */
+  async emailTransport() {
+    const config = await emailServer.current();
+    if (!config) {
+      throw new Error('Email is not set up: add the mail server in Settings → Notifications → Email server');
     }
-    if (!this.transport) {
-      const port = parseInt(process.env.SMTP_PORT, 10) || 587;
-      this.transport = nodemailer.createTransport({
-        host: process.env.SMTP_HOST,
-        port,
-        secure: process.env.SMTP_SECURE ? process.env.SMTP_SECURE === 'true' : port === 465,
-        ...(process.env.SMTP_USER && { auth: { user: process.env.SMTP_USER, pass: process.env.SMTP_PASS } }),
-      });
+    const key = JSON.stringify(config);
+    if (!this.transport || this.transportKey !== key) {
+      this.transport?.close?.();
+      this.transport = nodemailer.createTransport(transportOptions(config));
+      this.transportKey = key;
     }
-    return this.transport;
+    return { transport: this.transport, config };
   }
 
   async sendEmail(recipients, subject, text) {
-    const result = await this.emailTransport().sendMail({
-      from: process.env.SMTP_FROM || 'nethelper@localhost',
-      to: recipients.join(', '),
-      subject,
-      text,
-    });
+    const { transport, config } = await this.emailTransport();
+    let result;
+    try {
+      result = await transport.sendMail({ from: fromAddress(config), to: recipients.join(', '), subject, text });
+    } catch (error) {
+      throw smtpError(error, config);
+    }
     logger.info('Notification email sent', { recipients: recipients.length, messageId: result.messageId });
   }
 
@@ -170,5 +216,7 @@ class NotificationService {
 module.exports = new NotificationService();
 module.exports.formatAlert = formatAlert;
 module.exports.formatCloudAlarm = formatCloudAlarm;
+module.exports.formatDigest = formatDigest;
+module.exports.ruleLabel = ruleLabel;
 module.exports.appBaseUrl = appBaseUrl;
 module.exports.WEBHOOK_TIMEOUT_MS = WEBHOOK_TIMEOUT_MS;

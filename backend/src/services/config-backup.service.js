@@ -11,12 +11,15 @@ const devicePollerService = require('./device-poller.service');
 const sshDeviceService = require('./ssh-device.service');
 const JunosAPI = require('./device-api/junos-api');
 const NetconfClient = require('./device-api/netconf-client');
-const { isCxRestCapable, detectPlatform } = require('../utils/device-platform');
+const { isCxRestCapable, detectPlatform, isNetworkGear } = require('../utils/device-platform');
+const { WATCHED_TYPE } = require('../constants/watched-devices');
+const { CapabilityError } = require('./cloud-providers/errors');
 const { resolveTransport } = require('../utils/transport-router');
 const { ARTIFACT_KINDS, describeFormat, kindForFormat, junosDeniedHierarchies } = require('../utils/config-format');
 const { unifiedDiff } = require('../utils/config-diff');
 const gitBackupService = require('./git-backup.service');
 const alertService = require('./alert.service');
+const runStats = require('./run-stats');
 const scopeBackupService = require('./scope-backup.service');
 const { getQueue } = require('../config/bull');
 const { getIO } = require('../websocket/socket.handler');
@@ -62,6 +65,39 @@ class ConfigBackupService {
     return `backup-schedule-${scheduleId}`;
   }
 
+  /** A schedule's name in run-stats.js. */
+  runStatsJob(scheduleId) {
+    return `config-backup:${scheduleId}`;
+  }
+
+  /**
+   * What a scheduled run is timed against: the gap between the schedule's
+   * next two firings (a cron has no single interval). Null when the
+   * expression doesn't parse.
+   */
+  scheduleIntervalMs(schedule) {
+    try {
+      const cron = this.parseCron(schedule.cronExpression, schedule.timezone);
+      const first = cron.next().toDate().getTime();
+      return cron.next().toDate().getTime() - first;
+    } catch {
+      return null;
+    }
+  }
+
+  /**
+   * Declare the schedule to run-stats.js: its runs are timed and can raise
+   * `job.overrun`. Not `job.stalled`: a cron's gaps are uneven (weekdays
+   * only), so "three intervals without a run" would misfire.
+   */
+  expectSchedule(schedule) {
+    runStats.expect(this.runStatsJob(schedule.id), {
+      label: `Config backup schedule "${schedule.name}"`,
+      intervalMs: this.scheduleIntervalMs(schedule),
+      stallAlert: false,
+    });
+  }
+
   parseCron(cronExpression, timezone) {
     try {
       return CronExpressionParser.parse(cronExpression, { tz: timezone || 'UTC' });
@@ -83,9 +119,13 @@ class ConfigBackupService {
   async resolveDevices(deviceSelection) {
     const prisma = getPrisma();
     const selection = deviceSelection || { mode: 'all' };
+    // "All" means all network gear: a watched device (type endpoint) has no
+    // config. One picked by id is reported as unsupported by pullConfig.
     const where = {};
-    if (selection.mode === 'types') {
-      where.type = { in: selection.types || [] };
+    if (selection.mode === 'all' || !selection.mode) {
+      where.type = { not: WATCHED_TYPE };
+    } else if (selection.mode === 'types') {
+      where.type = { in: (selection.types || []).filter((t) => t !== WATCHED_TYPE) };
     } else if (selection.mode === 'devices') {
       where.id = { in: selection.deviceIds || [] };
     }
@@ -370,6 +410,9 @@ class ConfigBackupService {
     const prisma = getPrisma();
     const device = await prisma.device.findUnique({ where: { id: deviceStub.id } });
     if (!device) throw new Error(`Device ${deviceStub.id} not found`);
+    if (!isNetworkGear(device)) {
+      throw new CapabilityError('A watched device has no configuration to back up', { capability: 'config' });
+    }
 
     const credentials = await settingsService.getDeviceCredentialsForUse(device.id);
     const transports = resolveTransport(device, 'config');
@@ -808,10 +851,14 @@ class ConfigBackupService {
       {
         repeat: { cron: schedule.cronExpression, tz: schedule.timezone },
         jobId: this.scheduleJobId(schedule.id),
+        // One attempt: a run that throws partway would otherwise back up the
+        // whole selection again, twice. The next firing is the retry.
+        attempts: 1,
         removeOnComplete: true,
-        removeOnFail: false,
+        removeOnFail: 20,
       }
     );
+    this.expectSchedule(schedule);
     logger.info(`Registered backup schedule "${schedule.name}" (${schedule.cronExpression} ${schedule.timezone})`);
   }
 
@@ -822,6 +869,7 @@ class ConfigBackupService {
       tz: schedule.timezone,
       jobId: this.scheduleJobId(schedule.id),
     }).catch(() => {});
+    runStats.forget(this.runStatsJob(schedule.id));
   }
 
   /**

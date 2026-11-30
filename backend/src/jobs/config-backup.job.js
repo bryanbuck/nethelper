@@ -1,5 +1,6 @@
 const configBackupService = require('../services/config-backup.service');
 const scopeBackupService = require('../services/scope-backup.service');
+const runStats = require('../services/run-stats');
 const logger = require('../utils/logger');
 
 module.exports = (queue) => {
@@ -24,10 +25,16 @@ module.exports = (queue) => {
   // Cron-scheduled runs (registered as Bull repeatable jobs per schedule)
   queue.process('runScheduled', async (job) => {
     const { scheduleId } = job.data;
-    logger.info(`Scheduled config backup started for schedule ${scheduleId}`);
-    return configBackupService.runBackupBatch({
-      scheduleId,
-      trigger: 'scheduled',
+    // Timed against the schedule's own gap; a firing that finds the last run
+    // of this schedule still going is skipped (services/run-stats.js).
+    const outcome = await runStats.track(configBackupService.runStatsJob(scheduleId), { items: (r) => r.total }, () => {
+      logger.info(`Scheduled config backup started for schedule ${scheduleId}`);
+      return configBackupService.runBackupBatch({
+        scheduleId,
+        trigger: 'scheduled',
+      });
     });
+    if (outcome.skipped === true) logger.warn(`Scheduled config backup for schedule ${scheduleId} skipped: ${outcome.reason}`);
+    return outcome;
   });
 };

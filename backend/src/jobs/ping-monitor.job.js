@@ -1,4 +1,5 @@
 const pingMonitorService = require('../services/ping-monitor.service');
+const runStats = require('../services/run-stats');
 const logger = require('../utils/logger');
 
 module.exports = (queue) => {
@@ -13,7 +14,7 @@ module.exports = (queue) => {
         logger.debug('Scheduled device ping check started');
       }
 
-      await pingMonitorService.checkAllDevices();
+      await pingMonitorService.checkAllDevices({ manual: Boolean(manual) });
 
       const stats = pingMonitorService.getStats();
       logger.debug('Device ping check completed', {
@@ -48,6 +49,9 @@ module.exports = (queue) => {
       logger.info('Ping monitor job disabled via PING_MONITOR_ENABLED environment variable');
       return;
     }
+    // Only for "has it stopped?": the sweep's own history and overrun rule
+    // (ping-sweep-stats.js) say how long sweeps take.
+    runStats.expect(pingMonitorService.RUN_STATS_JOB, { label: 'Ping sweep', intervalMs: interval, overrunAlert: false });
     await queue.add('checkDevices', {}, {
       repeat: {
         every: interval,

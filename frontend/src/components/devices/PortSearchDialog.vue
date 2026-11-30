@@ -43,10 +43,33 @@
               :to="portLink(c)"
               @click="$emit('update:modelValue', false)"
             >
+              <template v-if="canEdit && !c.watched && c.state !== 'gone' && c.ip" #append>
+                <v-btn
+                  size="small"
+                  variant="text"
+                  prepend-icon="mdi-eye-plus-outline"
+                  title="Watch this device: NetHelper pings it and keeps its availability"
+                  @click.prevent.stop="watchClient(c)"
+                >
+                  Watch
+                </v-btn>
+              </template>
               <v-list-item-title>
                 {{ c.hostname || c.profile?.os || c.vendor || c.mac }}
                 <v-chip size="x-small" variant="tonal" :color="c.state === 'gone' ? 'grey' : 'success'" class="ml-1">
                   {{ c.state === 'gone' ? 'gone' : 'here' }}
+                </v-chip>
+                <v-chip
+                  v-if="c.watched"
+                  size="x-small"
+                  variant="tonal"
+                  class="ml-1"
+                  prepend-icon="mdi-eye-outline"
+                  :to="`/devices/${c.watched.id}`"
+                  :title="`Watched device, ${c.watched.status || 'not checked yet'}`"
+                  @click.stop="$emit('update:modelValue', false)"
+                >
+                  {{ c.watched.name }}
                 </v-chip>
               </v-list-item-title>
               <v-list-item-subtitle>
@@ -74,10 +97,13 @@
       </v-card-text>
     </v-card>
   </v-dialog>
+  <WatchDeviceDialog v-model="watchOpen" :seed="watchSeed" @watched="onWatched" />
 </template>
 
 <script setup>
-import { ref, watch, onUnmounted } from 'vue'
+import { ref, computed, watch, onUnmounted } from 'vue'
+import { useAuthStore } from '@/stores/auth'
+import WatchDeviceDialog from '@/components/devices/WatchDeviceDialog.vue'
 import portsService from '@/services/ports.service'
 import { timeAgo } from '@/models/activity'
 
@@ -85,6 +111,19 @@ const props = defineProps({
   modelValue: { type: Boolean, default: false }
 })
 defineEmits(['update:modelValue'])
+
+// Watch a found client (operator+): opens the Watch dialog prefilled from the sighting
+const authStore = useAuthStore()
+const canEdit = computed(() => ['admin', 'operator'].includes(authStore.userRole))
+const watchOpen = ref(false)
+const watchSeed = ref(null)
+const watchClient = (c) => {
+  watchSeed.value = { name: c.hostname || '', hostname: c.hostname, ipAddress: c.ip, macAddress: c.mac, vendor: c.vendor, profile: c.profile }
+  watchOpen.value = true
+}
+const onWatched = () => {
+  if (searched.value) run(searched.value)
+}
 
 const query = ref('')
 const searched = ref('')

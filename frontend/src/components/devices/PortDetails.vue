@@ -66,6 +66,29 @@
         <tr v-for="client in port.clients" :key="client.id" :class="{ 'text-medium-emphasis': client.state === 'gone' }">
           <td>
             <PortClientLine :client="client" />
+            <v-chip
+              v-if="client.watched"
+              size="x-small"
+              variant="tonal"
+              class="ml-1"
+              prepend-icon="mdi-eye-outline"
+              :color="watchedColor(client.watched.status)"
+              :to="`/devices/${client.watched.id}`"
+              :title="`Watched device, ${client.watched.status || 'not checked yet'}`"
+            >
+              {{ client.watched.name }}
+            </v-chip>
+            <v-btn
+              v-else-if="canEdit && client.state !== 'gone' && client.ip"
+              size="x-small"
+              variant="text"
+              class="ml-1"
+              prepend-icon="mdi-eye-plus-outline"
+              title="Watch this device: NetHelper pings it and keeps its availability"
+              @click="$emit('watch', client)"
+            >
+              Watch
+            </v-btn>
             <div v-if="profileText(client.profile)" class="text-caption text-medium-emphasis">{{ profileText(client.profile) }}</div>
             <div v-if="client.username" class="text-caption text-medium-emphasis">User: {{ client.username }}</div>
             <div v-if="client.lldp?.sysName && client.lldp.sysName !== clientTitle(client)" class="text-caption text-medium-emphasis">
@@ -110,7 +133,9 @@ const props = defineProps({
   port: { type: Object, required: true },
   canEdit: { type: Boolean, default: false }
 })
-defineEmits(['edit'])
+defineEmits(['edit', 'watch'])
+
+const watchedColor = (status) => ({ online: 'success', offline: 'error', warning: 'warning' }[status] || undefined)
 
 const poe = computed(() => poeChip(props.port.poe))
 const goneShown = computed(() => props.port.clients.filter((c) => c.state === 'gone').length)

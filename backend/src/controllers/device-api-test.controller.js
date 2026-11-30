@@ -3,6 +3,7 @@ const {
   testDeviceConnection, cloudView, recordDeviceTest, manualTestPlatforms, manualTestDevice,
 } = require('../services/connection-test.service');
 const { usesDeviceCredential } = require('../services/device-credential.service');
+const { isNetworkGear } = require('../utils/device-platform');
 const { getPrisma } = require('../config/database');
 const logger = require('../utils/logger');
 
@@ -38,6 +39,19 @@ class DeviceAPITestController {
         return res.status(404).json({
           success: false,
           error: 'Device not found',
+        });
+      }
+
+      // A watched device (printer, IoT...) is only pinged: there is nothing to sign in to.
+      if (!isNetworkGear(device)) {
+        return res.json({
+          success: true,
+          data: {
+            success: false,
+            unsupported: true,
+            message: `${device.name} is a watched device: NetHelper only pings it, so there is no connection to test.`,
+            testedAt: new Date(),
+          },
         });
       }
 

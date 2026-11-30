@@ -47,6 +47,9 @@ function config() {
     maxConnections: num(process.env.LIVE_MAX_CONNECTIONS, 200),
     backoffBaseMs: 5000,
     backoffMaxMs: 300000,
+    // Gap between connects at boot, and between reconnects brought forward
+    // when devices answer ping again (a site coming back): ~4 per second.
+    connectSpacingMs: 250,
   };
 }
 
@@ -92,6 +95,8 @@ class DeviceMonitor {
     this.generation = 0;
     // A backoff retry is waiting (retryNow() may bring it forward).
     this.retryPending = false;
+    // ...and already has been, to a slot in the service's reconnect spacing.
+    this.broughtForward = false;
   }
 
   timer(fn, ms, repeat = false) {
@@ -110,6 +115,9 @@ class DeviceMonitor {
       clearInterval(handle);
     }
     this.timers.clear();
+    // A brought-forward reconnect was one of these timers: it is gone, so the
+    // next retryNow() may bring the monitor forward again.
+    this.broughtForward = false;
   }
 
   async start(delayMs = 0) {
@@ -199,13 +207,27 @@ class DeviceMonitor {
     }, delay);
   }
 
-  /** Reconnect now instead of at the end of the backoff wait (the device answers ping again). */
-  async retryNow() {
-    if (this.stopped || this.connected || !this.retryPending) return;
-    this.retryPending = false;
+  /**
+   * Reconnect now (or after delayMs) instead of at the end of the backoff
+   * wait: the device answers ping again. A retry already brought forward
+   * keeps its slot.
+   */
+  async retryNow(delayMs = 0) {
+    if (this.stopped || this.connected || !this.retryPending || this.broughtForward) return false;
     this.clearTimers();
     this.attempt = 0;
+    if (delayMs > 0) {
+      this.broughtForward = true;
+      this.timer(() => {
+        this.broughtForward = false;
+        this.retryPending = false;
+        this.connect();
+      }, delayMs);
+      return true;
+    }
+    this.retryPending = false;
     await this.connect();
+    return true;
   }
 
   async safeResync(reason, gen = this.generation) {
@@ -317,6 +339,20 @@ class StateMonitorService {
   constructor() {
     this.monitors = new Map(); // deviceId -> DeviceMonitor
     this.holders = new Map(); // deviceId -> Set<holder>
+    // When the next brought-forward reconnect may start (see reconnectDelay).
+    this.nextReconnectAt = 0;
+  }
+
+  /**
+   * The wait before the next brought-forward reconnect. The first goes at
+   * once; the ones behind it follow connectSpacingMs apart, so a site coming
+   * back doesn't log in to every switch (decrypt, session, full port read)
+   * in the same instant.
+   */
+  reconnectDelay(now = Date.now()) {
+    const at = Math.max(now, this.nextReconnectAt);
+    this.nextReconnectAt = at + config().connectSpacingMs;
+    return at - now;
   }
 
   /** Counts for the System Status page. */
@@ -345,7 +381,7 @@ class StateMonitorService {
     let index = 0;
     for (const device of devices) {
       // ~4 connects per second at boot.
-      await this.hold(device, 'always', { delayMs: 250 * index }).catch((error) => {
+      await this.hold(device, 'always', { delayMs: cfg.connectSpacingMs * index }).catch((error) => {
         logger.warn(`Live monitor skipped ${device.name}: ${error.message}`);
       });
       index += 1;
@@ -429,14 +465,19 @@ class StateMonitorService {
    * The ping monitor saw a device stop or start answering. A watched device
    * that stopped is read now, so a dead session is noticed within the request
    * timeout rather than at the next periodic resync; one that came back is
-   * reconnected now rather than at the end of its backoff wait. A device that
+   * reconnected now rather than at the end of its backoff wait (several at
+   * once are spaced out, see reconnectDelay). A device that
    * only filters ICMP still answers the read, and nothing changes.
    */
   async reachabilityChanged(deviceId, online) {
     const monitor = this.monitors.get(deviceId);
     if (!monitor) return;
-    if (online) await monitor.retryNow();
-    else if (monitor.connected) await monitor.safeResync('ping');
+    if (online) {
+      // Only a monitor waiting out its backoff takes a slot in the spacing.
+      if (!monitor.stopped && !monitor.connected && monitor.retryPending && !monitor.broughtForward) {
+        await monitor.retryNow(this.reconnectDelay());
+      }
+    } else if (monitor.connected) await monitor.safeResync('ping');
   }
 
   getMonitor(deviceId) {

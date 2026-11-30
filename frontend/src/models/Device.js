@@ -9,8 +9,17 @@ export const DeviceType = {
   SWITCH: 'switch',
   GATEWAY: 'gateway',
   CONTROLLER: 'controller',
-  OTHER: 'other'
+  OTHER: 'other',
+  // A watched device (printer, IoT, server...): ping only (models/watched-devices.js)
+  ENDPOINT: 'endpoint'
 }
+
+/**
+ * Is this row network gear rather than a watched device? Anything that reads,
+ * backs up, maps or links credentials to "every device" must leave watched
+ * devices out. Mirrors backend utils/device-platform.js isNetworkGear.
+ */
+export const isNetworkGear = (device) => device?.type !== DeviceType.ENDPOINT
 
 // Device status enumeration
 export const DeviceStatus = {
@@ -55,8 +64,18 @@ export const DeviceTypeInfo = {
   }
 }
 
+// Watched devices are a class of their own, not one of the network types
+// (DeviceTypeInfo feeds the network type pickers and filters).
+export const WatchedTypeInfo = {
+  label: 'Watched device',
+  icon: 'mdi-eye-outline',
+  description: 'A device NetHelper only pings (printer, IoT device, server...)',
+  color: 'teal'
+}
+
 /** Label, icon and color for a DeviceType value (unknown types get a generic entry). */
 export function deviceTypeInfo(type) {
+  if (type === DeviceType.ENDPOINT) return WatchedTypeInfo
   return DeviceTypeInfo[type] || { label: type || 'Unknown', icon: 'mdi-help-circle', description: '', color: 'grey' }
 }
 
@@ -85,6 +104,13 @@ export const DeviceStatusInfo = {
     color: 'info',
     icon: 'mdi-wrench',
     description: 'Device is under maintenance'
+  },
+  // Not a DeviceStatus value: an offline device whose offline alert someone acknowledged
+  acknowledged: {
+    label: 'Acknowledged',
+    color: 'grey',
+    icon: 'mdi-check-circle-outline',
+    description: 'Device is offline and the alert was acknowledged'
   }
 }
 
@@ -102,6 +128,15 @@ export function effectiveStatus(device) {
     if (pingStatus === 'online' && cloudStatus === 'offline') return DeviceStatus.WARNING
   }
   return pingStatus || cloudStatus || DeviceStatus.OFFLINE
+}
+
+/**
+ * What the status chip shows: effectiveStatus(), except an offline device
+ * whose offline alert is acknowledged reads 'acknowledged' (not red).
+ */
+export function displayStatus(device) {
+  const status = effectiveStatus(device)
+  return status === DeviceStatus.OFFLINE && device?.offlineAckedAt ? 'acknowledged' : status
 }
 
 /** True when the cloud reports a device offline but its address answers ping. */

@@ -40,6 +40,43 @@ describe('utils/encryption', () => {
     expect(() => withKey(undefined, () => encryption.key)).toThrow(/ENCRYPTION_KEY is not set/);
   });
 
+  describe('derived-key cache', () => {
+    const crypto = require('crypto');
+    let pbkdf2;
+    beforeEach(() => { pbkdf2 = jest.spyOn(crypto, 'pbkdf2Sync'); });
+    afterEach(() => pbkdf2.mockRestore());
+
+    test('decrypting a stored value again derives no key', () => {
+      const cipher = encryption.encrypt('s3cret!');
+      pbkdf2.mockClear();
+      expect(encryption.decrypt(cipher)).toBe('s3cret!');
+      expect(encryption.decrypt(cipher)).toBe('s3cret!');
+      expect(pbkdf2).not.toHaveBeenCalled();
+    });
+
+    test('another master key never reuses a cached key', () => {
+      const cipher = encryption.encrypt('s3cret!');
+      pbkdf2.mockClear();
+      expect(() => withKey('another-key-0123456789abcdef0123456789', () => encryption.decrypt(cipher)))
+        .toThrow('Failed to decrypt data');
+      expect(pbkdf2).toHaveBeenCalledTimes(1);
+      // Back under the first key: derived again, and still right.
+      expect(encryption.decrypt(cipher)).toBe('s3cret!');
+    });
+
+    test('stays bounded, dropping the least recently used', () => {
+      const first = encryption.encrypt('first');
+      // 500 real derivations would take a minute; the cache doesn't care what the key is.
+      pbkdf2.mockImplementation(() => Buffer.alloc(32));
+      for (let i = 0; i < 500; i += 1) encryption.deriveKey(Buffer.from(`salt-${i}`));
+      expect(encryption.derived.size).toBe(500);
+      pbkdf2.mockRestore();
+      pbkdf2 = jest.spyOn(crypto, 'pbkdf2Sync');
+      expect(encryption.decrypt(first)).toBe('first');
+      expect(pbkdf2).toHaveBeenCalledTimes(1);
+    });
+  });
+
   test('passes empty values through as null', () => {
     expect(encryption.encrypt('')).toBeNull();
     expect(encryption.decrypt(null)).toBeNull();

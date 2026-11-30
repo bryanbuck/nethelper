@@ -72,7 +72,7 @@ router.get('/', async (req, res) => {
 router.get('/notification-channels', authorize('admin', 'operator'), async (req, res) => {
   try {
     const channels = await require('../services/notification-channel.service').names();
-    res.json({ data: channels, emailConfigured: Boolean(process.env.SMTP_HOST) });
+    res.json({ data: channels, emailConfigured: await require('../services/notification.service').emailConfigured() });
   } catch (error) {
     logger.error('Get automation notification channels error:', error);
     res.status(500).json({ error: 'Failed to fetch notification channels', message: error.message });

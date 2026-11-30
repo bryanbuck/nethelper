@@ -15,6 +15,7 @@ vi.mock('@/services/settings.service', () => ({
     updateNotificationChannel: vi.fn(async (id, p) => ({ id, rules: [], config: {}, ...p })),
     deleteNotificationChannel: vi.fn(),
     testNotificationChannel: vi.fn(),
+    getEmailServer: vi.fn(async () => ({ source: null, config: null })),
     getCloudAlarmNames: vi.fn(async () => [
       { provider: 'aruba_central', name: 'IPsec SA Down' },
       { provider: 'aruba_central', name: 'Port Flap' },

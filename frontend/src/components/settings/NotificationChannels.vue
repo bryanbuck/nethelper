@@ -1,5 +1,7 @@
 <template>
   <div>
+    <EmailServerSettings @changed="store.emailConfigured = $event" />
+
     <div class="d-flex flex-wrap align-center ga-2 mb-2">
       <div class="flex-grow-1">
         <div class="text-h6">Notification channels</div>
@@ -13,9 +15,7 @@
     </div>
 
     <v-alert v-if="!store.emailConfigured && hasEmailChannel" type="warning" variant="tonal" density="compact" class="my-4">
-      Email isn't set up on the server, so email channels can't deliver. Set <code>SMTP_HOST</code> (and
-      <code>SMTP_USER</code>/<code>SMTP_PASS</code> if your mail server needs a login) as described in
-      <code>docs/CONFIGURATION.md</code>, then restart the backend.
+      Email isn't set up yet, so email channels can't deliver. Set up the mail server in Email server above.
     </v-alert>
 
     <v-alert v-if="store.error" type="error" variant="tonal" class="my-4">
@@ -259,6 +259,7 @@ import { formatDistanceToNow } from 'date-fns'
 import { useNotificationChannelsStore } from '@/stores/notificationChannels'
 import { useNotificationsStore } from '@/stores/notifications'
 import { ALERT_SEVERITIES, ALERT_RULE_LABELS } from '@/models/alerts'
+import EmailServerSettings from '@/components/settings/EmailServerSettings.vue'
 
 const SECRET_MASK = '***'
 

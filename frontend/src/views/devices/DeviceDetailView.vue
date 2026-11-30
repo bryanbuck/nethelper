@@ -24,14 +24,17 @@
               {{ device?.name || 'Loading...' }}
               <v-chip
                 v-if="device"
-                :color="getStatusColor(device.status)"
+                :color="getStatusColor(displayStatus(device))"
                 size="small"
                 class="ml-2"
               >
-                {{ device.status }}
+                {{ displayStatus(device) }}
+              </v-chip>
+              <v-chip v-if="watched" size="small" variant="tonal" class="ml-2" prepend-icon="mdi-eye-outline">
+                Watched
               </v-chip>
               <v-chip
-                v-if="device"
+                v-else-if="device"
                 :color="managementChip.color"
                 size="small"
                 :variant="managementChip.variant"
@@ -50,7 +53,7 @@
           <div class="d-flex flex-column align-start align-sm-end gap-2">
             <div class="d-flex flex-wrap justify-sm-end gap-2">
               <ActionButton
-                v-if="device && canEdit && (device.managementMode === 'direct' || device.apiCredentialId)"
+                v-if="device && !watched && canEdit && (device.managementMode === 'direct' || device.apiCredentialId)"
                 color="info"
                 variant="outlined"
                 icon="mdi-connection"
@@ -68,7 +71,7 @@
                 @click="refreshSystemInfo"
               />
               <ActionButton
-                v-if="device && canEdit"
+                v-if="device && !watched && canEdit"
                 color="primary"
                 variant="outlined"
                 icon="mdi-backup-restore"
@@ -89,7 +92,7 @@
                 variant="outlined"
                 icon="mdi-timeline-text-outline"
                 label="Activity for this device"
-                :to="{ path: '/activity', query: { deviceId: device.id } }"
+                :to="activityLink"
               />
             </div>
             <div v-if="lastTestResult" class="text-caption text-grey">
@@ -181,7 +184,7 @@
           <v-icon v-if="!xs" start icon="mdi-information-outline" />
           Overview
         </v-tab>
-        <v-tab value="live">
+        <v-tab v-if="!watched" value="live">
           <v-icon v-if="!xs" start icon="mdi-access-point" />
           Live
         </v-tab>
@@ -189,7 +192,7 @@
           <v-icon v-if="!xs" start icon="mdi-ethernet" />
           Ports
         </v-tab>
-        <v-tab value="neighbors">
+        <v-tab v-if="!watched" value="neighbors">
           <v-icon v-if="!xs" start icon="mdi-lan" />
           Neighbors
         </v-tab>
@@ -205,7 +208,7 @@
         class="flex-shrink-0"
         prepend-icon="mdi-timeline-text-outline"
         title="Activity for this device"
-        :to="{ path: '/activity', query: { deviceId: device.id } }"
+        :to="activityLink"
       >
         Activity
       </v-btn>
@@ -259,6 +262,9 @@
 
     <!-- Ping/cloud status timelines with backup and restart markers -->
     <DeviceHistoryPanel v-else-if="device && tab === 'history'" :device="device" />
+
+    <!-- A watched device (ping only): its own overview -->
+    <WatchedDeviceOverview v-else-if="device && watched" :device="device" :can-edit="canEdit" @patch="applyDevicePatch" />
 
     <!-- Device Content -->
     <template v-else-if="device">
@@ -708,7 +714,9 @@
       </v-card>
     </v-dialog>
 
+    <WatchDeviceDialog v-if="watched" v-model="editDialog" :device="device" @saved="onWatchedEdited" />
     <DeviceEditDialog
+      v-else
       v-model="editDialog"
       :device="device"
       @saved="onEdited"
@@ -745,6 +753,10 @@ import { imagesCardShown, runningVersion } from '@/models/firmware-images'
 import { lastSeenSummary } from '@/models/device-seen'
 import DeviceMergeDialog from '@/components/devices/DeviceMergeDialog.vue'
 import DeviceEditDialog from '@/components/devices/DeviceEditDialog.vue'
+import WatchDeviceDialog from '@/components/devices/WatchDeviceDialog.vue'
+import WatchedDeviceOverview from '@/components/devices/WatchedDeviceOverview.vue'
+import { isWatched } from '@/models/watched-devices'
+import { DEFAULT_ACTIVITY_CATEGORIES } from '@/models/activity'
 import ActionButton from '@/components/common/ActionButton.vue'
 import { useBackupsStore } from '@/stores/backups'
 import { useWebSocket } from '@/composables/useWebSocket'
@@ -752,7 +764,7 @@ import { backupEntryId } from '@/services/websocket.service'
 import deviceService from '@/services/device.service'
 import deviceApiService from '@/services/deviceApi.service'
 import { cloudProviderLabel, VendorInfo, PlatformInfo } from '@/models/vendors'
-import { unreachableFromHere, answersPingButCloudOffline, deviceTypeInfo } from '@/models/Device'
+import { unreachableFromHere, answersPingButCloudOffline, displayStatus, deviceTypeInfo } from '@/models/Device'
 
 const route = useRoute()
 const router = useRouter()
@@ -788,9 +800,27 @@ const lastTest = ref(null)
 
 // Selected tab, kept in the URL (?tab=live) so a live view can be linked.
 const TABS = ['live', 'ports', 'neighbors', 'history']
-const tab = computed({
+// A watched device (printer, IoT...) is only pinged: it has an overview and a history.
+const watched = computed(() => isWatched(device.value))
+// Watched devices' events are off in the feed's default categories, so their link turns them on.
+const activityLink = computed(() => ({
+  path: '/activity',
+  query: watched.value
+    ? { deviceId: device.value.id, categories: [...DEFAULT_ACTIVITY_CATEGORIES, 'watched'].join(',') }
+    : { deviceId: device.value.id },
+}))
+const tabAllowed = (value) => {
+  if (!TABS.includes(value)) return false
+  if (watched.value) return value === 'history'
   // Ports exist for switches only; a ports link to anything else opens the overview.
-  get: () => (TABS.includes(route.query.tab) && (route.query.tab !== 'ports' || device.value?.type === 'switch') ? route.query.tab : 'overview'),
+  return value !== 'ports' || device.value?.type === 'switch'
+}
+// The watched-device form saved: patch the row the page shows
+const onWatchedEdited = (saved) => {
+  if (saved) applyDevicePatch(saved)
+}
+const tab = computed({
+  get: () => (tabAllowed(route.query.tab) ? route.query.tab : 'overview'),
   set: (value) => router.replace({ query: { ...route.query, tab: TABS.includes(value) ? value : undefined } }),
 })
 
@@ -863,7 +893,8 @@ const getStatusColor = (status) => {
     online: 'success',
     offline: 'error',
     warning: 'warning',
-    maintenance: 'info'
+    maintenance: 'info',
+    acknowledged: 'grey'
   }
   return colors[status] || 'grey'
 }
@@ -1212,18 +1243,15 @@ const testDirectConnection = async () => {
   try {
     const result = await deviceApiService.testDeviceConnection(device.value.id)
     const summary = applyTestResult(result)
-    if (result?.success) {
-      notificationStore.showSuccess(summary, 'Connection Test')
-    } else if (result?.cloudOnly) {
-      // Nothing to test directly (a cloud-managed AP): not a failure.
-      notificationStore.showInfo(summary, 'Connection Test')
-    } else {
-      notificationStore.showError(summary, 'Connection Test')
-    }
+    // The result opens in the dialog, which stays until closed; a failure is
+    // also kept in the status bar's history.
+    if (!result?.success && !result?.cloudOnly) notificationStore.showError(summary, 'Connection Test')
+    showConnectionTestDialog.value = true
   } catch (err) {
     const message = err.userMessage || err.message || 'Direct connection failed'
     applyTestResult({ success: false, message, details: err.message, testedAt: new Date().toISOString() })
     notificationStore.showError(message, 'Connection Test')
+    showConnectionTestDialog.value = true
   } finally {
     testingConnection.value = false
     // The test is recorded on the device (API Status in the Devices table)

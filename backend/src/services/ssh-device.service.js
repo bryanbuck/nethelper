@@ -5,6 +5,7 @@ const aosSTopology = require('./topology/parsers/aos-s');
 const junosTopology = require('./topology/parsers/junos');
 const iosTopology = require('./topology/parsers/ios');
 const { cleanIosConfig } = require('../utils/ios-cli');
+const deviceGate = require('../utils/device-gate');
 const { normalizePortName } = require('./topology/neighbor');
 const { assertJunosConfigReadable, assertIosConfigReadable, assertCliConfigReadable } = require('../utils/config-format');
 
@@ -325,6 +326,11 @@ class SshDeviceService {
    * @returns {Promise<Object>} map of label -> command output text
    */
   runCommands(device, credentials, commands) {
+    // One of the device's few session slots (utils/device-gate.js).
+    return deviceGate.run(device, () => this.openAndRun(device, credentials, commands));
+  }
+
+  openAndRun(device, credentials, commands) {
     return new Promise((resolve, reject) => {
       if (!device?.ipAddress) {
         return reject(new Error(`Device ${device?.name || '(unknown)'} has no IP address configured`));

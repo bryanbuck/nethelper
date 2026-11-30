@@ -9,6 +9,7 @@ import * as directives from 'vuetify/directives'
 import { createRouter, createMemoryHistory } from 'vue-router'
 import { vi } from 'vitest'
 import portsService from '@/services/ports.service'
+import deviceService from '@/services/device.service'
 import { useAuthStore } from '@/stores/auth'
 import {
   FRESHNESS, GONE_REASONS, SOURCES, PORT_KINDS, NOTE_KINDS, NOTE_KIND_ITEMS,
@@ -222,6 +223,29 @@ describe('DevicePortsPanel', () => {
     expect(wrapper.text()).toContain('Read from its cloud')
     expect(wrapper.text()).toContain('the switch: needs an IP address and a linked device credential')
     expect(wrapper.text()).toContain('Read now')
+  })
+
+  test('a cloud-managed switch with an SSH reader offers the SSH opt-in to operators, and saves it', async () => {
+    const sources = { supported: true, platform: 'aos-s', sources: [{ source: 'cloud', ready: true, note: null }], sshOptIn: { available: true, enabled: false } }
+    vi.spyOn(portsService, 'getPorts').mockResolvedValue({ ...VIEW, sources })
+    const update = vi.spyOn(deviceService, 'updateDevice').mockResolvedValue({ success: true })
+    const wrapper = mountPanel()
+    await flushPromises()
+    expect(wrapper.text()).toContain('Also read its own tables over SSH')
+    await wrapper.vm.$.setupState.setSshReads(true)
+    expect(update).toHaveBeenCalledWith('d1', { sshClientReads: true })
+    expect(portsService.getPorts).toHaveBeenCalledTimes(2)
+
+    const viewer = mountPanel('viewer')
+    await flushPromises()
+    expect(viewer.text()).not.toContain('Also read its own tables over SSH')
+  })
+
+  test('no SSH opt-in where it does not apply', async () => {
+    vi.spyOn(portsService, 'getPorts').mockResolvedValue({ ...VIEW, sources: { supported: true, sources: [], sshOptIn: null } })
+    const wrapper = mountPanel()
+    await flushPromises()
+    expect(wrapper.text()).not.toContain('over SSH')
   })
 
   test('reloads when this switch\'s ports change, not another\'s', async () => {

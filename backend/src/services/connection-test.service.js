@@ -2,6 +2,8 @@ const DeviceAPIFactory = require('./device-api/device-api-factory');
 const sshDeviceService = require('./ssh-device.service');
 const devicePollerService = require('./device-poller.service');
 const NetconfClient = require('./device-api/netconf-client');
+const CXSwitchAPI = require('./device-api/cx-switch-api');
+const deviceGate = require('../utils/device-gate');
 const CloudProviderFactory = require('./cloud-providers/cloud-provider-factory');
 const { isCxRestCapable } = require('../utils/device-platform');
 const { resolveTransport } = require('../utils/transport-router');
@@ -43,12 +45,16 @@ async function testDeviceConnection(device, credentials) {
         continue;
       }
 
-      result = await deviceAPI.testConnection();
+      // AOS-CX's login..logout is a short-lived session like any other (the
+      // device gate); Junos' testConnection takes its slot in withSession.
+      result = deviceAPI instanceof CXSwitchAPI
+        ? await deviceGate.run(device, () => deviceAPI.testConnection(), { record: false })
+        : await deviceAPI.testConnection();
 
       // NETCONF is off on this Junos device: not a failure, just means the
       // CLI is the way in. Try the next transport instead of reporting it.
       if (!result.success && result.code === NetconfClient.NETCONF_UNAVAILABLE) {
-        logger.info(`NETCONF unavailable on ${device.name}; testing over the SSH CLI instead`);
+        logger.info(`NETCONF unavailable on ${device.name}; trying the next transport`);
         result = null;
         continue;
       }

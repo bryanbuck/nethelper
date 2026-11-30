@@ -32,6 +32,9 @@ router.post('/merge', authorize('admin', 'operator'), validateDevice.merge, devi
 router.post('/credential/preview', authorize('admin', 'operator'), validateDevice.assignCredential, deviceController.previewCredentialAssignment);
 router.post('/credential', authorize('admin', 'operator'), validateDevice.assignCredential, deviceController.assignCredential);
 
+// Turn "alert when offline" on or off for many watched devices
+router.post('/watch-alerts', authorize('admin', 'operator'), validateDevice.offlineAlerts, deviceController.setOfflineAlerts);
+
 // Sync devices from Aruba Central
 router.post('/sync', authorize('admin', 'operator'), deviceController.syncDevices);
 

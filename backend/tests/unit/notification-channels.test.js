@@ -18,6 +18,7 @@ const mockPrisma = {
     update: jest.fn(async ({ where, data }) => ({ id: where.id, ...data })),
     delete: jest.fn(),
   },
+  emailServerConfig: { findFirst: jest.fn(async () => null) },
 };
 jest.mock('../../src/config/database', () => ({ getPrisma: () => mockPrisma }));
 
@@ -46,6 +47,7 @@ const channel = (over = {}) => ({
 beforeEach(() => {
   jest.clearAllMocks();
   channels.invalidate();
+  channels.stop(); // forgets every channel's burst state
 });
 
 describe('which channels an alert reaches', () => {
@@ -201,7 +203,7 @@ describe('delivery', () => {
     delete process.env.SMTP_HOST;
     mockPrisma.notificationChannel.findUnique.mockResolvedValue(channel({ type: 'email', config: { recipients: ['a@x.io'] } }));
     try {
-      await expect(channels.test('c1')).resolves.toEqual({ success: false, error: expect.stringMatching(/SMTP_HOST/) });
+      await expect(channels.test('c1')).resolves.toEqual({ success: false, error: expect.stringMatching(/Email server/) });
     } finally {
       if (before !== undefined) process.env.SMTP_HOST = before;
     }
@@ -225,7 +227,10 @@ describe('delivery', () => {
     mockPrisma.notificationChannel.findUnique.mockResolvedValue(channel({ type: 'email', config: { recipients: ['a@x.io', 'b@x.io'] } }));
     try {
       await channels.deliver({ channelId: 'c1', event: 'opened', alert: alert() });
-      expect(nodemailer.createTransport).toHaveBeenCalledWith({ host: 'relay.local', port: 25, secure: false });
+      const options = nodemailer.createTransport.mock.calls[0][0];
+      expect(options).toMatchObject({ host: 'relay.local', port: 25, secure: false });
+      expect(options).not.toHaveProperty('auth');
+      expect(options).not.toHaveProperty('requireTLS');
       expect(mockSendMail).toHaveBeenCalledWith(expect.objectContaining({
         from: 'nh@x.io', to: 'a@x.io, b@x.io', subject: '[CRITICAL] sw1 is offline',
       }));
@@ -235,13 +240,50 @@ describe('delivery', () => {
     }
   });
 
-  test('emailConfigured needs only SMTP_HOST', () => {
+  test('emailConfigured: SMTP_HOST alone, or a mail server saved in Settings', async () => {
+    const emailServer = require('../../src/services/email-server.service');
     const before = process.env.SMTP_HOST;
-    process.env.SMTP_HOST = 'relay.local';
-    expect(notifier.emailConfigured()).toBe(true);
+    try {
+      process.env.SMTP_HOST = 'relay.local';
+      await expect(notifier.emailConfigured()).resolves.toBe(true);
+      delete process.env.SMTP_HOST;
+      emailServer.invalidate();
+      await expect(notifier.emailConfigured()).resolves.toBe(false);
+      mockPrisma.emailServerConfig.findFirst.mockResolvedValueOnce({ host: 'smtp.example.com', port: 587, security: 'starttls' });
+      emailServer.invalidate();
+      await expect(notifier.emailConfigured()).resolves.toBe(true);
+    } finally {
+      emailServer.invalidate();
+      if (before !== undefined) process.env.SMTP_HOST = before;
+    }
+  });
+
+  test('a saved mail server: STARTTLS required, its login, From defaults to the login; failures in plain words', async () => {
+    const emailServer = require('../../src/services/email-server.service');
+    const before = process.env.SMTP_HOST;
     delete process.env.SMTP_HOST;
-    expect(notifier.emailConfigured()).toBe(false);
-    if (before !== undefined) process.env.SMTP_HOST = before;
+    emailServer.invalidate();
+    notifier.transport = null;
+    mockPrisma.emailServerConfig.findFirst.mockResolvedValueOnce({
+      host: 'smtp.gmail.com', port: 587, security: 'starttls', username: 'me@gmail.com', password: encryption.encrypt('app-pass'), fromAddress: null,
+    });
+    mockPrisma.notificationChannel.findUnique.mockResolvedValue(channel({ type: 'email', config: { recipients: ['a@x.io'] } }));
+    try {
+      await channels.deliver({ channelId: 'c1', event: 'opened', alert: alert() });
+      expect(nodemailer.createTransport.mock.calls[0][0]).toMatchObject({
+        host: 'smtp.gmail.com', port: 587, secure: false, requireTLS: true, auth: { user: 'me@gmail.com', pass: 'app-pass' },
+      });
+      expect(mockSendMail).toHaveBeenCalledWith(expect.objectContaining({ from: 'me@gmail.com', to: 'a@x.io' }));
+
+      mockSendMail.mockRejectedValueOnce(Object.assign(new Error('Invalid login: 535-5.7.8 Username and Password not accepted'), {
+        code: 'EAUTH', responseCode: 535, response: '535-5.7.8 Username and Password not accepted',
+      }));
+      await expect(channels.test('c1')).resolves.toEqual({ success: false, error: expect.stringMatching(/app password/) });
+    } finally {
+      emailServer.invalidate();
+      notifier.transport = null;
+      if (before !== undefined) process.env.SMTP_HOST = before;
+    }
   });
 });
 
@@ -348,5 +390,168 @@ describe('cloud alarms', () => {
     } finally {
       delete mockPrisma.cloudAlarm;
     }
+  });
+});
+
+describe('bursts become digests', () => {
+  const { BURST_LIMIT, BURST_WINDOW_MS, DIGEST_MAX_ALERTS } = require('../../src/services/notification-channel.service');
+  const { formatDigest } = require('../../src/services/notification.service');
+  const offline = (i) => alert({ id: `a${i}`, title: `sw${i} is offline`, device: { id: `d${i}`, name: `sw${i}` } });
+  const jobs = () => mockQueue.add.mock.calls.map(([, data]) => data);
+
+  beforeEach(() => {
+    jest.useFakeTimers();
+    mockPrisma.notificationChannel.findMany.mockResolvedValue([channel()]);
+  });
+  afterEach(() => {
+    channels.stop();
+    jest.useRealTimers();
+  });
+
+  test('the first few go one by one, the rest of the minute as one digest', async () => {
+    for (let i = 0; i < 300; i += 1) await channels.dispatch('opened', offline(i));
+    expect(jobs()).toHaveLength(BURST_LIMIT);
+    expect(jobs().every((job) => job.alert && !job.digest)).toBe(true);
+
+    await jest.advanceTimersByTimeAsync(BURST_WINDOW_MS);
+    expect(jobs()).toHaveLength(BURST_LIMIT + 1);
+    const { digest, channelId } = jobs()[BURST_LIMIT];
+    expect(channelId).toBe('c1');
+    expect(digest.total).toBe(300 - BURST_LIMIT);
+    expect(digest.counts).toEqual([{ label: 'Device offline (ping)', event: 'opened', count: 300 - BURST_LIMIT }]);
+    expect(digest.alerts).toHaveLength(DIGEST_MAX_ALERTS);
+    expect(digest.alerts[0]).toMatchObject({ kind: 'alert', event: 'opened', id: `a${BURST_LIMIT}`, title: `sw${BURST_LIMIT} is offline` });
+  });
+
+  test('still a burst after a digest: the next minute is one more digest, then back to one by one', async () => {
+    for (let i = 0; i < 10; i += 1) await channels.dispatch('opened', offline(i));
+    await jest.advanceTimersByTimeAsync(BURST_WINDOW_MS);
+    mockQueue.add.mockClear();
+
+    await channels.dispatch('resolved', offline(0));
+    await channels.dispatch('resolved', offline(1));
+    expect(jobs()).toHaveLength(0);
+    await jest.advanceTimersByTimeAsync(BURST_WINDOW_MS);
+    expect(jobs()).toHaveLength(1);
+    expect(jobs()[0].digest.counts).toEqual([{ label: 'Device offline (ping)', event: 'resolved', count: 2 }]);
+
+    // A quiet minute later the burst is over.
+    await jest.advanceTimersByTimeAsync(BURST_WINDOW_MS);
+    await channels.dispatch('opened', offline(50));
+    expect(jobs()[1]).toMatchObject({ event: 'opened', alert: { id: 'a50' } });
+  });
+
+  test('an alert that opens and resolves while held is in neither list; a lone held one goes as itself', async () => {
+    for (let i = 0; i < BURST_LIMIT; i += 1) await channels.dispatch('opened', offline(i));
+    await channels.dispatch('opened', offline(7));
+    await channels.dispatch('opened', offline(8));
+    await channels.dispatch('resolved', offline(7));
+    mockQueue.add.mockClear();
+
+    await jest.advanceTimersByTimeAsync(BURST_WINDOW_MS);
+    expect(jobs()).toEqual([expect.objectContaining({ event: 'opened', alert: expect.objectContaining({ id: 'a8' }) })]);
+    expect(jobs()[0].digest).toBeUndefined();
+  });
+
+  test('cloud alarms share the channel\'s window, and each channel has its own', async () => {
+    mockPrisma.notificationChannel.findMany.mockResolvedValue([channel({ cloudAlarms: true }), channel({ id: 'c2', minSeverity: 'critical' })]);
+    const alarm = { id: 'ca1', externalId: 'x1', name: 'Port Flap', type: 'PORT_FLAP', severity: 'warning', siteName: 'HQ', device: null };
+    for (let i = 0; i < BURST_LIMIT; i += 1) await channels.dispatch('opened', offline(i));
+    mockQueue.add.mockClear();
+
+    await channels.dispatchCloudAlarm('raised', alarm); // c1 is past its limit; c2 doesn't take cloud alarms
+    await channels.dispatch('opened', offline(9)); // held on both: each sent its five
+    expect(jobs()).toHaveLength(0);
+    await jest.advanceTimersByTimeAsync(BURST_WINDOW_MS);
+    const c1 = jobs().find((job) => job.channelId === 'c1');
+    expect(c1.digest.alerts.map((a) => [a.kind, a.event, a.title])).toEqual([
+      ['cloud-alarm', 'raised', 'Port Flap at HQ'],
+      ['alert', 'opened', 'sw9 is offline'],
+    ]);
+    expect(jobs().find((job) => job.channelId === 'c2')).toMatchObject({ event: 'opened', alert: { id: 'a9' } });
+  });
+
+  test('a digest is delivered as one message: counts, the first titles, alert.digest for webhooks', async () => {
+    const digest = {
+      from: '2026-11-13T10:00:00.000Z', to: '2026-11-13T10:01:00.000Z', total: 30,
+      counts: [{ label: 'Device offline', event: 'opened', count: 28 }, { label: 'Device offline', event: 'resolved', count: 2 }],
+      alerts: [
+        ...Array.from({ length: 28 }, (_, i) => ({ kind: 'alert', event: 'opened', id: `a${i}`, label: 'Device offline', severity: 'critical', title: `sw${i} is offline`, device: null })),
+        { kind: 'alert', event: 'resolved', id: 'r1', label: 'Device offline', severity: 'critical', title: 'sw90 is offline', device: null },
+        { kind: 'alert', event: 'resolved', id: 'r2', label: 'Device offline', severity: 'critical', title: 'sw91 is offline', device: null },
+      ],
+    };
+    const { subject, text, payload } = formatDigest(digest, 'https://nethelper.example.com');
+    expect(subject).toBe('[Digest] 30 alert notifications: 28 opened, 2 resolved');
+    expect(text).toContain('28 × Device offline: opened');
+    expect(text).toContain('- sw0 is offline');
+    expect(text).toContain('…and 10 more');
+    expect(text).toContain('https://nethelper.example.com/alerts');
+    expect(payload).toMatchObject({ event: 'alert.digest', total: 30, counts: digest.counts });
+    expect(payload.alerts).toHaveLength(30);
+
+    mockPrisma.notificationChannel.findUnique.mockResolvedValue(channel());
+    axios.post.mockResolvedValue({ status: 200 });
+    await expect(channels.deliver({ channelId: 'c1', digest })).resolves.toEqual({ delivered: true });
+    expect(axios.post).toHaveBeenCalledWith('https://hooks.example.com/services/SECRET',
+      expect.objectContaining({ event: 'alert.digest', total: 30 }), expect.any(Object));
+  });
+});
+
+describe("NetHelper's own conditions skip the queue", () => {
+  const { DIRECT_DELIVERY_RULES } = require('../../src/constants/alert-rules');
+  const stalled = (over = {}) => alert({ id: 's1', rule: 'job.stalled', severity: 'warning', title: 'Cloud sync stopped', device: null, ...over });
+
+  beforeEach(() => {
+    jest.useFakeTimers();
+    mockPrisma.notificationChannel.findMany.mockResolvedValue([channel()]);
+    mockPrisma.notificationChannel.findUnique.mockResolvedValue(channel());
+  });
+  afterEach(() => {
+    channels.stop();
+    jest.useRealTimers();
+  });
+
+  test('the health-watch rules and an overdue app backup, not device rules', () => {
+    expect([...DIRECT_DELIVERY_RULES].sort()).toEqual([
+      'app-backup.overdue', 'job.overrun', 'job.stalled', 'live.capacity', 'system.db-connections', 'system.disk-low', 'system.event-loop',
+    ]);
+  });
+
+  test('a stalled job is sent from the process, never queued (the queue may be what stopped)', async () => {
+    axios.post.mockResolvedValue({ status: 200 });
+    await channels.dispatch('opened', stalled());
+    await jest.advanceTimersByTimeAsync(0);
+    expect(mockQueue.add).not.toHaveBeenCalled();
+    expect(axios.post).toHaveBeenCalledWith('https://hooks.example.com/services/SECRET',
+      expect.objectContaining({ event: 'alert.opened' }), expect.any(Object));
+    expect(mockPrisma.notificationChannel.update.mock.calls.at(-1)[0].data).toMatchObject({ lastDeliveryStatus: 'success' });
+  });
+
+  test('retried like a queued job: three attempts, the failure recorded only on the last', async () => {
+    axios.post.mockRejectedValue(new Error('connect ECONNREFUSED'));
+    await channels.dispatch('opened', stalled());
+    await jest.advanceTimersByTimeAsync(0);
+    expect(axios.post).toHaveBeenCalledTimes(1);
+    expect(mockPrisma.notificationChannel.update).not.toHaveBeenCalled();
+    await jest.advanceTimersByTimeAsync(10000);
+    expect(axios.post).toHaveBeenCalledTimes(2);
+    await jest.advanceTimersByTimeAsync(20000);
+    expect(axios.post).toHaveBeenCalledTimes(3);
+    expect(mockPrisma.notificationChannel.update.mock.calls.at(-1)[0].data).toMatchObject({ lastDeliveryStatus: 'failed' });
+    await jest.advanceTimersByTimeAsync(60000);
+    expect(axios.post).toHaveBeenCalledTimes(3);
+  });
+
+  test('a digest that holds one is sent directly too; one without goes to the queue', async () => {
+    axios.post.mockResolvedValue({ status: 200 });
+    const { BURST_LIMIT, BURST_WINDOW_MS } = require('../../src/services/notification-channel.service');
+    for (let i = 0; i < BURST_LIMIT; i += 1) await channels.dispatch('opened', alert({ id: `a${i}` }));
+    await channels.dispatch('opened', alert({ id: 'a9' }));
+    await channels.dispatch('opened', stalled());
+    mockQueue.add.mockClear();
+    await jest.advanceTimersByTimeAsync(BURST_WINDOW_MS);
+    expect(mockQueue.add).not.toHaveBeenCalled();
+    expect(axios.post).toHaveBeenCalledWith(expect.any(String), expect.objectContaining({ event: 'alert.digest', total: 2 }), expect.any(Object));
   });
 });

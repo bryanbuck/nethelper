@@ -63,6 +63,38 @@ function toDb(data) {
  * (`device-rest` | `ssh` | `cloud`): an error is a read that was tried and failed, a
  * note a source that wasn't tried (not configured, not supported).
  */
+/**
+ * Step 2 of a run, fleet-wide MAC -> { ip, source }: ARP entries from a
+ * switch whose MAC table still has the MAC first, then DHCP snooping bindings
+ * (an access switch knows its clients' leases even when the router isn't one
+ * of ours), then ARP entries whose MAC the switch no longer sees (a router
+ * keeps a moved client's old entry until it ages out, up to 30 minutes on
+ * AOS-CX), then the clouds' client IPs. First answer wins within each rank.
+ */
+function fleetAddresses(reads) {
+  const out = new Map();
+  const learn = (mac, ip, source) => {
+    if (mac && ip && !out.has(mac)) out.set(mac, { ip, source });
+  };
+  const seenBy = (read) => new Set((read?.direct?.observations || []).map((o) => o.mac));
+  const arp = reads.map(({ read }) => ({ entries: read?.direct?.arp || [], seen: seenBy(read) }));
+  for (const { entries, seen } of arp) for (const a of entries) if (seen.has(a.mac)) learn(a.mac, a.ip, 'arp');
+  for (const { read } of reads) for (const b of read?.direct?.bindings || []) learn(b.mac, b.ip, 'dhcp-snooping');
+  for (const { entries } of arp) for (const a of entries) learn(a.mac, a.ip, 'arp');
+  for (const { read } of reads) for (const c of read?.cloud || []) learn(c.mac, c.ip, 'arp');
+  return out;
+}
+
+/** This run's ARP entries from switches whose MAC table has the MAC: Map MAC -> IP (first wins). */
+function liveArp(reads) {
+  const out = new Map();
+  for (const { read } of reads) {
+    const seen = new Set((read?.direct?.observations || []).map((o) => o.mac));
+    for (const a of read?.direct?.arp || []) if (a.mac && a.ip && seen.has(a.mac) && !out.has(a.mac)) out.set(a.mac, a.ip);
+  }
+  return out;
+}
+
 class ReadSkip extends Error {
   constructor(message, status = 'skipped', { errors = {}, notes = {} } = {}) {
     super(message);
@@ -362,6 +394,8 @@ class PortClientService {
     const prisma = getPrisma();
     const single = [...placements].filter(([, at]) => at.length === 1);
     let moved = 0;
+    // One broadcast per switch that lost a client, not one per client.
+    const switches = new Set();
     for (let i = 0; i < single.length; i += 1000) {
       const chunk = single.slice(i, i + 1000);
       const rows = await prisma.portClient.findMany({
@@ -375,11 +409,12 @@ class PortClientService {
       for (const [mac, [at]] of chunk) {
         for (const u of aging.movedUpdates(byMac.get(mac) || [], at, now)) {
           await prisma.portClient.update({ where: { id: u.id }, data: toDb(u.data) });
-          emit('ports:updated', { deviceId: (byMac.get(mac).find((r) => r.id === u.id) || {}).deviceId });
+          switches.add((byMac.get(mac).find((r) => r.id === u.id) || {}).deviceId);
           moved++;
         }
       }
     }
+    for (const deviceId of switches) emit('ports:updated', { deviceId });
     return moved;
   }
 
@@ -387,6 +422,11 @@ class PortClientService {
   async collectAll({ deviceIds = null, trigger = 'scheduled' } = {}) {
     const prisma = getPrisma();
     const now = new Date();
+    // Where watched devices were before this read, to tell a move afterwards.
+    const watchedBefore = await require('../watched-device.service').locations().catch((error) => {
+      logger.warn(`port-clients: could not read watched-device locations: ${error.message}`);
+      return new Map();
+    });
     const [switches, inventory] = await Promise.all([
       prisma.device.findMany({ where: { type: 'switch', ...(deviceIds?.length && { id: { in: deviceIds } }) } }),
       prisma.device.findMany({ where: { macAddress: { not: null } }, select: { id: true, type: true, macAddress: true } }),
@@ -419,16 +459,7 @@ class PortClientService {
     };
     await Promise.all(Array.from({ length: Math.min(this.concurrency, switches.length) }, worker));
 
-    // 2. Fleet-wide MAC -> IP: every switch's ARP, then DHCP snooping
-    //    bindings (an access switch knows its clients' leases even when the
-    //    router isn't one of ours), then the clouds' client IPs.
-    const arpByMac = new Map();
-    const learn = (mac, ip, source) => {
-      if (mac && ip && !arpByMac.has(mac)) arpByMac.set(mac, { ip, source });
-    };
-    for (const { read } of reads) for (const a of read?.direct?.arp || []) learn(a.mac, a.ip, 'arp');
-    for (const { read } of reads) for (const b of read?.direct?.bindings || []) learn(b.mac, b.ip, 'dhcp-snooping');
-    for (const { read } of reads) for (const c of read?.cloud || []) learn(c.mac, c.ip, 'arp');
+    const arpByMac = fleetAddresses(reads);
 
     // 3. Apply per switch.
     const results = [];
@@ -474,19 +505,58 @@ class PortClientService {
       completedAt: new Date().toISOString(),
     };
     emit('ports:collected', summary);
+    // Watched devices (best effort, none of these throw): a MAC for those
+    // without one, the address their MAC now has, and port moves.
+    const watched = require('../watched-device.service');
+    await watched.learnMacs();
+    await watched.followFromPortClients(liveArp(reads));
+    const movedIds = new Set();
+    await watched.recordMoves(watchedBefore, movedIds);
+    // A read of some switches (Read now) saw a watched device without an
+    // address: its router may be a switch that wasn't read, so read them all.
+    if (deviceIds?.length) {
+      const names = await watched.addressesWanted(switches.map((s) => s.id), movedIds);
+      if (names.length) summary.followUp = await this.queueFollowUp(names);
+    }
     logger.info(`port-clients: read ${summary.ok}/${summary.total} switch(es), ${summary.clients} client(s), ${summary.changed} change(s), ${moved} moved`);
     return { ...summary, results };
   }
 
-  /** Drop gone sightings past retention, keeping each port's newest. */
+  /**
+   * Queue one read of every switch, for the watched devices `names` whose
+   * address the last read didn't have; nothing when one is already waiting.
+   * A full read never queues another. Never throws.
+   * @returns {Promise<boolean>} whether a read was queued
+   */
+  async queueFollowUp(names) {
+    try {
+      const queue = require('../../config/bull').getQueue('portClients');
+      const waiting = await queue.getWaiting();
+      if (waiting.some((job) => job.name === 'collect' && !job.data?.deviceIds?.length)) return false;
+      await queue.add('collect', { deviceIds: null, triggeredBy: 'follow-up', reason: `address of ${names.join(', ')}` }, { attempts: 1 });
+      logger.info(`port-clients: reading every switch for the address of ${names.join(', ')}`);
+      return true;
+    } catch (error) {
+      logger.warn(`port-clients: could not queue the follow-up read: ${error.message}`);
+      return false;
+    }
+  }
+
+  /**
+   * Drop gone sightings past retention, keeping each port's newest (a later
+   * sighting on the port exists; equal times fall back to the id). Looks only
+   * at the rows past retention: the earlier form sorted the whole table on
+   * every collection run.
+   */
   async prune() {
     const cutoff = new Date(Date.now() - this.retentionDays * 24 * 60 * 60 * 1000);
     return getPrisma().$executeRaw`
-      DELETE FROM "PortClient"
-      WHERE "state" = 'gone' AND "goneAt" < ${cutoff}
-        AND "id" NOT IN (
-          SELECT DISTINCT ON ("deviceId", "port") "id" FROM "PortClient"
-          ORDER BY "deviceId", "port", "lastSeen" DESC
+      DELETE FROM "PortClient" c
+      WHERE c."state" = 'gone' AND c."goneAt" < ${cutoff}
+        AND EXISTS (
+          SELECT 1 FROM "PortClient" n
+          WHERE n."deviceId" = c."deviceId" AND n."port" = c."port" AND n."id" <> c."id"
+            AND (n."lastSeen" > c."lastSeen" OR (n."lastSeen" = c."lastSeen" AND n."id" > c."id"))
         )`;
   }
 }
@@ -494,3 +564,5 @@ class PortClientService {
 module.exports = new PortClientService();
 module.exports.ReadSkip = ReadSkip;
 module.exports.clientSourcePlan = clientSourcePlan;
+module.exports.fleetAddresses = fleetAddresses;
+module.exports.liveArp = liveArp;

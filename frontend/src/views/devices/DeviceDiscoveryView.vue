@@ -181,15 +181,28 @@
               clearable
               class="results-search"
             />
+            <!-- Hosts that aren't network gear (printers, cameras...) can be watched: ping only -->
+            <v-btn
+              v-if="canEdit && watchSelection.length"
+              color="primary"
+              variant="tonal"
+              prepend-icon="mdi-eye-plus-outline"
+              @click="openWatchDialog(selectedHosts)"
+            >
+              Watch {{ watchSelection.length }} selected
+            </v-btn>
           </div>
         </v-card-text>
 
         <v-data-table
+          v-model="watchSelection"
           :headers="shownResultHeaders"
           :items="filteredResults"
           :loading="discoveryStore.activeScanLoading"
           :search="resultsSearch"
           item-value="id"
+          :show-select="canEdit"
+          :item-selectable="canWatch"
           density="comfortable"
           :items-per-page="25"
           no-data-text="No devices found in this scan"
@@ -245,14 +258,17 @@
             <span v-else class="text-medium-emphasis">—</span>
           </template>
 
-          <template #item.conflictType="{ item }">
+          <template #item.inventory="{ item }">
             <v-chip
-              v-if="item.conflictType"
+              v-if="inventoryInfo(item)"
               size="small"
               variant="tonal"
-              color="warning"
+              :color="inventoryInfo(item).color"
+              :prepend-icon="inventoryInfo(item).icon"
+              :to="`/devices/${item.inventory.id}`"
             >
-              {{ formatConflict(item.conflictType) }}
+              {{ inventoryInfo(item).label }}
+              <v-tooltip activator="parent" location="top">{{ inventoryInfo(item).tooltip }}</v-tooltip>
             </v-chip>
             <span v-else class="text-medium-emphasis">—</span>
           </template>
@@ -268,7 +284,16 @@
           </template>
 
           <template #item.actions="{ item }">
-            <template v-if="item.status === 'new' && canEdit">
+            <v-btn
+              v-if="inventoryInfo(item)?.known"
+              size="small"
+              variant="text"
+              prepend-icon="mdi-open-in-app"
+              :to="`/devices/${item.inventory.id}`"
+            >
+              Open
+            </v-btn>
+            <template v-else-if="item.status === 'new' && canEdit">
               <v-btn
                 size="small"
                 color="primary"
@@ -277,6 +302,16 @@
                 @click="openImportDialog(item)"
               >
                 Import
+              </v-btn>
+              <v-btn
+                v-if="canWatch(item)"
+                size="small"
+                variant="tonal"
+                class="mr-2"
+                title="Add as a watched device: NetHelper only pings it"
+                @click="openWatchDialog([item])"
+              >
+                Watch
               </v-btn>
               <v-btn
                 size="small"
@@ -364,6 +399,9 @@
       </v-card>
     </v-dialog>
 
+    <!-- Watch discovered hosts (ping only) -->
+    <WatchDeviceDialog v-model="showWatchDialog" :discovered="watchTargets" @watched="onWatched" />
+
     <!-- Import Device Dialog -->
     <ImportDiscoveredDialog
       v-model="showImportDialog"
@@ -433,8 +471,10 @@ import { useAuthStore } from '@/stores/auth'
 import { useDiscoveryStore } from '@/stores/discovery'
 import { useWebSocket } from '@/composables/useWebSocket'
 import ImportDiscoveredDialog from '@/components/discovery/ImportDiscoveredDialog.vue'
+import WatchDeviceDialog from '@/components/devices/WatchDeviceDialog.vue'
 import ActionButton from '@/components/common/ActionButton.vue'
 import { cloudProviderLabel } from '@/models/vendors'
+import { inventoryInfo } from '@/models/discovered-inventory'
 import { usePhoneColumns } from '@/composables/usePhoneColumns'
 
 const authStore = useAuthStore()
@@ -492,11 +532,11 @@ const resultHeaders = [
   { title: 'Open Ports', key: 'openPorts', sortable: false },
   { title: 'Suggested Type', key: 'suggestedType' },
   { title: 'Cloud Match', key: 'centralMatch', sortable: false },
-  { title: 'Conflict', key: 'conflictType' },
+  { title: 'In inventory', key: 'inventory', sortable: false },
   { title: 'Status', key: 'status' },
-  { title: 'Actions', key: 'actions', sortable: false, align: 'end' }
+  { title: 'Actions', key: 'actions', sortable: false, align: 'end', cellProps: { class: 'text-no-wrap' } }
 ]
-const shownResultHeaders = usePhoneColumns(resultHeaders, ['ipAddress', 'vendor', 'hostname', 'centralMatch', 'status', 'actions'])
+const shownResultHeaders = usePhoneColumns(resultHeaders, ['ipAddress', 'vendor', 'hostname', 'inventory', 'status', 'actions'])
 
 const isAdmin = computed(() => authStore.user?.role === 'admin')
 // Scan, import and ignore are operator+
@@ -539,16 +579,6 @@ const formatDeviceType = (type) => {
     gateway: 'Gateway'
   }
   return labels[type] || type
-}
-
-const formatConflict = (conflictType) => {
-  const labels = {
-    ip_conflict: 'IP Conflict',
-    mac_conflict: 'MAC Conflict',
-    serial_conflict: 'Serial Conflict',
-    central_managed: 'Cloud Managed'
-  }
-  return labels[conflictType] || conflictType
 }
 
 const getScanStatusColor = (status) => {
@@ -655,6 +685,28 @@ const deleteScan = async () => {
   } finally {
     deleting.value = false
   }
+}
+
+// Watch: add hosts that aren't network gear as watched devices (ping only).
+// Only hosts not yet in the inventory can be picked.
+const watchSelection = ref([])
+const showWatchDialog = ref(false)
+const watchTargets = ref([])
+const canWatch = (item) => item.status === 'new' && !item.existingDeviceId
+const selectedHosts = computed(() =>
+  discoveryStore.discoveredDevices.filter((d) => watchSelection.value.includes(d.id) && canWatch(d))
+)
+const openWatchDialog = (hosts) => {
+  watchTargets.value = hosts
+  showWatchDialog.value = true
+}
+const onWatched = ({ failed = [] }) => {
+  const failedIds = new Set(failed.map((f) => f.id))
+  for (const host of watchTargets.value) {
+    if (!failedIds.has(host.id)) discoveryStore.markDeviceStatus(host.id, 'imported')
+  }
+  watchSelection.value = []
+  watchTargets.value = []
 }
 
 const openImportDialog = (device) => {

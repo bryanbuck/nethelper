@@ -157,3 +157,37 @@ export function writeLastView(userId, view, storage = globalThis.localStorage) {
     // Storage unavailable: the view is remembered in the URL only.
   }
 }
+
+// The class (Network / Watched) the page was last showing, per user, for this
+// browser session only: a new session opens on Network. Kept apart from the
+// table's view, which has no class.
+export const LAST_CLASS_PREFIX = 'nethelper.devicesClass.'
+
+export function readLastClass(userId, storage = globalThis.sessionStorage) {
+  if (!userId) return 'network'
+  try {
+    return storage?.getItem(LAST_CLASS_PREFIX + userId) === 'watched' ? 'watched' : 'network'
+  } catch {
+    return 'network'
+  }
+}
+
+export function writeLastClass(userId, deviceClass, storage = globalThis.sessionStorage) {
+  if (!userId) return
+  try {
+    storage?.setItem(LAST_CLASS_PREFIX + userId, deviceClass === 'watched' ? 'watched' : 'network')
+  } catch {
+    // Storage unavailable: the class is kept in the URL only.
+  }
+}
+
+/**
+ * The class a /devices URL means: an explicit ?class=watched, else Network
+ * when the URL carries view keys (a dashboard or group link is about network
+ * gear), else the remembered one for a bare /devices.
+ */
+export function classForQuery(query, remembered) {
+  if (query.class === 'watched') return 'watched'
+  if (hasViewQuery(query)) return 'network'
+  return remembered
+}

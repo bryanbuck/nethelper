@@ -12,6 +12,12 @@
  * settleSeconds: how long a condition must hold before the alert opens. A
  * condition that clears inside that window never becomes an alert, which is
  * what keeps a PoE phone's boot-time link bounce out of the list.
+ *
+ * deliverDirect: notifications for the rule are sent from the backend
+ * process (notification-channel.service.js), not through the Bull queue.
+ * Set on NetHelper's own conditions, which are the ones most likely to be
+ * true while Redis (and so the queue) is down: a stalled job must still
+ * reach someone.
  */
 
 const SEVERITIES = ['info', 'warning', 'critical'];
@@ -24,6 +30,67 @@ const ALERT_RULES = {
     description: 'The ping monitor marks a device offline after its consecutive-failure threshold.',
     severity: 'critical',
     settleSeconds: 0,
+  },
+  'device.watched-offline': {
+    label: 'Watched device offline',
+    description: 'A watched device (a printer, an IoT device, a server...) with "Alert when offline" on stopped answering ping.',
+    severity: 'warning',
+    // Small devices sleep and reboot; a short outage is in the History tab, not an alert.
+    settleSeconds: 300,
+  },
+  'ping.sweep-overrun': {
+    label: 'Ping sweeps running long',
+    description: 'Three ping sweeps in a row took longer than the sweep interval, even after the sweep loosened its own rules, so offline devices are noticed late. Clears on the first sweep that finishes in time.',
+    severity: 'warning',
+    settleSeconds: 0,
+  },
+  'ping.capacity': {
+    label: 'Ping monitor near capacity',
+    description: 'Over the last 6 hours a typical ping sweep used 70% or more of the sweep interval, or half the sweeps only finished in time on loosened rules (usually many devices that never answer). A short outage does not raise it; a standing load does.',
+    severity: 'warning',
+    settleSeconds: 0,
+  },
+  'job.overrun': {
+    label: 'Scheduled work running long',
+    description: 'Three runs in a row of a recurring job (cloud sync, cloud status refresh, cloud alarm poll, topology or port client collection, a config backup schedule) took longer than the time between runs. Overlapping runs are skipped, so its data is older than the schedule says. Clears on the first run that finishes in time.',
+    severity: 'warning',
+    settleSeconds: 0,
+    deliverDirect: true,
+  },
+  'job.stalled': {
+    label: 'Scheduled work stopped',
+    description: 'A recurring job (the ping sweep, cloud sync, cloud status refresh, cloud alarm poll, topology or port client collection) has not finished a run for three of its intervals (at least 10 minutes): it stopped being scheduled, or a run never returned. Clears when a run finishes.',
+    severity: 'warning',
+    settleSeconds: 0,
+    deliverDirect: true,
+  },
+  'system.disk-low': {
+    label: 'Low disk space',
+    description: 'A volume NetHelper writes to (config backups, application backups, the Git mirror, logs) has under 10% free, or under 1 GB on a volume of 10 GB or more. Clears above 15% and 2 GB.',
+    severity: 'warning',
+    settleSeconds: 0,
+    deliverDirect: true,
+  },
+  'system.event-loop': {
+    label: 'NetHelper responding slowly',
+    description: 'For five minutes the backend has been too busy to answer promptly (event-loop delay of 250 ms or more), which delays requests, pings and scheduled work alike. Clears when it stays under 100 ms.',
+    severity: 'warning',
+    settleSeconds: 0,
+    deliverDirect: true,
+  },
+  'system.db-connections': {
+    label: 'Database near connection limit',
+    description: 'PostgreSQL has 85% or more of its max_connections in use. Clears under 70%.',
+    severity: 'warning',
+    settleSeconds: 0,
+    deliverDirect: true,
+  },
+  'live.capacity': {
+    label: 'Live monitoring at its limit',
+    description: 'Devices with Always monitor on are not monitored because the live monitor holds its maximum number of sessions (LIVE_MAX_CONNECTIONS).',
+    severity: 'warning',
+    settleSeconds: 0,
+    deliverDirect: true,
   },
   'device.cloud-offline': {
     label: 'Device offline (cloud)',
@@ -73,6 +140,7 @@ const ALERT_RULES = {
     description: 'Scheduled application backups are on, but none has succeeded since the time two scheduled runs back (the schedule stopped firing, or every run since failed). Clears on the next successful one.',
     severity: 'warning',
     settleSeconds: 0,
+    deliverDirect: true,
   },
   'app-backup.upload-failed': {
     label: 'Application backup not copied off-host',
@@ -89,4 +157,7 @@ const ALERT_RULES = {
   },
 };
 
-module.exports = { ALERT_RULES, SEVERITIES, STATUSES, MAX_SETTLE_SECONDS };
+/** Rules whose notifications skip the queue (deliverDirect). */
+const DIRECT_DELIVERY_RULES = new Set(Object.keys(ALERT_RULES).filter((key) => ALERT_RULES[key].deliverDirect));
+
+module.exports = { ALERT_RULES, SEVERITIES, STATUSES, MAX_SETTLE_SECONDS, DIRECT_DELIVERY_RULES };

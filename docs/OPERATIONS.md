@@ -200,6 +200,45 @@ journalctl -u nethelper-backend -f
 
 On bare metal the same entries are also in `/var/log/nethelper/*.log` (rotated at 10 MB, 5 kept).
 
+## Ping monitor capacity
+
+Every device with an IP address, network gear and watched devices alike, is pinged in one sweep per `PING_MONITOR_INTERVAL` (60 s). A device that answers costs milliseconds; one that doesn't costs its whole allowance. With the defaults (20 at once, 2 s timeout, 3 attempts):
+
+| Device | Cost when silent | How many fill a 60 s sweep |
+|---|---|---|
+| Was answering, now silent | 3 pings and two 1 s gaps: 8 s | 150 |
+| Already offline | 1 ping: 2 s | 600 |
+
+**System Status → Ping monitor** (admins) shows how long the last sweep took against the interval, the last hour of sweeps, how much of every sweep goes to devices that are already offline, how large an outage the settings keep up with, and how fast the device count is growing. The history is kept in memory and starts over when the server restarts.
+
+**When a sweep can't finish in time**, it changes its own rules instead of running late. Devices that answered last time are pinged first, so what is still up is known within seconds. Then, for the devices left, it steps through: two attempts instead of three; one attempt with a 1 s timeout; and finally up to `PING_MONITOR_MAX_CONCURRENCY` (40) at once. A device already being pinged gives up at the new rules too. A device is still marked offline only after 3 missed sweeps in a row, so the faster rules cannot take a device offline on one lost packet; they keep those 3 sweeps at about 3 minutes. Once the silent devices are marked offline they cost one ping each and the sweep returns to the normal rules by itself. Each change is in the log, and the card shows the rules in use. A device more than a second away (a slow WAN link) can read as silent while the 1 s timeout is in use. `PING_MONITOR_ADAPTIVE=false` turns all of this off.
+
+Two alerts cover the monitor itself (Settings → Alerts):
+
+- **Ping sweeps running long**: three sweeps in a row took longer than the interval even on the loosest rules. Offline devices are being noticed late. Clears on the first sweep that finishes in time.
+- **Ping monitor near capacity**: over the last 6 hours a typical sweep used 70% or more of the interval, or half the sweeps only finished in time on loosened rules. A short outage does not raise it; a standing load does, most often many devices that never answer. It needs 6 hours of sweeps after a restart before it judges.
+
+Loosened rules during an outage raise no alert of their own: the devices' own offline alerts already say what happened.
+
+What to do about a standing load: delete watched devices that are gone for good, raise `PING_MONITOR_BATCH_SIZE` (each slot is one short-lived `ping` process), or lengthen `PING_MONITOR_INTERVAL` (offline is then noticed later: three intervals).
+
+## NetHelper's own alerts
+
+Once a minute NetHelper checks itself, whether or not anyone has System Status open, and raises ordinary alerts (the bell, the Alerts page, your notification channels). Each rule can be turned off or given another severity under **Settings → Alerts**; `HEALTH_WATCH_ENABLED=false` turns the checks off altogether. The two ping-monitor alerts above and the three application-backup alerts are separate from these.
+
+| Alert | Raised when | Clears when | What to do |
+|---|---|---|---|
+| **Scheduled work running long** | Three runs in a row of cloud sync, the cloud status refresh, the cloud alarm poll, topology collection, port client collection or a config backup schedule took longer than the time between runs. | The first run that finishes in time. | Lengthen that job's interval, or raise its concurrency (`TOPOLOGY_CONCURRENCY`, `PORT_CLIENT_CONCURRENCY`). A config backup schedule backs up one device at a time: split a large schedule or run it less often. |
+| **Scheduled work stopped** | The ping sweep, cloud sync, status refresh, alarm poll, topology or port client collection has not finished a run for three of its intervals (at least 10 minutes). | A run finishes. | Check Redis and the queues on System Status, then restart the backend. The alert says when a run started and never returned. |
+| **Low disk space** | A volume holding config backups, application backups, the Git mirror or logs has under 10% free (or under 1 GB on a volume of 10 GB or more). Folders on one volume share one alert. | Above 15% and 2 GB. | Free space, shorten backup retention, or move the folder to a larger volume. |
+| **NetHelper responding slowly** | For five minutes the backend's event loop has been 250 ms or more behind. | It stays under 100 ms. | System Status shows what is busy: a long run under Scheduled work, a queue backlog, CPU at its limit. |
+| **Database near connection limit** | PostgreSQL has 85% or more of `max_connections` in use (every database on the server counts). | Under 70%. | Raise `max_connections`, or add `connection_limit=<n>` to `DATABASE_URL` when other applications share the server. |
+| **Live monitoring at its limit** | Devices with Always monitor on are not monitored because `LIVE_MAX_CONNECTIONS` sessions are in use. | Sessions are free again. | Turn Always monitor off where it isn't needed, or raise the limit. |
+
+Notifications for these alerts, and for **Application backup overdue**, are sent straight from the backend rather than through the job queue, so a notification channel still hears about stalled work while Redis is down. They are retried three times, like other notifications, and a restart during the retries drops them.
+
+A scheduled run that would start while the previous run of the same job is still going is skipped, not run beside it. **System Status → Scheduled work** shows each job's last run against its interval, runs in the last 24 hours, and how many were skipped. The history is kept in memory and starts over when the server restarts, so "stopped" is counted from the restart.
+
 ## Health probes
 
 For a load balancer or monitoring: `/health` (liveness) and `/health/ready` (database and Redis; 503 when either is down), without authentication. Docker Compose: `http://<host>:8080/health`, passed through the bundled nginx to the backend. Bare metal: `127.0.0.1:3000/health` on the host, or through your nginx site.

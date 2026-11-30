@@ -80,8 +80,24 @@ const schema = Joi.object({
   DEVICE_EVENT_RETENTION_DAYS: Joi.number().integer().min(1).default(30),
   ALERT_RETENTION_DAYS: Joi.number().integer().min(1).default(90),
   EXECUTION_RETENTION_DAYS: Joi.number().integer().min(1).default(90),
+  // Daily housekeeping (services/housekeeping.service.js): failed backup rows and discovery scans.
+  BACKUP_FAILED_RETENTION_DAYS: Joi.number().integer().min(1).default(90),
+  DISCOVERY_SCAN_RETENTION_DAYS: Joi.number().integer().min(1).default(90),
+  // A database query at least this long (ms) counts as slow on System Status.
+  SLOW_QUERY_MS: Joi.number().integer().min(1).default(500),
   // System Status page sample interval (milliseconds; the last hour is kept in memory).
   SYSTEM_SAMPLE_INTERVAL_MS: Joi.number().integer().min(1000).default(5000),
+  // NetHelper's own conditions as alerts: stalled or slow jobs, disk, load (services/health-watch.service.js).
+  HEALTH_WATCH_ENABLED: Joi.string().valid('true', 'false').default('true'),
+  // Short-lived sessions (REST, NETCONF, SSH) open on one device at a time, and how
+  // long one waits for a slot before going ahead anyway (utils/device-gate.js).
+  DEVICE_SESSION_LIMIT: Joi.number().integer().min(1).max(16).default(2),
+  DEVICE_SESSION_MAX_WAIT_MS: Joi.number().integer().min(1000).default(120000),
+  DEVICE_API_STATUS_MIN_INTERVAL_MS: Joi.number().integer().min(0).default(60000),
+  // A ping sweep that would outlast its interval loosens its own rules (services/ping-sweep-plan.js),
+  // up to this many pings at once on the loosest (unset: twice PING_MONITOR_BATCH_SIZE).
+  PING_MONITOR_ADAPTIVE: Joi.string().valid('true', 'false').default('true'),
+  PING_MONITOR_MAX_CONCURRENCY: Joi.number().integer().min(1),
   // Daily anonymous check of the public release list (services/update-check.service.js).
   UPDATE_CHECK_ENABLED: Joi.string().valid('true', 'false').default('true'),
 

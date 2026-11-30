@@ -16,7 +16,7 @@
  */
 
 const { TRANSPORT_MATRIX, TRANSPORT_FALLBACKS } = require('../constants/vendors');
-const { detectPlatform, detectVendor, isCxRestCapable } = require('./device-platform');
+const { detectPlatform, detectVendor, isCxRestCapable, isNetworkGear } = require('./device-platform');
 
 const OPERATIONS = ['config', 'test', 'poll', 'live', 'topology', 'clients'];
 
@@ -29,6 +29,10 @@ function resolveTransport(device, operation) {
   if (!OPERATIONS.includes(operation)) {
     throw new Error(`Unknown transport operation "${operation}" (expected ${OPERATIONS.join('|')})`);
   }
+
+  // A watched device (printer, IoT, server...) is only pinged: no transport,
+  // whatever its other columns say.
+  if (!isNetworkGear(device)) return [...(TRANSPORT_FALLBACKS.endpoint[operation] || [])];
 
   // Cloud-managed devices route through their cloud provider. Exception,
   // preserved from the original pullConfig(): a directly-reachable AOS-CX
@@ -56,8 +60,12 @@ function resolveTransport(device, operation) {
   // Topology (neighbors) and clients (Port Identity: MAC/ARP tables, cloud
   // wired clients) are read-only: local REST when the device has an IP, then
   // the cloud plane (a provider capability, which may be unsupported).
+  // The one SSH exception, opt-in per device (`sshClientReads`): a client
+  // read may also use the switch's own tables over SSH, e.g. the ARP table of
+  // a cloud-managed AOS-S that routes a VLAN, which its cloud doesn't report.
   if ((operation === 'topology' || operation === 'clients') && device?.managementMode === 'cloud') {
-    const direct = device.ipAddress ? transports.filter((t) => t === 'device-rest') : [];
+    const sshToo = operation === 'clients' && device.sshClientReads === true;
+    const direct = device.ipAddress ? transports.filter((t) => t === 'device-rest' || (sshToo && t === 'ssh')) : [];
     return [...direct, 'cloud'];
   }
 
@@ -75,11 +83,24 @@ function resolveTransport(device, operation) {
  * Whether a firmware/system poll can read this device itself, judged from the
  * row alone (nothing is contacted): { available, reason }. reason is null when
  * available, else 'cloud-only' (only its cloud reaches it), 'no-transport' (no
- * local reader for its platform), 'no-ip' or 'no-credential'. Mirrors the
+ * local reader for its platform), 'no-ip', 'no-credential', or 'unsupported'
+ * (a watched device: nothing ever reads it). Mirrors the
  * readers in device-poller.service.js readVersion(): device REST means AOS-CX
  * REST or Junos NETCONF.
  */
+/**
+ * Whether the per-device "also read its tables over SSH" switch applies: a
+ * cloud-managed switch whose platform reads clients over SSH. The setting
+ * itself is `Device.sshClientReads`.
+ */
+function sshClientReadsApplies(device) {
+  if (!isNetworkGear(device) || device?.managementMode !== 'cloud' || device?.type !== 'switch') return false;
+  const row = TRANSPORT_MATRIX[`${detectVendor(device)}/${detectPlatform(device)}`];
+  return Boolean(row?.clients?.includes('ssh'));
+}
+
 function localPollAvailability(device) {
+  if (!isNetworkGear(device)) return { available: false, reason: 'unsupported' };
   const readable = resolveTransport(device, 'poll').some((t) =>
     t === 'ssh' || (t === 'device-rest' && (isCxRestCapable(device) || detectPlatform(device) === 'junos')));
   if (!readable) {
@@ -102,4 +123,6 @@ function imagePollAvailability(device) {
   return localPollAvailability(device);
 }
 
-module.exports = { resolveTransport, localPollAvailability, imagePollAvailability };
+module.exports = {
+  resolveTransport, localPollAvailability, imagePollAvailability, sshClientReadsApplies,
+};

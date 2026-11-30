@@ -112,3 +112,20 @@ describe('the remembered view', () => {
     expect(() => writeLastView('u1', view(), throwing)).not.toThrow()
   })
 })
+
+describe('remembered device class', () => {
+  test('reopens the remembered class on a bare URL, but links win', async () => {
+    const { classForQuery, readLastClass, writeLastClass } = await import('@/models/device-view')
+    expect(classForQuery({}, 'watched')).toBe('watched')
+    expect(classForQuery({}, 'network')).toBe('network')
+    expect(classForQuery({ class: 'watched' }, 'network')).toBe('watched')
+    expect(classForQuery({ status: 'online' }, 'watched')).toBe('network')
+    const store = new Map()
+    const storage = { getItem: (k) => store.get(k) ?? null, setItem: (k, v) => store.set(k, v) }
+    expect(readLastClass('u1', storage)).toBe('network')
+    writeLastClass('u1', 'watched', storage)
+    expect(readLastClass('u1', storage)).toBe('watched')
+    expect(readLastClass('u2', storage)).toBe('network')
+    expect(readLastClass('u1', { getItem() { throw new Error('x') } })).toBe('network')
+  })
+})

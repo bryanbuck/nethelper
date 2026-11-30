@@ -171,6 +171,54 @@ describe('StateMonitorService', () => {
     }
   });
 
+  test('a site comes back: reconnects are spaced out, the first at once', async () => {
+    jest.useFakeTimers();
+    try {
+      const apis = new Map();
+      DeviceAPIFactory.createDeviceAPI.mockImplementation((device) => {
+        if (!apis.has(device.id)) apis.set(device.id, fakeApi([port('1/1/1')]));
+        return apis.get(device.id);
+      });
+      const ids = ['d1', 'd2', 'd3'];
+      for (const id of ids) await service.hold(cx({ id, name: id }), 'always');
+      for (const id of ids) await apis.get(id).handlers.onClose(1006);
+      const connected = () => ids.map((id) => service.getMonitor(id).connected);
+      expect(connected()).toEqual([false, false, false]);
+
+      for (const id of ids) await service.reachabilityChanged(id, true);
+      expect(connected()).toEqual([true, false, false]);
+      // A repeat for one already given a slot doesn't move it back.
+      await service.reachabilityChanged('d2', true);
+
+      await jest.advanceTimersByTimeAsync(250);
+      expect(connected()).toEqual([true, true, false]);
+      await jest.advanceTimersByTimeAsync(250);
+      expect(connected()).toEqual([true, true, true]);
+      for (const id of ids) expect(apis.get(id).openNotificationStream).toHaveBeenCalledTimes(2);
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
+  test('a brought-forward reconnect cancelled by another path can be brought forward again', async () => {
+    jest.useFakeTimers();
+    try {
+      await service.hold(cx(), 'always');
+      await api.handlers.onClose(1006);
+      const monitor = service.getMonitor('d1');
+      expect(await monitor.retryNow(250)).toBe(true);
+      expect(monitor.broughtForward).toBe(true);
+      // Something else (a disconnect, a recycle) clears the timers before it fires.
+      monitor.clearTimers();
+      monitor.retryPending = true;
+      expect(monitor.broughtForward).toBe(false);
+      expect(await monitor.retryNow(0)).toBe(true);
+      expect(monitor.connected).toBe(true);
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
   test('a ping change for a device nobody watches, or one already connected, does nothing', async () => {
     await service.reachabilityChanged('nobody', false);
     await service.hold(cx(), 'always');

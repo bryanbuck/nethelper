@@ -17,6 +17,20 @@
  * matches Central's "Port Flap" and Mist's port_flap). The alarm is still the
  * cloud's: NetHelper never acks or clears it there.
  *
+ * Bursts become digests: a channel sends its first BURST_LIMIT (5)
+ * notifications in a minute one by one; past that it holds what arrives
+ * (alerts and cloud alarms alike) and sends one digest a minute until a
+ * minute passes with nothing held. An alert that opens and resolves while
+ * held is in neither list. Held in memory (single instance): a restart
+ * mid-burst drops what was held.
+ *
+ * NetHelper's own conditions (rules with deliverDirect: stalled or slow jobs,
+ * disk, event loop, database connections, live capacity, an overdue app
+ * backup) skip the queue: they are the alerts most likely to be true while
+ * Redis is down, so they are sent from this process with the same three
+ * attempts and backoff (deliverNow). A digest holding one goes the same way.
+ * A restart mid-retry drops it.
+ *
  * A failed delivery is recorded on the channel and logged, never raised as an
  * alert (that could loop). Webhook URLs and header values are secrets:
  * field-encrypted at rest, never returned, and a blank or masked value on
@@ -28,9 +42,9 @@ const { getPrisma } = require('../config/database');
 const alertService = require('./alert.service');
 const cloudAlarmService = require('./cloud-alarm.service');
 const notifier = require('./notification.service');
-const { formatAlert, formatCloudAlarm } = require('./notification.service');
+const { formatAlert, formatCloudAlarm, formatDigest, ruleLabel } = require('./notification.service');
 const encryption = require('../utils/encryption');
-const { ALERT_RULES, SEVERITIES } = require('../constants/alert-rules');
+const { ALERT_RULES, SEVERITIES, DIRECT_DELIVERY_RULES } = require('../constants/alert-rules');
 const logger = require('../utils/logger');
 
 const TYPES = ['email', 'webhook'];
@@ -45,6 +59,15 @@ const KNOWN_ALARM_NAMES = [
 ];
 const CACHE_TTL_MS = 60 * 1000;
 const JOB_OPTIONS = { attempts: 3, backoff: { type: 'exponential', delay: 10000 }, removeOnComplete: 100, removeOnFail: 100 };
+// Per channel: this many deliveries per window go out one by one; the rest
+// of a burst is held and sent as one digest per window.
+const BURST_LIMIT = 5;
+const BURST_WINDOW_MS = 60 * 1000;
+// A digest names this many of its alerts (the webhook's `alerts` array); the counts cover all.
+const DIGEST_MAX_ALERTS = 100;
+const ENDS = { resolved: 'opened', cleared: 'raised' };
+// Held notifications that must not wait for the queue (see deliverNow).
+const direct = (items) => items.some((item) => item.alert && DIRECT_DELIVERY_RULES.has(item.alert.rule));
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const HEADER_NAME_RE = /^[A-Za-z0-9-]{1,64}$/;
 
@@ -93,6 +116,50 @@ function alertSnapshot(alert) {
   };
 }
 
+/** One held notification as a digest lists it. */
+function digestEntry({ event, alert, cloudAlarm }) {
+  if (cloudAlarm) {
+    const where = cloudAlarm.device?.name ? ` on ${cloudAlarm.device.name}` : cloudAlarm.siteName ? ` at ${cloudAlarm.siteName}` : '';
+    return {
+      kind: 'cloud-alarm',
+      event,
+      id: cloudAlarm.id || cloudAlarm.externalId || null,
+      label: cloudAlarm.name,
+      severity: cloudAlarm.severity,
+      title: `${cloudAlarm.name}${where}`,
+      device: cloudAlarm.device || null,
+    };
+  }
+  return {
+    kind: 'alert',
+    event,
+    id: alert.id,
+    label: ruleLabel(alert.rule),
+    severity: alert.severity,
+    title: alert.title,
+    device: alert.device || null,
+  };
+}
+
+/** What a digest job carries: counts for everything held, the first DIGEST_MAX_ALERTS entries. */
+function buildDigest(items, from, to) {
+  const entries = items.map(digestEntry);
+  const counts = new Map();
+  for (const entry of entries) {
+    const key = `${entry.label}|${entry.event}`;
+    const row = counts.get(key) || { label: entry.label, event: entry.event, count: 0 };
+    row.count += 1;
+    counts.set(key, row);
+  }
+  return {
+    from: new Date(from).toISOString(),
+    to: new Date(to).toISOString(),
+    total: entries.length,
+    counts: [...counts.values()].sort((a, b) => b.count - a.count),
+    alerts: entries.slice(0, DIGEST_MAX_ALERTS),
+  };
+}
+
 /** "https://hooks.slack.com/…": enough to recognise a webhook, without its secret path. */
 function urlHint(url) {
   const parsed = new URL(url);
@@ -102,6 +169,11 @@ function urlHint(url) {
 class NotificationChannelService {
   constructor() {
     this.cache = null;
+    // channelId -> { start, sent, held: [], timer, holdUntil } (see take()).
+    this.bursts = new Map();
+    // Retry timers of direct deliveries (deliverNow), cleared by stop().
+    this.retries = new Set();
+    this.now = () => Date.now();
     this.onOpened = (alert) => this.dispatch('opened', alert);
     this.onResolved = (alert) => this.dispatch('resolved', alert);
     this.onAlarmRaised = (alarm) => this.dispatchCloudAlarm('raised', alarm);
@@ -120,6 +192,114 @@ class NotificationChannelService {
     alertService.off('resolved', this.onResolved);
     cloudAlarmService.events.off('raised', this.onAlarmRaised);
     cloudAlarmService.events.off('cleared', this.onAlarmCleared);
+    for (const burst of this.bursts.values()) clearTimeout(burst.timer);
+    this.bursts.clear();
+    for (const timer of this.retries) clearTimeout(timer);
+    this.retries.clear();
+  }
+
+  queue() {
+    const { getQueue } = require('../config/bull');
+    return getQueue('notification');
+  }
+
+  /** Hand one delivery job on: the queue, or this process for NetHelper's own conditions. */
+  async post(job, items) {
+    if (direct(items)) {
+      this.deliverNow(job);
+      return;
+    }
+    await this.queue().add('deliver', job, JOB_OPTIONS);
+  }
+
+  /**
+   * Deliver without the queue, retrying like JOB_OPTIONS (3 attempts, 10 s
+   * then 20 s apart). Returns at once; the outcome is recorded on the channel
+   * by deliver(). Never throws.
+   */
+  deliverNow(job, attempt = 1) {
+    const attempts = JOB_OPTIONS.attempts;
+    this.deliver(job, { finalAttempt: attempt >= attempts }).catch((error) => {
+      if (attempt >= attempts) return;
+      logger.debug(`Direct notification attempt ${attempt} failed, retrying: ${error.message}`);
+      const timer = setTimeout(() => {
+        this.retries.delete(timer);
+        this.deliverNow(job, attempt + 1);
+      }, JOB_OPTIONS.backoff.delay * 2 ** (attempt - 1));
+      timer.unref?.();
+      this.retries.add(timer);
+    });
+  }
+
+  /**
+   * One notification for one channel: queue it now, or hold it for the
+   * channel's next digest. `item` is `{ event, alert }` or `{ event, cloudAlarm }`.
+   * @returns {'queued'|'held'|'cancelled'}
+   */
+  async take(channelId, item) {
+    const now = this.now();
+    let burst = this.bursts.get(channelId);
+    if (!burst) {
+      burst = { start: now, sent: 0, held: [], timer: null, holdUntil: 0 };
+      this.bursts.set(channelId, burst);
+    }
+    const holding = Boolean(burst.timer) || now < burst.holdUntil;
+    if (!holding && now - burst.start >= BURST_WINDOW_MS) {
+      burst.start = now;
+      burst.sent = 0;
+    }
+    if (!holding && burst.sent < BURST_LIMIT) {
+      burst.sent += 1;
+      await this.post({ channelId, ...item }, [item]);
+      return 'queued';
+    }
+
+    // It ended while its beginning was still held: say neither.
+    const id = item.cloudAlarm ? (item.cloudAlarm.id || item.cloudAlarm.externalId) : item.alert.id;
+    const begins = ENDS[item.event];
+    if (begins && id) {
+      const index = burst.held.findIndex((h) => h.event === begins && Boolean(h.cloudAlarm) === Boolean(item.cloudAlarm)
+        && (h.cloudAlarm ? (h.cloudAlarm.id || h.cloudAlarm.externalId) : h.alert.id) === id);
+      if (index >= 0) {
+        burst.held.splice(index, 1);
+        return 'cancelled';
+      }
+    }
+    burst.held.push(item);
+    if (!burst.timer) {
+      const at = Math.max(burst.start + BURST_WINDOW_MS, burst.holdUntil);
+      burst.timer = setTimeout(() => this.flush(channelId), Math.max(0, at - now));
+      burst.timer.unref?.();
+    }
+    return 'held';
+  }
+
+  /** Send what a channel held as one digest (a single held one as itself). Never throws. */
+  async flush(channelId) {
+    const burst = this.bursts.get(channelId);
+    if (!burst) return 0;
+    clearTimeout(burst.timer);
+    burst.timer = null;
+    const now = this.now();
+    const items = burst.held;
+    burst.held = [];
+    if (!items.length) {
+      // Everything held ended before it was sent: the burst is over.
+      this.bursts.delete(channelId);
+      return 0;
+    }
+    const from = burst.start;
+    // Still a burst for one more window: what arrives is held for the next digest.
+    burst.start = now;
+    burst.sent = 0;
+    burst.holdUntil = now + BURST_WINDOW_MS;
+    try {
+      const data = items.length === 1 ? items[0] : { digest: buildDigest(items, from, now) };
+      await this.post({ channelId, ...data }, items);
+    } catch (error) {
+      logger.warn(`Could not queue a notification digest (${items.length} held): ${error.message}`);
+    }
+    return items.length;
   }
 
   invalidate() {
@@ -134,16 +314,13 @@ class NotificationChannelService {
     return this.cache.rows;
   }
 
-  /** Queue one delivery per matching channel. Never throws (it runs inside an event listener). */
+  /** Queue one delivery per matching channel (or hold it for the channel's digest). Never throws (it runs inside an event listener). */
   async dispatch(event, alert) {
     try {
       const channels = (await this.enabledChannels()).filter((channel) => channelMatches(channel, alert));
       if (!channels.length) return 0;
-      const { getQueue } = require('../config/bull');
-      const queue = getQueue('notification');
       const snapshot = alertSnapshot(alert);
-      await Promise.all(channels.map((channel) =>
-        queue.add('deliver', { channelId: channel.id, event, alert: snapshot }, JOB_OPTIONS)));
+      await Promise.all(channels.map((channel) => this.take(channel.id, { event, alert: snapshot })));
       return channels.length;
     } catch (error) {
       logger.warn(`Could not queue notifications for alert ${alert?.id}: ${error.message}`);
@@ -156,10 +333,7 @@ class NotificationChannelService {
     try {
       const channels = (await this.enabledChannels()).filter((channel) => channelTakesCloudAlarm(channel, alarm));
       if (!channels.length) return 0;
-      const { getQueue } = require('../config/bull');
-      const queue = getQueue('notification');
-      await Promise.all(channels.map((channel) =>
-        queue.add('deliver', { channelId: channel.id, event, cloudAlarm: alarm }, JOB_OPTIONS)));
+      await Promise.all(channels.map((channel) => this.take(channel.id, { event, cloudAlarm: alarm })));
       return channels.length;
     } catch (error) {
       logger.warn(`Could not queue notifications for cloud alarm ${alarm?.externalId}: ${error.message}`);
@@ -167,9 +341,11 @@ class NotificationChannelService {
     }
   }
 
-  /** Send one notification (an alert, or a cloud alarm) through a channel row. Throws on failure. */
-  async send(channel, event, alert, cloudAlarm = null) {
-    const { subject, text, payload } = cloudAlarm ? formatCloudAlarm(event, cloudAlarm) : formatAlert(event, alert);
+  /** Send one notification (an alert, a cloud alarm, or a digest of both) through a channel row. Throws on failure. */
+  async send(channel, event, alert, cloudAlarm = null, digest = null) {
+    const { subject, text, payload } = digest
+      ? formatDigest(digest)
+      : cloudAlarm ? formatCloudAlarm(event, cloudAlarm) : formatAlert(event, alert);
     if (channel.type === 'email') {
       await notifier.sendEmail(channel.config.recipients || [], subject, text);
     } else if (channel.type === 'webhook') {
@@ -186,12 +362,12 @@ class NotificationChannelService {
    * channel. A failure is recorded only on the last attempt (earlier ones are
    * retried) and rethrown so Bull retries it.
    */
-  async deliver({ channelId, event, alert, cloudAlarm }, { finalAttempt = true } = {}) {
+  async deliver({ channelId, event, alert, cloudAlarm, digest }, { finalAttempt = true } = {}) {
     const prisma = getPrisma();
     const channel = await prisma.notificationChannel.findUnique({ where: { id: channelId } });
     if (!channel || !channel.enabled) return { skipped: true };
     try {
-      await this.send(channel, event, alert, cloudAlarm);
+      await this.send(channel, event, alert, cloudAlarm, digest);
     } catch (error) {
       if (finalAttempt) {
         logger.warn(`Notification channel "${channel.name}" failed: ${error.message}`);
@@ -413,6 +589,8 @@ class NotificationChannelService {
 
   async remove(id) {
     await getPrisma().notificationChannel.delete({ where: { id } });
+    clearTimeout(this.bursts.get(id)?.timer);
+    this.bursts.delete(id);
     this.invalidate();
   }
 }
@@ -423,3 +601,6 @@ module.exports.channelTakesCloudAlarm = channelTakesCloudAlarm;
 module.exports.alertSnapshot = alertSnapshot;
 module.exports.SECRET_MASK = SECRET_MASK;
 module.exports.JOB_OPTIONS = JOB_OPTIONS;
+module.exports.BURST_LIMIT = BURST_LIMIT;
+module.exports.BURST_WINDOW_MS = BURST_WINDOW_MS;
+module.exports.DIGEST_MAX_ALERTS = DIGEST_MAX_ALERTS;

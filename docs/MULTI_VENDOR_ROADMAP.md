@@ -220,7 +220,8 @@ const TRANSPORT_MATRIX = {
   'cisco/ios-xe':  { config: ['ssh'], test: ['ssh'], poll: ['ssh'], live: [], topology: ['ssh'], clients: ['ssh'] },
   'cisco/meraki':  { config: [], test: [], poll: [], live: [], topology: [], clients: [] },
 };
-// managementMode === 'cloud': device-rest (when listed) then 'cloud', never ssh.
+// managementMode === 'cloud': device-rest (when listed) then 'cloud', never ssh; the one
+// exception (2026-11-29) is clients with Device.sshClientReads on (opt-in per switch, §8g).
 // live: device-rest only, and only with an IP. topology and clients (Port Identity, §8g):
 // device-rest with an IP, then 'cloud'.
 ```
@@ -743,7 +744,13 @@ default 30 minutes; `POST /devices/:id/ports/read` queues one switch):
 
 1. **Read** every switch over `resolveTransport(device, 'clients')`, which
    routes like topology: local REST when the device has an IP, then the cloud,
-   never SSH to a cloud-managed device.
+   never SSH to a cloud-managed device unless its `sshClientReads` is on
+   (opt-in per switch on its Ports tab, added 2026-11-29: a Central-managed
+   AOS-S that routes a VLAN has the subnet's ARP table, which Central doesn't
+   report; the read is the same read-only `show` session a direct AOS-S gets,
+   and its cloud is still read beside it). A run limited to some switches
+   (Read now) that saw a watched device there without an address queues one
+   read of every switch (`addressesWanted`/`queueFollowUp`).
    A switch's own tables are read in **one session** by `client-readers.js`
    `readDirect()`, which returns one shape for every platform (observations,
    ARP, interfaces with link state and LAG members, PoE, DHCP snooping
@@ -872,6 +879,19 @@ of 30-minute runs ended with 43 present and 2 gone (one link-down, one
 omitted). The Ports tab also showed **description drift on real gear**: AP
 ports described "AP01/AP11/AP21" heard AP11/AP21/AP01 over LLDP, because the
 APs were moved and the descriptions weren't updated (phase 2's case).
+
+## 8h. Watched devices: a second device class (2026-11-13)
+
+A `Device` row is either **network gear** (a switch, AP, gateway or controller that NetHelper reads, backs up and maps) or a **watched device** (`type: endpoint`: a printer, a camera, a server; `constants/watched-devices.js`). A watched device is only pinged. It reuses the row, and so the ping monitor, `DeviceEvent`s, the History tab, alerts, groups and Activity, but none of the vendor abstraction applies to it:
+
+- `isNetworkGear(device)` (`utils/device-platform.js`) is the one test. `detectPlatform` returns `unknown` and `detectVendor` `other` for a watched row before looking at any column, so the legacy Aruba model regexes can never classify a printer as a switch.
+- `resolveTransport` returns the `endpoint` fallback row (every operation empty) first, whatever `managementMode`, `platform` or `vendor` say. Nothing signs in to a watched device; it has no credential and `usesDeviceCredential` is false.
+- `device.service.js` forces the columns on every create and update (`applyDeviceClass`): vendor `other`, platform null, direct, no cloud integration, no credential, no serial. A row that changes class drops what the other class owns.
+- **A consumer of "every device" must decide.** Network operations filter by type in the query (backup schedules, topology collection) or refuse by capability (`CapabilityError` for a watched device picked by id). New code that loops over devices should start from `isNetworkGear`.
+- Its alert is its own rule (`device.watched-offline`), opt-in per device (`Device.alertWhenOffline`), with an optional per-device delay (`Device.alertDelaySeconds`, overriding the rule's settle time for that subject via `alertService.raise(…, { settleSeconds })`).
+- What is known about it beyond ping is read from other features' data by MAC, never collected for it: the Port Identity sighting (`watched-device.service.js` `connectedTo`), its address, which follows the MAC when a switch or a scan shows it elsewhere (`followAddresses`), its MAC when it was added without one (the one MAC a switch sees on its IP right now, `learnMacs`; a discovery scan fills a routed host's MAC the same way), and its moves between switch ports (each Port Identity collection compares locations before and after, `recordMoves`, event `connection.moved`; the newest one is `lastMove()`, shown on the Overview while the device is still where it moved to).
+
+Roadmap item 21 in `ROADMAP_AND_TODO.md` has the decisions, the later phases and what was ruled out (SNMP, vendor APIs, agents, metric graphs).
 
 ## 9. Risks & open questions
 

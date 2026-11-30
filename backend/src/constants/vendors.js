@@ -201,6 +201,9 @@ const TRANSPORT_FALLBACKS = {
   'unknown-switch': { config: ['ssh'], test: ['device-rest'], poll: ['ssh'], live: [], topology: [], clients: [] },
   // APs, gateways, everything else without a device REST API.
   default: { config: ['ssh'], test: ['ssh'], poll: ['ssh'], live: [], topology: [], clients: [] },
+  // Watched devices (Device.type 'endpoint': printers, IoT, servers...): ping
+  // only. resolveTransport returns this row before looking at anything else.
+  endpoint: { config: [], test: [], poll: [], live: [], topology: [], clients: [] },
 };
 
 module.exports = {

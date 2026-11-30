@@ -104,6 +104,18 @@ describe('list', () => {
     expect(JSON.stringify(mockPrisma.deviceEvent.findMany.mock.calls[1][0].where)).toContain('port.');
   });
 
+  test("a watched device's address changes and port moves are in the watched category, off by default", async () => {
+    await list({});
+    expect(JSON.stringify(mockPrisma.deviceEvent.findMany.mock.calls[0][0].where)).not.toContain('connection.moved');
+    mockPrisma.device.findMany.mockResolvedValue([{ id: 'd1', name: 'Pi', type: 'endpoint', vendor: 'other', platform: null }]);
+    mockPrisma.deviceEvent.findMany.mockResolvedValue([
+      ev('e1', 'connection.moved', t('10:05'), { source: 'port-identity', data: { previous: 'SW1 1/1/10' } }),
+    ]);
+    const { items } = await list({ categories: ['watched'] });
+    expect(JSON.stringify(mockPrisma.deviceEvent.findMany.mock.calls[1][0].where)).toContain('connection.moved');
+    expect(items[0]).toMatchObject({ category: 'watched', type: 'connection.moved' });
+  });
+
   test("a device's first successful backup is not a change", async () => {
     mockPrisma.configBackup.findMany.mockResolvedValue([
       { id: 'b2', deviceId: 'd1', deviceName: 'SW1', trigger: 'manual', createdAt: t('09:00') },
@@ -116,7 +128,7 @@ describe('list', () => {
   test('ping/cloud offline alerts and merge resolutions are left out', async () => {
     await list({ categories: ['alert'] });
     const [opened, resolved] = mockPrisma.alert.findMany.mock.calls.map((c) => c[0].where);
-    expect(opened.rule).toEqual({ notIn: ['device.offline', 'device.cloud-offline'] });
+    expect(opened.rule).toEqual({ notIn: ['device.offline', 'device.cloud-offline', 'device.watched-offline'] });
     expect(resolved.resolvedBy).toEqual({ not: 'merge' });
   });
 

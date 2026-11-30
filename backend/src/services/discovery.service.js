@@ -8,6 +8,7 @@ const logger = require('../utils/logger');
 const { normalizeMac, normalizeSerial } = require('../utils/device-key');
 const { VENDORS } = require('../constants/vendors');
 const { lookup: ouiLookup } = require('../utils/oui');
+const { WATCHED_TYPE } = require('../constants/watched-devices');
 
 const execFileAsync = promisify(execFile);
 
@@ -79,6 +80,42 @@ const KNOWN_OUIS = {
 const FINGERPRINT_PORTS = '22,80,443,4343,8080,8443';
 
 const CIDR_REGEX = /^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})\/(\d{1,2})$/;
+
+/** Why bulk Watch couldn't add one host, in words for the result list. */
+function watchFailure(error) {
+  if (error.code === 'device-exists') return 'Already in the inventory';
+  // importDevice's other 409: the scan entry was already ignored or imported.
+  if (error.statusCode === 409) return error.message.replace(/^Discovered device already /, 'Already ') + ' in this scan';
+  return error.message;
+}
+
+/**
+ * How a scanned host relates to the inventory device it matched, read now
+ * (the device may have changed since the scan, e.g. a watched device that
+ * followed its MAC to a new address). null when it matched nothing or the
+ * device is gone.
+ *   same          the device you already have (same MAC, or same IP with no
+ *                 MAC to tell them apart, or its cloud serial)
+ *   moved         same MAC, but the inventory has it at another address
+ *   address-taken same IP, but a different MAC: something else may hold it
+ */
+function inventoryMatch(row, device, normalizeMac) {
+  if (!row.existingDeviceId || !device) return null;
+  const mine = normalizeMac(row.macAddress);
+  const theirs = normalizeMac(device.macAddress);
+  let match = 'same';
+  if (mine && theirs && mine === theirs) {
+    if (device.ipAddress && device.ipAddress !== row.ipAddress) match = 'moved';
+  } else if (row.conflictType === 'ip_conflict' && mine && theirs && mine !== theirs) {
+    match = 'address-taken';
+  } else if (row.conflictType === 'serial_conflict' && device.ipAddress && device.ipAddress !== row.ipAddress) {
+    match = 'moved';
+  }
+  return {
+    id: device.id, name: device.name, type: device.type, watched: device.type === WATCHED_TYPE,
+    ipAddress: device.ipAddress, macAddress: device.macAddress, match,
+  };
+}
 
 class DiscoveryService {
   constructor() {
@@ -211,6 +248,8 @@ class DiscoveryService {
 
       // Phase 2: fill missing MACs from the kernel neighbor table (no root needed)
       await this.enrichFromNeighborTable(hosts);
+      // A routed host has no neighbor entry: take the one MAC a switch sees on its IP (Port Identity)
+      await this.enrichFromPortClients(hosts);
       for (const host of hosts.values()) {
         host.vendor = host.vendor || this.lookupVendor(host.macAddress);
         host.matchedVendor = this.lookupVendorId(host.macAddress);
@@ -283,6 +322,9 @@ class DiscoveryService {
       if (records.length > 0) {
         await prisma.discoveredDevice.createMany({ data: records });
       }
+
+      // A watched device whose MAC answered on another address follows it
+      await require('./watched-device.service').followFromScan(hosts.values());
 
       const completed = await prisma.discoveryScan.update({
         where: { id: scanId },
@@ -373,6 +415,22 @@ class DiscoveryService {
       }
     } catch (error) {
       logger.warn('Could not read neighbor table for MAC enrichment:', error.message);
+    }
+  }
+
+  /**
+   * Fill MACs the neighbor table couldn't (hosts on another subnet) from Port
+   * Identity: the MAC a switch sees on the host's IP right now, when only one
+   * does (watched-device.service macsByIp). Best effort.
+   */
+  async enrichFromPortClients(hosts) {
+    try {
+      const missing = [...hosts.values()].filter((h) => !h.macAddress).map((h) => h.ipAddress);
+      if (!missing.length) return;
+      const byIp = await require('./watched-device.service').macsByIp(missing);
+      for (const [ip, mac] of byIp) hosts.get(ip).macAddress = mac;
+    } catch (error) {
+      logger.warn('Could not read Port Identity for MAC enrichment:', error.message);
     }
   }
 
@@ -495,6 +553,14 @@ class DiscoveryService {
       error.statusCode = 404;
       throw error;
     }
+    const ids = [...new Set(scan.discoveredDevices.map((d) => d.existingDeviceId).filter(Boolean))];
+    const devices = ids.length
+      ? await prisma.device.findMany({ where: { id: { in: ids } }, select: { id: true, name: true, type: true, ipAddress: true, macAddress: true } })
+      : [];
+    const byId = new Map(devices.map((d) => [d.id, d]));
+    for (const row of scan.discoveredDevices) {
+      row.inventory = inventoryMatch(row, byId.get(row.existingDeviceId), this.normalizeMac.bind(this));
+    }
     return scan;
   }
 
@@ -528,6 +594,7 @@ class DiscoveryService {
           `Conflicts with existing device (${discovered.conflictType}). Pass updateExisting=true to merge scan data into it.`
         );
         error.statusCode = 409;
+        error.code = 'device-exists';
         throw error;
       }
       const updated = await prisma.device.update({
@@ -549,6 +616,7 @@ class DiscoveryService {
     // made a later cloud sync, which knows the real serial, add a duplicate.
     const serial = normalizeSerial(overrides.serial) || normalizeSerial(discovered.centralSerial) || null;
     const type = overrides.type || discovered.suggestedType;
+    if (type === WATCHED_TYPE) return this.watchDiscovered(discovered, overrides, userId);
     if (!type) {
       const error = new Error('A device type is required to import this device (none detected)');
       error.statusCode = 400;
@@ -584,6 +652,54 @@ class DiscoveryService {
     return { device, merged: false };
   }
 
+  /**
+   * Add a discovered host as a watched device (Device.type 'endpoint': ping
+   * only). Needs no detected type; what the scan saw (MAC vendor, hostname,
+   * open ports) is kept in metadata.
+   */
+  async watchDiscovered(discovered, overrides = {}, userId) {
+    const device = await require('./device.service').createDevice({
+      name: overrides.name || discovered.hostname || discovered.suggestedName || discovered.ipAddress,
+      type: WATCHED_TYPE,
+      category: overrides.category || 'other',
+      alertWhenOffline: overrides.alertWhenOffline === true,
+      alertDelaySeconds: overrides.alertDelaySeconds ?? null,
+      model: overrides.model || '',
+      ipAddress: discovered.ipAddress,
+      macAddress: discovered.macAddress,
+      location: overrides.location || null,
+      metadata: {
+        discoveredByScan: discovered.scanId,
+        importedBy: userId || null,
+        openPorts: discovered.openPorts,
+        ...(discovered.vendor && { macVendor: discovered.vendor }),
+        ...(discovered.hostname && { hostname: discovered.hostname }),
+      },
+    });
+    await getPrisma().discoveredDevice.update({ where: { id: discovered.id }, data: { status: 'imported' } });
+    return { device, merged: false };
+  }
+
+  /**
+   * Watch several discovered hosts at once. A host that can't be added (it is
+   * already in the inventory, already imported, gone) is reported, not fatal.
+   * @returns {Promise<{ watched: object[], failed: Array<{ id, ipAddress, error }> }>}
+   */
+  async watchDevices(ids, { category, alertWhenOffline, alertDelaySeconds, location } = {}, userId) {
+    const watched = [];
+    const failed = [];
+    for (const id of ids) {
+      try {
+        const { device } = await this.importDevice(id, { type: WATCHED_TYPE, category, alertWhenOffline, alertDelaySeconds, location }, userId);
+        watched.push({ id: device.id, name: device.name, ipAddress: device.ipAddress });
+      } catch (error) {
+        if (!error.statusCode) logger.error(`Could not watch discovered device ${id}:`, error);
+        failed.push({ id, error: watchFailure(error) });
+      }
+    }
+    return { watched, failed };
+  }
+
   async ignoreDevice(discoveredId) {
     const prisma = getPrisma();
     const discovered = await prisma.discoveredDevice.findUnique({ where: { id: discoveredId } });
@@ -600,3 +716,4 @@ class DiscoveryService {
 }
 
 module.exports = new DiscoveryService();
+module.exports.inventoryMatch = inventoryMatch;
