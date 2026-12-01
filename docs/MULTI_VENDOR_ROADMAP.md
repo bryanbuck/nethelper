@@ -349,14 +349,16 @@ One platform id (`ios-xe`, labelled "IOS / IOS-XE") and one SSH profile serve cl
 - Privilege: `driveShell` takes an optional `elevate` step (profile `elevate: 'enable'`, used only when the credential has an `enableSecret` and the first prompt ends in `>`); a refused secret is `ENABLE_REFUSED`. `assertIosConfigReadable` refuses the near-empty config a privilege 2–14 login gets without an error.
 - `parseShowVersion()`: version with its parentheses (`15.0(1)SE2`), and model, serial and base MAC, which the firmware/system poll writes to the row where they are empty (`recordIdentity`) and the merge flow reads as the device's own answer (`device-identity.service.js`).
 - LLDP: older IOS has no `Local Intf` line in the detail, so the summary table is read in the same session and joined by remote port and name.
+- VLAN overlay (2026-11-30): the neighbor session also runs `show interfaces status`, `show interfaces trunk`, `show vlan brief` and `show ip interface brief` (`topology/parsers/ios-vlans.js`, profile `vlans`); all four checked on the 3560E on 2026-11-30 (a native VLAN not on the allowed list is not untagged; shut SVIs are not routed). A failed VLAN read is `vlanError` and the links still count.
+- Discovery (2026-11-30): the IEEE registrants "Cisco" and "Cisco Meraki" (and "Juniper Networks", beyond the curated Juniper prefixes) set `matchedVendor`; importing such a host as a switch sets platform `ios-xe` (`junos` for Juniper; none for Meraki, Mist or Aruba), since a switch with no platform falls to the unclassified transports.
 
-**Verified** on a 3560E, IOS 15.0(1)SE2, privilege-15 login: SSH negotiation, connection test, config read stable across reads, version and identity, LLDP neighbor on the right local port. **Not yet verified on hardware:** IOS-XE, the `enable` path, a restricted login, CDP neighbors.
+**Verified** on a 3560E, IOS 15.0(1)SE2, privilege-15 login: SSH negotiation, connection test, config read stable across reads, version and identity, LLDP neighbor on the right local port. **Since verified (2026-11-30, same switch):** `enable` from a privilege-1 login (right, wrong and missing secret), CDP and LLDP-MED from a Cisco IP phone, PoE, Port Identity, the VLAN overlay and the full UI path. **Not yet verified on hardware:** IOS-XE, a privilege 2–14 login.
 
-**Next, each its own decision:** live port/PoE state over the monitor's `poll` mode (`show interfaces status`, `show power inline`; needs a held-open shell so the switch isn't logged into every interval), SNMP, and tagging discovered hosts by their `SSH-…-Cisco-…` banner (there is no Cisco OUI list).
+**Next, each its own decision:** live port/PoE state over the monitor's `poll` mode (`show interfaces status`, `show power inline`; needs a held-open shell so the switch isn't logged into every interval), SNMP, and tagging discovered hosts by their `SSH-…-Cisco-…` banner (the IEEE table now names Cisco by OUI; the banner would tell IOS from NX-OS and Small Business switches).
 
 ### Post-MVP (explicitly out of scope above)
 
-Per-vendor pollers (generalize `device-poller.service.js`), automation actions for new vendors, Cisco discovery OUI tables, restore/rollback (direction in §8b: a future `restore` transport operation, direct and atomic platforms only; cloud writes are a separate feature). Since built: NETCONF (Phase 2), Mist WebSocket streaming (§8f), Juniper/Mist OUIs in discovery.
+Per-vendor pollers (generalize `device-poller.service.js`), automation actions for new vendors, restore/rollback (direction in §8b: a future `restore` transport operation, direct and atomic platforms only; cloud writes are a separate feature). Since built: NETCONF (Phase 2), Mist WebSocket streaming (§8f), Juniper/Mist OUIs in discovery.
 
 ## 8b. Config-backup storage (2026-09-14)
 
@@ -514,6 +516,15 @@ backups can be days older):
   2026-11-04): a port set with only `vlan access <n>` reports `vlan_mode: null`,
   so the `applied_*` (in effect) values win and the configured ones are the
   fallback. Before that fix such ports were silently missing from the overlay.
+- Cisco IOS / IOS-XE over SSH (2026-11-30): `show interfaces status` (access
+  VLAN, `trunk`, `routed`), `show interfaces trunk` (native VLAN and the
+  allowed list; "1-4094" is allowed-all), `show vlan brief` (names, without
+  the 1002–1005 defaults) and `show ip interface brief` (SVIs with an address
+  that are not shut are routed), in the neighbor session
+  (`parsers/ios-vlans.js`); checked on a 3560E on 2026-11-30. A native VLAN
+  left off the allowed list is not untagged. IOS lists a port as `trunk` only
+  while it trunks; a trunk port with no trunk row is left out rather than
+  guessed.
 - Central (2026-11-04): a switch whose links come from Central (no local read:
   AOS-S under Central, a CX without a credential) gets its VLANs from
   `GET /network-monitoring/v1/switches/{serial}/interfaces` (`vlanMode`,

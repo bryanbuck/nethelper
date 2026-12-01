@@ -84,7 +84,8 @@ const IOS_PRIVILEGE_HINT = 'On Cisco IOS the login must reach privilege 15: use 
  * the command gets no error, only the few commands its level can set (often
  * just "boot-start-marker / boot-end-marker / end"). Every real config has a
  * hostname or an interface, a factory-default one included. Rule from
- * Cisco's documentation; not yet seen on hardware.
+ * Cisco's documentation; not yet seen on hardware (a privilege-1 login on
+ * the 3560E gets the "% Invalid input" refusal instead, 2026-11-30).
  */
 function assertIosConfigReadable(text) {
   if (/^(?:hostname|interface) \S/m.test(String(text || ''))) return;
@@ -109,7 +110,9 @@ function assertCliConfigReadable(text, platform) {
     'aos-s': ' On AOS-S an operator login cannot read the configuration: use a manager account.',
     'ios-xe': ` ${IOS_PRIVILEGE_HINT}`,
   }[platform] || ' Check that the device account may read the configuration.';
-  const error = new Error(`The device refused to show its configuration ("${lines[0]}").${hint}`);
+  // Quote the error line itself: IOS prints a "^" marker line above it (3560E, 2026-11-30).
+  const said = lines.find((line) => CLI_ERROR_REGEX.test(line));
+  const error = new Error(`The device refused to show its configuration ("${said}").${hint}`);
   error.code = 'CONFIG_ACCESS_DENIED';
   throw error;
 }

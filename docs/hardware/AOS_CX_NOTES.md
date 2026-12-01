@@ -162,6 +162,15 @@ static VXLAN. Captures: `aos-cx-live/interfaces-vlans.json`,
 - `filter=type:<t>` works on `system/interfaces` here. The reader filters
   client-side anyway, in case older firmware rejects it.
 
+## Spanning tree per port (6300F, FL.10.16.1006, 2026-11-30)
+
+Captured while Root Guard held port 1/1/25 against a Cisco 3560E advertising bridge priority 4096 (Central raised "Inconsistent STP Port … reason: Root Guard"):
+
+- **The interface does not say STP blocks it.** `system/interfaces/1%2F1%2F25` kept `forwarding_state.forwarding: true` and `blocking_layer: "NONE"`; its `stp_config` only shows the configuration (`root_guard_enable: true`).
+- The state is in each STP instance's port table: `GET /system/stp_instances?depth=1` lists the instances (`{"mstp,0": …}`), and `GET /system/stp_instances/mstp,0/stp_instance_ports?depth=2&attributes=port_state,port_role,port_inconsistent,boundary_port` gives per port `port_state` (`Forwarding`/`Blocking`), `port_role` (`Designated`/`Root`/`Alternate`/`Disabled`), `boundary_port`, and `port_inconsistent` `{ root_guard, loop_guard, bpdu_guard, pvid_mismatch, rpvst_guard }`. The held port was `Blocking`, `Alternate`, `root_guard: true`.
+- A down port is `Blocking` with role `Disabled`; that says nothing and is ignored.
+- The instance key must go in as listed: `mstp%2C0` (encoded comma) is a 400, and so is a `*` wildcard over instances. Fixture: `backend/tests/fixtures/aos-cx-live/stp-instance-ports.json`. Parser: `services/device-api/cx-stp.js`.
+
 ## MAC and ARP tables (Port Identity, 2026-11-10)
 
 GET-only reads of Sw-CoreA (6300F), Sw-Studio (6200F) and Lab-Edge0/1 (6300F).

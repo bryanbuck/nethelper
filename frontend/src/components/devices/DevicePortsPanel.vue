@@ -83,6 +83,21 @@
             :icon="poeChip(item.poe).icon"
             :title="poeChip(item.poe).title"
           />
+          <v-icon
+            v-if="stpChip(item.stp)"
+            size="x-small"
+            :color="stpChip(item.stp).color"
+            :icon="stpChip(item.stp).icon"
+            :title="stpChip(item.stp).label"
+          />
+          <v-icon
+            v-for="alarm in cloudAlarmChips(item.cloudAlarms)"
+            :key="alarm.id"
+            size="x-small"
+            :color="alarm.color"
+            :icon="alarm.icon"
+            :title="alarm.title"
+          />
         </span>
       </template>
 
@@ -204,7 +219,7 @@ import { useNotificationsStore } from '@/stores/notifications'
 import { useWebSocket } from '@/composables/useWebSocket'
 import { usePhoneColumns } from '@/composables/usePhoneColumns'
 import { timeAgo } from '@/models/activity'
-import { PORT_KINDS, clientTitle, collectionOffText, poeChip, freshnessText, portKey, readAvailability, READ_SOURCE_NAMES } from '@/models/port-clients'
+import { PORT_KINDS, clientTitle, collectionOffText, poeChip, stpChip, cloudAlarmChips, freshnessText, portKey, readAvailability, READ_SOURCE_NAMES } from '@/models/port-clients'
 import { PlatformInfo } from '@/models/vendors'
 import ActionButton from '@/components/common/ActionButton.vue'
 import PortNoteDialog from '@/components/devices/PortNoteDialog.vue'

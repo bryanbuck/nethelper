@@ -1,0 +1,17 @@
+Switch is in mst mode (IEEE Standard)
+Root bridge for: none
+EtherChannel misconfig guard is enabled
+Extended system ID           is enabled
+Portfast Default             is disabled
+PortFast BPDU Guard Default  is disabled
+Portfast BPDU Filter Default is disabled
+Loopguard Default            is disabled
+UplinkFast                   is disabled
+BackboneFast                 is disabled
+Configured Pathcost method used is short (Operational value is long)
+
+Name                   Blocking Listening Learning Forwarding STP Active
+---------------------- -------- --------- -------- ---------- ----------
+MST0                         0         0        0          2          2
+---------------------- -------- --------- -------- ---------- ----------
+1 mst                        0         0        0          2          2

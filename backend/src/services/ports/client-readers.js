@@ -14,6 +14,7 @@ const devicePollerService = require('../device-poller.service');
 const sshDeviceService = require('../ssh-device.service');
 const JunosAPI = require('../device-api/junos-api');
 const cxLive = require('../device-api/cx-live');
+const { parseCxStp } = require('../device-api/cx-stp');
 const { detectPlatform, isCxRestCapable } = require('../../utils/device-platform');
 const { normalizePortName } = require('../topology/neighbor');
 const { parseCxInterfaces, parseCxMacTable, parseCxArp } = require('./parsers/aos-cx-clients');
@@ -49,6 +50,7 @@ async function readCx(device, credentials) {
     arp: parseCxArp(raw.arp),
     ifaces,
     poe: parseCxPoe(raw.poe),
+    stp: parseCxStp(raw.stp),
     bindings: [],
     label: 'AOS-CX REST',
     warnings: raw.arpError ? [`ARP: ${raw.arpError}`] : [],
@@ -80,7 +82,7 @@ async function readSsh(device, credentials) {
  * @param device       Device row
  * @param credentials  decrypted device credential
  * @param transport    'device-rest' | 'ssh'
- * @returns {Promise<{ observations, infraPorts, arp, ifaces, poe, bindings, label, warnings }>}
+ * @returns {Promise<{ observations, infraPorts, arp, ifaces, poe, stp?, bindings, label, warnings }>}
  * @throws the transport's error; Junos NETCONF being off has code NETCONF_UNAVAILABLE
  */
 async function readDirect(device, credentials, transport) {

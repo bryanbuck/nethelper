@@ -330,6 +330,10 @@ class PortClientService {
     for (const [key, poe] of read.direct?.poe || []) {
       if (summary[key] && (poe.status === 'delivering' || poe.status === 'fault')) summary[key].poe = poe;
     }
+    // Spanning tree holding a port (AOS-CX): blocked while up, or inconsistent.
+    for (const [key, stp] of read.direct?.stp || []) {
+      if (summary[key]) summary[key].stp = stp;
+    }
 
     const staticPorts = new Set(notes.filter((n) => n.kind === 'static').map((n) => n.port));
     const byPort = new Map();
