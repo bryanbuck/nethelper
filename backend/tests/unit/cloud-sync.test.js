@@ -9,6 +9,7 @@ const mockPrisma = {
     findUnique: jest.fn(), findMany: jest.fn(async () => []), update: jest.fn(), create: jest.fn(), updateMany: jest.fn(),
   },
   cloudIntegration: { findUnique: jest.fn(), findMany: jest.fn() },
+  cloudStatusCheck: { upsert: jest.fn(async () => ({})) },
 };
 jest.mock('../../src/config/database', () => ({ getPrisma: () => mockPrisma }));
 jest.mock('../../src/services/alert.service', () => ({ raise: jest.fn(), clear: jest.fn(), clearExcept: jest.fn() }));
@@ -178,6 +179,31 @@ describe('syncDevicesFromCloud sync.failed alerts', () => {
     expect(providers.map((p) => p.id)).toEqual(['int-mist']);
     expect(skipped).toEqual([{ id: 'int-x', name: 'Odd', provider: 'not_a_provider', error: expect.stringMatching(/not implemented/) }]);
     expect((await CloudProviderFactory.activeProviders()).map((p) => p.id)).toEqual(['int-mist']);
+  });
+
+  test('each integration\'s result is stored for Settings: success with its count, failure keeping the last success', async () => {
+    const two = { ...ok('int-central'), listInventory: jest.fn(async () => [{ serial: 'SN9', name: 'AP' }]) };
+    mockPrisma.device.findUnique.mockResolvedValue(null);
+    mockPrisma.device.findFirst = jest.fn(async () => null);
+    mockPrisma.device.create.mockImplementation(async ({ data }) => ({ id: 'new', ...data }));
+    jest.spyOn(CloudProviderFactory, 'activeIntegrations').mockResolvedValue({
+      providers: [two, failing('int-mist')],
+      skipped: [{ id: 'int-x', name: 'Odd', provider: 'not_a_provider', error: 'Cloud provider "x" is not implemented yet' }],
+    });
+
+    await deviceService.syncDevicesFromCloud();
+
+    const writes = Object.fromEntries(mockPrisma.cloudStatusCheck.upsert.mock.calls.map(([q]) => [q.where.integrationId, q]));
+    expect(writes['int-central'].update).toMatchObject({ syncStatus: 'success', syncError: null, syncDevices: 1, syncSucceededAt: expect.any(Date) });
+    expect(writes['int-central'].create).toMatchObject({ integrationId: 'int-central', syncStatus: 'success' });
+    expect(writes['int-mist'].update).toEqual({ syncedAt: expect.any(Date), syncStatus: 'failed', syncError: 'Unable to connect' });
+    expect(writes['int-x'].update).toMatchObject({ syncStatus: 'failed', syncError: expect.stringMatching(/not implemented/) });
+  });
+
+  test('a sync whose result can\'t be stored still finishes', async () => {
+    mockPrisma.cloudStatusCheck.upsert.mockRejectedValueOnce(new Error('db down'));
+    jest.spyOn(CloudProviderFactory, 'forIntegration').mockResolvedValue(ok('int-central'));
+    await expect(deviceService.syncDevicesFromCloud('int-central')).resolves.toMatchObject({ total: 0 });
   });
 
   test('a single-integration sync leaves the other integrations\' alerts alone', async () => {

@@ -262,15 +262,16 @@ class SystemStatusService {
   }
 
   async sampleSlow() {
-    const [database, redis, storage, usage, schedules, subsystems] = await Promise.all([
+    const [database, redis, storage, usage, schedules, subsystems, cloudIntegrations] = await Promise.all([
       read('database', () => this.databaseStats()),
       read('redis', () => this.redisStats()),
       read('storage', () => this.storageStats()),
       read('usage', () => this.usageStats()),
       read('schedules', () => this.scheduleStats()),
       read('subsystems', () => this.subsystemStats()),
+      read('cloud integrations', () => this.cloudIntegrationStats()),
     ]);
-    return { at: new Date().toISOString(), database, redis, storage, usage, schedules, subsystems };
+    return { at: new Date().toISOString(), database, redis, storage, usage, schedules, subsystems, cloudIntegrations };
   }
 
   async databaseStats() {
@@ -413,6 +414,69 @@ class SystemStatusService {
         deviceEvents,
       },
     };
+  }
+
+  /**
+   * Every cloud integration: its health, the last hour of API calls from the
+   * call ledger (cloud-providers/api-stats.js), the cloud's reported quota,
+   * when its status was last refreshed, devices it owns, its open sync
+   * alert and its event stream. The env-var Central fallback shows when it
+   * has made calls.
+   */
+  async cloudIntegrationStats() {
+    const prisma = require('../config/database').getPrisma();
+    const apiStats = require('./cloud-providers/api-stats');
+    const { integrationHealth } = require('./cloud-providers/integration-health');
+    const [rows, checks, owned, alerts] = await Promise.all([
+      prisma.cloudIntegration.findMany({
+        select: { id: true, name: true, provider: true, isActive: true, lastTested: true, lastTestStatus: true },
+        orderBy: { name: 'asc' },
+      }),
+      prisma.cloudStatusCheck.findMany(),
+      prisma.device.groupBy({ by: ['cloudIntegrationId'], where: { cloudIntegrationId: { not: null } }, _count: { _all: true } }),
+      prisma.alert.findMany({
+        where: { rule: 'sync.failed', status: { not: 'resolved' } },
+        select: { dedupKey: true, title: true, status: true, lastSeenAt: true },
+      }),
+    ]);
+    const checkedAt = new Map(checks.map((c) => [c.integrationId, c.checkedAt]));
+    const syncs = new Map(checks.filter((c) => c.syncedAt).map((c) => [c.integrationId, {
+      at: c.syncedAt.toISOString(),
+      status: c.syncStatus,
+      error: c.syncError || null,
+      devices: c.syncDevices ?? null,
+      succeededAt: c.syncSucceededAt?.toISOString() || null,
+    }]));
+    const devices = new Map(owned.map((g) => [g.cloudIntegrationId, g._count._all]));
+    const syncAlerts = new Map(alerts.map((a) => [a.dedupKey.slice('sync.failed:'.length), a]));
+    const streams = new Map(require('./cloud/cloud-stream.service').stats().streams.map((s) => [s.integrationId, s]));
+    const now = Date.now();
+
+    const entries = rows.map((row) => ({ ...row, api: apiStats.summary(row.id) }));
+    const { ENV_ARUBA_INTEGRATION_ID } = require('./cloud-providers/cloud-provider-factory');
+    const fallback = apiStats.summary(ENV_ARUBA_INTEGRATION_ID);
+    if (fallback) {
+      entries.push({ id: ENV_ARUBA_INTEGRATION_ID, name: fallback.name, provider: fallback.provider, isActive: true, api: fallback });
+    }
+    return entries.map((entry) => {
+      const syncAlert = syncAlerts.get(entry.id) || null;
+      const stream = streams.get(entry.id) || null;
+      return {
+        integrationId: entry.id,
+        name: entry.name,
+        provider: entry.provider,
+        isActive: entry.isActive,
+        health: integrationHealth({ isActive: entry.isActive, api: entry.api, syncAlert, now }),
+        devices: devices.get(entry.id) || 0,
+        statusCheckedAt: checkedAt.get(entry.id)?.toISOString?.() || null,
+        lastSync: syncs.get(entry.id) || null,
+        lastTested: entry.lastTested?.toISOString?.() || null,
+        lastTestStatus: entry.lastTestStatus || null,
+        syncAlert: syncAlert && { title: syncAlert.title, status: syncAlert.status, lastSeenAt: syncAlert.lastSeenAt },
+        stream: stream && { state: stream.state, lastMessageAt: stream.lastMessageAt || null, lastError: stream.lastError || null },
+        api: entry.api,
+      };
+    });
   }
 
   /** Repeatable jobs per queue (the ping monitor, syncs, backup and automation schedules). */

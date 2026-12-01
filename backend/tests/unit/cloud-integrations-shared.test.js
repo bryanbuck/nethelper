@@ -10,7 +10,13 @@ const rows = [{
 }];
 const matches = (row, where = {}) => Object.entries(where).every(([k, v]) => row[k] === v);
 const mockPrisma = {
-  cloudStatusCheck: { deleteMany: jest.fn(async () => ({ count: 0 })) },
+  cloudStatusCheck: {
+    deleteMany: jest.fn(async () => ({ count: 0 })),
+    findMany: jest.fn(async () => [{
+      integrationId: 'mist-1', checkedAt: null, syncedAt: new Date('2026-12-01T15:35:00Z'), syncStatus: 'failed',
+      syncError: 'Rate limit exceeded', syncDevices: 13, syncSucceededAt: new Date('2026-12-01T14:35:00Z'),
+    }]),
+  },
   cloudIntegration: {
     findMany: jest.fn(async ({ where } = {}) => rows.filter((r) => matches(r, where))),
     findFirst: jest.fn(async ({ where } = {}) => rows.find((r) => matches(r, where)) || null),
@@ -32,6 +38,15 @@ test('every admin sees an integration another admin created', async () => {
   const list = await settingsService.getCloudIntegrations();
   expect(list.map((i) => i.id)).toEqual(['mist-1']);
   expect(mockPrisma.cloudIntegration.findMany.mock.calls[0][0].where).toBeUndefined();
+});
+
+test('the list carries each integration\'s last sync', async () => {
+  const [mist] = await settingsService.getCloudIntegrations();
+  expect(mist.lastSync).toEqual({
+    at: new Date('2026-12-01T15:35:00Z'), status: 'failed', error: 'Rate limit exceeded', devices: 13, succeededAt: new Date('2026-12-01T14:35:00Z'),
+  });
+  expect(mist.statusCheckedAt).toBeNull();
+  expect(mist.credentials).toBeDefined();
 });
 
 test('testing an integration finds it by id alone', async () => {

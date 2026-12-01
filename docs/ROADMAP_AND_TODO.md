@@ -467,13 +467,19 @@ Native mobile apps for iOS/Android:
 
 ### 8. API Rate Limiting & Throttling Dashboard
 **Priority**: Low
-**Status**: Not Started
+**Status**: 🟡 Per-integration view built 2026-11-30 on `feat/cloud-api-health` (System Status → Cloud integrations)
 
-Visual dashboard showing:
-- Current API usage against Aruba Central limits
-- Rate limit warnings
-- Request queuing status
-- Optimization suggestions
+Why: the "Home Network" Central integration's sync, status refresh and alarm poll failed with 429s for days (2026-11-18 to 11-30). The 429 replies carry `x-ratelimit-limit: 1700`, `x-ratelimit-remaining: 0` and an `x-ratelimit-reset` that counts down to the same minute every hour: New Central reports a quota of **1700 requests per hour**, beside the documented **10 per second**. NetHelper sent that integration about 40 calls an hour (~960 a day, the same on good and bad days, peak 6 per second), and "Buck Lab", same code and volume, never got a 429. On 2026-12-01 the quota read 0 within 6–16 minutes of every reset after 1–3 NetHelper calls, with one credential on the workspace and Central's API Gateway page showing 288 requests in 24 h; at 15:40 UTC one API answered "0 left" and another 200 in the same second. The cause is on HPE's side (support ticket opened 2026-12-01; the evidence is kept outside the repo). NetHelper made it worse in two ways, both fixed: jobs that start together on a 5-minute tick fetched 3–4 tokens in the same millisecond (the token endpoint's 10/s limit answered 429), and every 429 was retried after 2 s although the quota reset 15+ minutes later.
+
+Built:
+- **Call ledger** (`services/cloud-providers/api-stats.js`, in memory, single instance): `BaseCloudProvider.sendRateLimited(send, { context })` records every attempt per integration (outcome ok / rate-limited / error, latency, context such as `device_list`, `alarms`, `port_clients`, `token`) in minute buckets for an hour, plus the quota the last reply reported (`x-ratelimit-*` or `ratelimit-*`), last success and last error.
+- **No retry on a far-off reset**: a 429 without `Retry-After` takes its wait from `x-ratelimit-reset` once remaining is 0; a wait over 60 s is not retried (the next scheduled run tries again). A quota *hold* (failing every call until the reset) was built and removed the same day (2026-12-01): Central refused one API and answered another in the same second, so holding blocked calls that would have worked.
+- **Shared token request**: Central's `getAccessToken()` shares one in-flight request per integration.
+- **System Status → Cloud integrations** (`slow.cloudIntegrations`): per integration the health verdict (`cloud-providers/integration-health.js`: failing / rate-limited / degraded / idle / ok / inactive), calls per minute, the last hour's calls by context, the cloud's quota with its reset, last success/error, last status refresh, owned devices, the open `sync.failed` alert and the event stream; a note when the quota's use is far above NetHelper's own calls (the cloud counts requests NetHelper didn't send).
+
+- **Last sync per integration** (2026-12-01): stored on `CloudStatusCheck` (time, success/failed, error, devices listed, last success) by every sync; Settings → Credentials shows it first on each integration's card with the connection test under it, and System Status shows it on the integration's panel.
+
+Still open: persisted history (the ledger starts over on restart), spreading the 5-minute jobs so they don't all start on the same second, Mist's quota (it sends no rate-limit headers; 5000/h per token is documented).
 
 ---
 
@@ -603,7 +609,7 @@ Admin-only page at `/system`, opened from the version indicator at the right of 
 - Per-route latency and slowest endpoints.
 - Alert rules on the same signals (queue backlog, failed jobs, memory, disk free, event-loop lag).
 - Aggregation across instances (item 12).
-- Cloud API budget use per integration (overlaps item 8).
+- ~~Cloud API budget use per integration~~: the Cloud integrations card, item 8 (2026-11-30).
 
 ---
 
@@ -800,7 +806,7 @@ A code audit on 2026-11-13 (queues and fan-out, database, in-memory state) after
 - **Decrypt cache** (`utils/encryption.js`): every decrypt ran PBKDF2 (100,000 rounds) on the main thread, measured at about 125–150 ms per field on the dev VM, so a four-field credential blocked the event loop for about half a second per device per job. Derived keys are now cached per (master key, salt), 500 entries, least recently used dropped. No format change.
 - **Run timing and overlap guard** (`services/run-stats.js`): cloud sync, cloud status refresh, cloud alarm poll, topology, port client collection and each config backup schedule are timed against their interval (24 h in memory), and a scheduled run that would start while the last one of the same job is still going is skipped and counted. Measured on Bull 4 against the dev Redis: one repeatable job on a queue with three named processors ran three copies of itself at once, which is the shape of the `device-sync` and `config-backup` queues. Shown on System Status → Scheduled work (`subsystems.jobs`).
 - **Self-health watch** (`services/health-watch.service.js`): once a minute on an in-process timer, six rules: `job.overrun`, `job.stalled` (also covers the ping sweep), `system.disk-low` (config backups, application backups, Git mirror, logs; grouped by filesystem), `system.event-loop`, `system.db-connections`, `live.capacity`. `HEALTH_WATCH_ENABLED=false` turns it off. Thresholds are constants.
-- **Bounds on outbound work**: Aruba Central requests now time out (30 s; they had no timeout); its three open-ended paging loops stop at 1000 pages and **fail** the read instead of returning part of it (a cut inventory would make sync release the devices it left out); a 429 from Mist or Central is retried once after `Retry-After` (up to 60 s; 2 s when none is given); `POST /devices/poll` runs 4 devices at a time (was all at once); at most `DEVICE_SESSION_LIMIT` (2) short-lived sessions per device across every job (`utils/device-gate.js`, a guard that lets a caller through after `DEVICE_SESSION_MAX_WAIT_MS`); the scheduled config-backup job has one attempt and keeps 20 failed jobs (it kept every failed job in Redis and re-ran a thrown batch twice).
+- **Bounds on outbound work**: Aruba Central requests now time out (30 s; they had no timeout); its three open-ended paging loops stop at 1000 pages and **fail** the read instead of returning part of it (a cut inventory would make sync release the devices it left out); a 429 from Mist or Central is retried once after `Retry-After` (up to 60 s; 2 s when none is given) (since 2026-11-30 also Central's `x-ratelimit-reset` when the quota is empty; a longer wait holds the integration instead, item 8); `POST /devices/poll` runs 4 devices at a time (was all at once); at most `DEVICE_SESSION_LIMIT` (2) short-lived sessions per device across every job (`utils/device-gate.js`, a guard that lets a caller through after `DEVICE_SESSION_MAX_WAIT_MS`); the scheduled config-backup job has one attempt and keeps 20 failed jobs (it kept every failed job in Redis and re-ran a thrown batch twice).
 - **Not covered by `job.stalled`**: config backup schedules (a cron's gaps are uneven) and automation schedules.
 
 **Batch 2 (built 2026-11-13): database.** Measured with `EXPLAIN (ANALYZE)` on a throwaway database seeded with 1M device events (5,000 per busy switch), 100k each of runs, config backups and alerts, 150k port clients and 2,000 devices; the dev database (359 events) is too small to choose anything but a sequential scan. The data was synthetic: the shapes are right, the absolute times are this VM's.
