@@ -8,6 +8,24 @@ const gitBackupService = require('./git-backup.service');
 // What maskCredential() returns in place of a stored secret.
 const SECRET_MASK = '***';
 
+/**
+ * An integration's last sync and status refresh from its CloudStatusCheck
+ * row: { lastSync: { at, status success|failed, error, devices,
+ * succeededAt } | null, statusCheckedAt }.
+ */
+function syncFields(check) {
+  return {
+    lastSync: check?.syncedAt ? {
+      at: check.syncedAt,
+      status: check.syncStatus,
+      error: check.syncError || null,
+      devices: check.syncDevices ?? null,
+      succeededAt: check.syncSucceededAt || null,
+    } : null,
+    statusCheckedAt: check?.checkedAt || null,
+  };
+}
+
 class SettingsService {
   /**
    * Get all API credentials (shared across all users)
@@ -449,11 +467,21 @@ class SettingsService {
    */
   async getCloudIntegrations() {
     const prisma = getPrisma();
-    const integrations = await prisma.cloudIntegration.findMany({
-      orderBy: [{ provider: 'asc' }, { createdAt: 'asc' }],
-      include: { _count: { select: { devices: true } } },
-    });
-    return integrations.map((integration) => this.sanitizeIntegration(integration));
+    const [integrations, checks] = await Promise.all([
+      prisma.cloudIntegration.findMany({
+        orderBy: [{ provider: 'asc' }, { createdAt: 'asc' }],
+        include: { _count: { select: { devices: true } } },
+      }),
+      prisma.cloudStatusCheck.findMany().catch((error) => {
+        logger.warn(`Could not read the integrations' last sync: ${error.message}`);
+        return [];
+      }),
+    ]);
+    const byId = new Map(checks.map((check) => [check.integrationId, check]));
+    return integrations.map((integration) => ({
+      ...this.sanitizeIntegration(integration),
+      ...syncFields(byId.get(integration.id)),
+    }));
   }
 
   /**
@@ -608,6 +636,7 @@ class SettingsService {
     // Its status-refresh stamp (cloud-status.service); harmless if left behind.
     await prisma.cloudStatusCheck.deleteMany({ where: { integrationId } })
       .catch((error) => logger.warn(`Could not remove the status stamp of integration ${integrationId}: ${error.message}`));
+    require('./cloud-providers/api-stats').forget(integrationId);
     this.clearSyncAlert(integrationId);
     this.integrationsChanged();
   }

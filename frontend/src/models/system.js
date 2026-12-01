@@ -177,3 +177,92 @@ export function jobNote(job) {
   if (!job.last) return { text: 'No run has finished since the server started', tone: null }
   return { text: `${job.runs} run(s) in the last 24 h, all in time`, tone: null }
 }
+
+/**
+ * Cloud integrations card: health verdicts from the backend's
+ * services/cloud-providers/integration-health.js (state list parity-tested).
+ */
+export const CLOUD_HEALTH = {
+  failing: { label: 'Failing', color: 'error', icon: 'mdi-alert-circle' },
+  'rate-limited': { label: 'Rate limited', color: 'error', icon: 'mdi-speedometer' },
+  degraded: { label: 'Degraded', color: 'warning', icon: 'mdi-alert' },
+  idle: { label: 'No calls yet', color: 'grey', icon: 'mdi-pause-circle-outline' },
+  ok: { label: 'Healthy', color: 'success', icon: 'mdi-check-circle' },
+  inactive: { label: 'Inactive', color: 'grey', icon: 'mdi-power-plug-off' }
+}
+
+export function cloudHealth(state) {
+  return CLOUD_HEALTH[state] || { label: state || 'Unknown', color: 'grey', icon: 'mdi-help-circle' }
+}
+
+/** Minutes (or hours) until an ISO time, for "resets in …". */
+function untilText(iso, now) {
+  const ms = Date.parse(iso) - now
+  if (!Number.isFinite(ms)) return null
+  if (ms <= 0) return 'now'
+  const minutes = Math.ceil(ms / 60000)
+  return minutes < 60 ? `in ${minutes} min` : `in ${Math.floor(minutes / 60)} h ${minutes % 60} min`
+}
+
+/**
+ * The cloud's own request quota, as its last reply reported it:
+ * { text, share (used, 0..1) | null, tone }. Null when the cloud sends none
+ * (Mist) or no call has been made.
+ */
+export function quotaInfo(quota, now = Date.now()) {
+  if (!quota || (quota.limit == null && quota.remaining == null)) return null
+  const reset = quota.resetAt ? untilText(quota.resetAt, now) : null
+  // A reading from before the reset says nothing about the quota now.
+  if (quota.resetAt && reset === 'now') {
+    return { text: `${formatNumber(quota.limit)} per window; reset since the last call`, share: null, tone: null }
+  }
+  const parts = []
+  if (quota.limit != null && quota.remaining != null) {
+    parts.push(`${formatNumber(quota.remaining)} of ${formatNumber(quota.limit)} left`)
+  } else if (quota.remaining != null) {
+    parts.push(`${formatNumber(quota.remaining)} left`)
+  }
+  if (reset) parts.push(`resets ${reset}`)
+  const share = quota.limit > 0 && quota.remaining != null ? Math.min(1, Math.max(0, 1 - quota.remaining / quota.limit)) : null
+  return {
+    text: parts.join(' · '),
+    share,
+    tone: share == null ? null : share >= 0.9 ? 'error' : share >= 0.75 ? 'warning' : null
+  }
+}
+
+/**
+ * When the cloud reports far more of its quota used than NetHelper sent in
+ * the last hour, say so: the cloud is counting something NetHelper didn't
+ * send (seen on Aruba Central, 2026-12-01). Returns a sentence, or null.
+ */
+export function quotaSharedNote(api, now = Date.now()) {
+  const quota = api?.quota
+  if (!quota || !(quota.limit > 0) || quota.remaining == null) return null
+  if (quota.resetAt && Date.parse(quota.resetAt) <= now) return null
+  const used = quota.limit - quota.remaining
+  const ours = api.hour?.calls || 0
+  if (used < 50 || used < ours * 2) return null
+  return `${formatNumber(used)} of the quota is used, but NetHelper sent only ${formatNumber(ours)} calls in the last hour: ` +
+    'the cloud is counting requests NetHelper did not send.'
+}
+
+/** "12 calls · 2 failed · avg 340 ms" for the last hour. */
+export function cloudCallsText(hour) {
+  if (!hour || !hour.calls) return 'No calls in the last hour'
+  const parts = [`${formatNumber(hour.calls)} call${hour.calls === 1 ? '' : 's'}`]
+  const failed = (hour.errors || 0) + (hour.rateLimited || 0)
+  if (failed) parts.push(`${formatNumber(failed)} failed${hour.rateLimited ? ` (${formatNumber(hour.rateLimited)} rate-limited)` : ''}`)
+  if (hour.avgMs != null) parts.push(`avg ${formatMs(hour.avgMs)}`)
+  return parts.join(' · ')
+}
+
+/** The busiest kinds of call in the last hour: "device_list 12 · alarms 8 (2 failed)". */
+export function cloudContextsText(contexts, limit = 6) {
+  const list = (contexts || []).slice(0, limit)
+  if (!list.length) return ''
+  const rest = (contexts || []).length - list.length
+  return list
+    .map((c) => `${c.context.replace(/_/g, ' ')} ${formatNumber(c.calls)}${c.errors ? ` (${formatNumber(c.errors)} failed)` : ''}`)
+    .join(' · ') + (rest > 0 ? ` · ${rest} more` : '')
+}

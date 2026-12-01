@@ -1,4 +1,7 @@
 const { CapabilityError } = require('./errors');
+const apiStats = require('./api-stats');
+
+const { waitFromReply } = apiStats;
 
 /**
  * Base Cloud Provider
@@ -39,20 +42,18 @@ const RETRY_AFTER_MAX_MS = 60 * 1000;
 const RETRY_AFTER_DEFAULT_MS = 2000;
 
 /**
- * How long to wait before retrying a failed HTTP call once: the reply's
- * Retry-After (seconds or an HTTP date) for a 429, a short default when it
- * names none, null when the error is not a rate limit or the wait is too long.
+ * How long to wait before retrying a failed HTTP call once: what a 429 reply
+ * says (Retry-After, seconds or an HTTP date; else x-ratelimit-reset once
+ * x-ratelimit-remaining is 0, as Central sends), a short default when it
+ * names nothing, null when the error is not a rate limit or the wait is too
+ * long (the error then goes to the caller; the next scheduled run tries again).
  */
 function retryDelayMs(error, now = Date.now()) {
   if (error?.response?.status !== 429) return null;
-  const headers = error.response.headers || {};
-  const raw = typeof headers.get === 'function' ? headers.get('retry-after') : (headers['retry-after'] ?? headers['Retry-After']);
-  if (raw === undefined || raw === null || raw === '') return RETRY_AFTER_DEFAULT_MS;
-  const seconds = Number(raw);
-  const ms = Number.isFinite(seconds) ? seconds * 1000 : Date.parse(raw) - now;
-  if (!Number.isFinite(ms)) return RETRY_AFTER_DEFAULT_MS;
+  const ms = waitFromReply(error.response.headers || {}, now);
+  if (ms === null) return RETRY_AFTER_DEFAULT_MS;
   if (ms > RETRY_AFTER_MAX_MS) return null;
-  return Math.max(0, Math.ceil(ms));
+  return ms;
 }
 
 class BaseCloudProvider {
@@ -78,15 +79,42 @@ class BaseCloudProvider {
   /**
    * Run one HTTP call; when the cloud answers 429, wait as long as it asks
    * (retryDelayMs) and try once more. `send` throws the raw axios error.
+   * Every attempt goes into the call ledger (api-stats.js) under `context`.
+   *
+   * There is deliberately no hold after a 429 whose quota resets far off:
+   * Central answered "0 of 1700 left" on one API and 200 on another in the
+   * same second (2026-12-01), so a hold blocks calls the cloud would answer.
    */
-  async sendRateLimited(send) {
+  async sendRateLimited(send, { context = 'api_call' } = {}) {
     try {
-      return await send();
+      return await this.sendCounted(send, context);
     } catch (error) {
       const wait = retryDelayMs(error);
       if (wait === null) throw error;
       await this.sleep(wait);
-      return send();
+      return this.sendCounted(send, context);
+    }
+  }
+
+  async sendCounted(send, context) {
+    const started = Date.now();
+    try {
+      const response = await send();
+      apiStats.record(this.integration, {
+        context, outcome: 'ok', status: response?.status ?? null, durationMs: Date.now() - started, headers: response?.headers,
+      });
+      return response;
+    } catch (error) {
+      const status = error?.response?.status ?? null;
+      apiStats.record(this.integration, {
+        context,
+        outcome: status === 429 ? 'rate-limited' : 'error',
+        status,
+        durationMs: Date.now() - started,
+        headers: error?.response?.headers,
+        message: error?.response?.data?.message || error?.message,
+      });
+      throw error;
     }
   }
 

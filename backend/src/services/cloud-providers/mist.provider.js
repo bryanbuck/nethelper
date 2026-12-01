@@ -191,7 +191,7 @@ class MistProvider extends BaseCloudProvider {
         },
         params,
         timeout: 30000,
-      }));
+      }), { context });
       return response.data;
     } catch (error) {
       throw this.enhanceError(error, context);

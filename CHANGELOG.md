@@ -8,9 +8,12 @@ All notable changes to NetHelper. Versions follow [Semantic Versioning](https://
 - **Cisco IOS switches on the Network Map's VLAN overlay.** The neighbor read now also reads the switch's VLANs (access ports, trunks with their native and allowed VLANs, VLAN names, and the VLANs it has an address on), so Cisco links take part in VLAN mismatch and island checks like AOS-CX ones. Checked on a Catalyst 3560E, together with Port Identity's IOS reader, which until now had only been built from Cisco's documentation.
 
 - **Ports blocked by spanning tree are visible.** On AOS-CX switches the Ports and Live tabs mark a port that STP holds while it is up: "Blocked by STP: Root Guard" (or Loop Guard, BPDU Guard, PVID mismatch) as an error, and a healthy redundant link held in reserve as "STP backup path". Before, such a port looked up and forwarding, because the switch's interface table doesn't say STP blocks it.
+- **Cloud integrations on System Status.** A panel per cloud integration shows its health (healthy, degraded, rate limited, failing), its API calls over the last hour by kind, the request quota the cloud reports with its reset time, the last success and error, the last sync and status refresh, owned devices and the event stream. It also says when a cloud counts more of its quota as used than NetHelper sent.
+- **Last sync on Settings → Credentials.** Each cloud integration's card now leads with its last device sync (when, how many devices it listed, or why it failed and when it last worked). The connection test result moved under it.
 - **Cloud alarms on their port.** An active cloud alarm whose text names a port (Central's "Switch X port 1/1/25 is blocked by STP…") shows on that port in the Ports tab, not only in Activity.
 
 ### Changed
+- **Aruba Central: fewer requests when jobs start together.** Several jobs that needed a new access token at the same moment each asked for one; they now share a single request. A rate-limited request waits for the time Central gives (when it's under a minute) instead of a fixed 2 seconds, and a refused token request reports the rate limit instead of "Unable to connect".
 - **Discovery recognises Cisco hardware.** A host whose MAC belongs to Cisco (including Meraki) counts as a known vendor, and importing it as a switch sets vendor Cisco and platform IOS / IOS-XE, so backups and tests use SSH without editing the device first. Juniper switches outside the curated prefix list now get vendor Juniper and platform Junos the same way.
 
 ### Fixed

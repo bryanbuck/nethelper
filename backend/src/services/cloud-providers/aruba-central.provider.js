@@ -40,6 +40,9 @@ const ALERT_MAX_PAGES = 10;
 const isOfflineAlert = (item) => item.category === 'System' && /offline$/i.test(item.name || '');
 const ALERT_SEVERITY = { critical: 'critical', major: 'warning', minor: 'warning', warning: 'warning' };
 
+// In-flight token requests by cache key (getAccessToken).
+const tokenRequests = new Map();
+
 const CENTRAL_TOKEN_URL = 'https://sso.common.cloud.hpe.com/as/token.oauth2';
 const glpTokenUrl = (workspaceId) =>
   `https://global.api.greenlake.hpe.com/authorization/v2/oauth2/${encodeURIComponent(workspaceId)}/token`;
@@ -166,9 +169,21 @@ class ArubaCentralProvider extends BaseCloudProvider {
 
   /**
    * OAuth2 client_credentials grant, token cached in Redis per integration
-   * (so two Central accounts never share a token).
+   * (so two Central accounts never share a token). Concurrent callers that
+   * find no cached token share one request: the jobs that start together on
+   * a 5-minute tick used to fetch three or four tokens in the same
+   * millisecond, and the token endpoint answered 429.
    */
   async getAccessToken() {
+    const key = this.tokenCacheKey();
+    const pending = tokenRequests.get(key);
+    if (pending) return pending;
+    const request = this.fetchAccessToken().finally(() => tokenRequests.delete(key));
+    tokenRequests.set(key, request);
+    return request;
+  }
+
+  async fetchAccessToken() {
     try {
       const cached = await getRedis().get(this.tokenCacheKey());
       if (cached) {
@@ -192,10 +207,10 @@ class ArubaCentralProvider extends BaseCloudProvider {
       params.append('client_id', clientId);
       params.append('client_secret', clientSecret);
 
-      const response = await axios.post(url, params, {
+      const response = await this.sendRateLimited(() => axios.post(url, params, {
         headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
         timeout: REQUEST_TIMEOUT_MS,
-      });
+      }), { context: 'token' });
 
       const { access_token: accessToken, expires_in: expiresIn } = response.data;
       await getRedis().setEx(this.tokenCacheKey(), Math.max(expiresIn - 60, 30), accessToken);
@@ -221,7 +236,7 @@ class ArubaCentralProvider extends BaseCloudProvider {
         ...(data ? { data } : {}),
         ...(exactScopeIds ? { transformResponse: [parseKeepingScopeIds] } : {}),
         timeout: REQUEST_TIMEOUT_MS,
-      }));
+      }), { context });
       return response.data;
     } catch (error) {
       throw this.enhanceError(error, context);
@@ -737,6 +752,9 @@ class ArubaCentralProvider extends BaseCloudProvider {
   /** Wrap axios errors with the Aruba-specific parser (user-friendly message + actions). */
   enhanceError(error, context) {
     if (error.name === 'CapabilityError') return error;
+    // Already ours (a token failure seen again by makeRequest): wrapping it
+    // twice loses the HTTP status and reads "Unable to connect".
+    if (error.centralEnhanced) return error;
     const enhanced = ArubaErrorHandler.parseError(error, context);
     ArubaErrorHandler.logError(enhanced);
     const userError = new Error(enhanced.userMessage);
@@ -748,6 +766,7 @@ class ArubaCentralProvider extends BaseCloudProvider {
     userError.statusCode = enhanced.details?.statusCode;
     userError.originalError = error;
     userError.details = ArubaErrorHandler.diagnostics(enhanced);
+    userError.centralEnhanced = true;
     return userError;
   }
 }

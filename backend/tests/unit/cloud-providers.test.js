@@ -727,7 +727,11 @@ describe('bounds on cloud API calls', () => {
     return provider;
   };
 
-  beforeEach(() => axios.mockReset());
+  const apiStats = require('../../src/services/cloud-providers/api-stats');
+  beforeEach(() => {
+    axios.mockReset();
+    apiStats.reset();
+  });
 
   test('the wait before a retry comes from Retry-After', () => {
     const now = Date.parse('2026-11-13T12:00:00Z');
@@ -761,6 +765,77 @@ describe('bounds on cloud API calls', () => {
     await expect(provider.makeRequest('GET', '/x')).rejects.toBeTruthy();
     expect(axios).toHaveBeenCalledTimes(1);
     expect(provider.sleep).not.toHaveBeenCalled();
+  });
+
+  test('without Retry-After, an empty quota\'s reset is the wait (Central)', () => {
+    const now = Date.parse('2026-11-30T12:00:00Z');
+    expect(retryDelayMs(rateLimited({ 'x-ratelimit-limit': '10', 'x-ratelimit-remaining': '0', 'x-ratelimit-reset': '1' }), now)).toBe(1000);
+    // Central's hourly quota: 15 minutes is the next run's problem, not a retry.
+    expect(retryDelayMs(rateLimited({ 'x-ratelimit-limit': '1700', 'x-ratelimit-remaining': '0', 'x-ratelimit-reset': '900' }), now)).toBeNull();
+  });
+
+  test('an empty hourly quota fails that call only: the next call is still sent', async () => {
+    const provider = central();
+    axios
+      .mockRejectedValueOnce(rateLimited({ 'x-ratelimit-limit': '1700', 'x-ratelimit-remaining': '0', 'x-ratelimit-reset': '900' }))
+      .mockResolvedValueOnce({ status: 200, data: { items: [] }, headers: {} });
+    await expect(provider.makeRequest('GET', '/x', { context: 'alarms' })).rejects.toThrow(/rate limit/i);
+    expect(provider.sleep).not.toHaveBeenCalled();
+    // Central answers one API while refusing another (2026-12-01): no hold.
+    await expect(provider.makeRequest('GET', '/x', { context: 'device_list' })).resolves.toEqual({ items: [] });
+    expect(axios).toHaveBeenCalledTimes(2);
+    const summary = apiStats.summary('int-1');
+    expect(summary.hour).toMatchObject({ calls: 2, ok: 1, rateLimited: 1 });
+    expect(summary.quota).toMatchObject({ limit: 1700 });
+  });
+
+  test('a rate-limited token request reports the rate limit, not a connection failure', async () => {
+    const { getRedis } = require('../../src/config/redis');
+    getRedis.mockReturnValue({ get: jest.fn(async () => null), setEx: jest.fn() });
+    axios.post.mockReset();
+    axios.post.mockRejectedValue(rateLimited({ 'x-ratelimit-limit': '1700', 'x-ratelimit-remaining': '0', 'x-ratelimit-reset': '900' }));
+    const provider = new ArubaCentralProvider({
+      id: 'int-8', provider: 'aruba_central', name: 'Home', baseUrl: 'https://us4.api.central.arubanetworks.com', credentials: { clientId: 'id', clientSecret: 'secret' },
+    });
+    provider.sleep = jest.fn(async () => {});
+    await expect(provider.makeRequest('GET', '/x', { context: 'device_list' })).rejects.toThrow(/rate limit/i);
+    expect(axios.post).toHaveBeenCalledTimes(1);
+  });
+
+  test('each call lands in the ledger with its context and the cloud\'s quota', async () => {
+    const provider = central();
+    axios
+      .mockResolvedValueOnce({ status: 200, data: {}, headers: { 'x-ratelimit-limit': '1700', 'x-ratelimit-remaining': '1650', 'x-ratelimit-reset': '600' } })
+      .mockRejectedValueOnce(Object.assign(new Error('boom'), { response: { status: 500, data: { message: 'down' } } }));
+    await provider.makeRequest('GET', '/a', { context: 'device_list' });
+    await expect(provider.makeRequest('GET', '/b', { context: 'alarms' })).rejects.toBeTruthy();
+    const summary = apiStats.summary('int-1');
+    expect(summary.hour).toMatchObject({ calls: 2, ok: 1, errors: 1 });
+    expect(summary.contexts).toEqual(expect.arrayContaining([
+      { context: 'device_list', calls: 1, errors: 0 },
+      { context: 'alarms', calls: 1, errors: 1 },
+    ]));
+    expect(summary.quota).toMatchObject({ limit: 1700, remaining: 1650 });
+    expect(summary.lastError).toMatchObject({ context: 'alarms', status: 500, message: 'down' });
+    expect(summary.perMinute).toHaveLength(60);
+  });
+
+  test('concurrent callers without a cached token share one token request', async () => {
+    const { getRedis } = require('../../src/config/redis');
+    const redis = { get: jest.fn(async () => null), setEx: jest.fn(async () => 'OK') };
+    getRedis.mockReturnValue(redis);
+    let finish;
+    axios.post.mockReset();
+    axios.post.mockReturnValue(new Promise((resolve) => { finish = resolve; }));
+    const provider = new ArubaCentralProvider({
+      id: 'int-9', provider: 'aruba_central', name: 'Home', baseUrl: 'https://us4.api.central.arubanetworks.com', credentials: { clientId: 'id', clientSecret: 'secret' },
+    });
+    const tokens = Promise.all([provider.getAccessToken(), provider.getAccessToken(), provider.getAccessToken()]);
+    await new Promise((resolve) => { setImmediate(resolve); });
+    finish({ data: { access_token: 'tok', expires_in: 900 } });
+    await expect(tokens).resolves.toEqual(['tok', 'tok', 'tok']);
+    expect(axios.post).toHaveBeenCalledTimes(1);
+    expect(apiStats.summary('int-9').contexts).toEqual([{ context: 'token', calls: 1, errors: 0 }]);
   });
 
   test('Central requests carry a timeout', async () => {
