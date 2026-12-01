@@ -2,7 +2,7 @@
 
 Observed on a Catalyst WS-C3560E-24PD-S, IOS 15.0(1)SE2 (`C3560E-UNIVERSALK9-M`), directly managed, 2026-11-11. NetHelper reaches IOS and IOS-XE only over the SSH CLI (`services/ssh-device.service.js`, profile `ios-xe`, which serves both: the commands are the same from IOS 12.2 to IOS-XE 17). Captures are in `backend/tests/fixtures/ios-live/`, including a replay of a real session (`ssh-session.json`).
 
-Not yet seen on hardware: IOS-XE, a login below privilege 15, `enable`, CDP neighbors, a stack. Those parts follow Cisco's command reference.
+Not yet seen on hardware: IOS-XE, a login below privilege 15, `enable`, CDP neighbors, a stack; those parts follow Cisco's command reference. Port Identity, the VLAN overlay, discovery and the whole UI path (import, test, backup, polls) were run on this switch on 2026-11-30.
 
 ## SSH
 
@@ -57,13 +57,18 @@ version 15.0
 
 `show interfaces status` (fixed-width; `Vlan` is a number, `trunk` or `routed`) and `show power inline` (per-port admin/oper/watts/class and the budget line) were captured on 2026-11-11 for the live-state work, which is still to come.
 
-## Port Identity (not yet run on a switch)
+## Port Identity and Network Map VLANs (run on this switch 2026-11-30)
 
-Port Identity reads IOS in one SSH session (`services/ports/parsers/ios-clients.js`, built 2026-11-12): `show mac address-table`, `show ip arp`, `show interfaces status`, `show interfaces description` (the status table cuts names at 18 characters), `show etherchannel summary`, `show power inline`, `show ip dhcp snooping binding`. **Only the status and PoE tables are from this switch; the rest follows Cisco's command reference**, because the 3560E could not be reached when the reader was built. To check on first contact: the MAC table's layout on this release (and that `CPU` entries are the only non-port rows), `Incomplete` ARP rows, the EtherChannel member list wrapping onto a second line, and that privilege 15 isn't needed for these `show` commands.
+Port Identity reads IOS in one SSH session (`services/ports/parsers/ios-clients.js`): `show mac address-table`, `show ip arp`, `show interfaces status`, `show interfaces description` (the status table cuts names at 18 characters), `show etherchannel summary`, `show power inline`, `show ip dhcp snooping binding`. The topology read adds `show interfaces status`, `show interfaces trunk`, `show vlan brief` and `show ip interface brief` to the neighbor session (`services/topology/parsers/ios-vlans.js`). All of it was run through the app against this switch on 2026-11-30 (imported from a Discovery scan, uplink Te0/1 a trunk to an AOS-CX 6300F); the replies are in `backend/tests/fixtures/ios-live/` (MACs keep their vendor prefix, addresses moved to 10.0.x.x, port descriptions replaced).
 
-## Network Map VLANs (not yet run on a switch)
-
-The topology read adds `show interfaces status`, `show interfaces trunk`, `show vlan brief` and `show ip interface brief` to the neighbor session (`services/topology/parsers/ios-vlans.js`, built 2026-11-30). Only the status table is from this switch. To check on first contact: the trunk table's layout and how it wraps a long allowed list, whether a configured trunk that is down shows `trunk` or its access VLAN in the status table, VLAN names with spaces in `show vlan brief`, and the Te0/1 uplink's VLANs on `/map` against the AOS-CX switch at the other end.
+- **MAC table**: `Vlan  Mac Address  Type  Ports`, with 20 `All … STATIC CPU` rows first (dropped). A MAC learned in several VLANs on the uplink is one sighting per port. Read now listed the one client on Gi0/6 with its IP from the switch's own ARP table, and marked Te0/1 the uplink.
+- **ARP**: the switch's own SVI and routed-port addresses appear with age `-`.
+- **EtherChannel**: `1  Po1(SD)  LACP  Gi0/23(D)  Gi0/24(D)` on one line; members map to Po1 while down.
+- **DHCP snooping** off: only the header and `Total number of bindings: 0`.
+- **Trunk table**: as Cisco documents it. Te0/1 had native VLAN 1 with VLAN 1 **not** on the allowed list, so nothing is untagged on that port; the parser first reported VLAN 1 untagged (fixed). The map then flags the link's native mismatch with the 6300F, which sends VLAN 1 untagged.
+- **SVIs**: `show ip interface brief` lists shut SVIs with their configured addresses (`administratively down`); five of six were. They are not counted as routed (fixed: they first were).
+- **Spanning tree**: this switch arrived with `spanning-tree mode mst` and CIST priority 4096 from an earlier life, and its BPDUs took the root role (an outage, 2026-11-12) until Root Guard on the 6300F held the port (2026-11-30). `spanning-tree vlan … priority` has no effect in MST mode; `spanning-tree mst 0 priority 61440` did. `show spanning-tree summary`, `inconsistentports` and `blockedports` are captured for a later STP chip.
+- Not yet seen: CDP neighbors (`show cdp neighbors detail` prints nothing without one), a powered PoE port, DHCP snooping bindings, a login below privilege 15 and `enable`.
 
 ## What IOS does not have
 

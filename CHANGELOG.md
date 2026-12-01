@@ -5,7 +5,7 @@ All notable changes to NetHelper. Versions follow [Semantic Versioning](https://
 ## [Unreleased]
 
 ### Added
-- **Cisco IOS switches on the Network Map's VLAN overlay.** The neighbor read now also reads the switch's VLANs (access ports, trunks with their native and allowed VLANs, VLAN names, and the VLANs it has an address on), so Cisco links take part in VLAN mismatch and island checks like AOS-CX ones.
+- **Cisco IOS switches on the Network Map's VLAN overlay.** The neighbor read now also reads the switch's VLANs (access ports, trunks with their native and allowed VLANs, VLAN names, and the VLANs it has an address on), so Cisco links take part in VLAN mismatch and island checks like AOS-CX ones. Checked on a Catalyst 3560E, together with Port Identity's IOS reader, which until now had only been built from Cisco's documentation.
 
 - **Ports blocked by spanning tree are visible.** On AOS-CX switches the Ports and Live tabs mark a port that STP holds while it is up: "Blocked by STP: Root Guard" (or Loop Guard, BPDU Guard, PVID mismatch) as an error, and a healthy redundant link held in reserve as "STP backup path". Before, such a port looked up and forwarding, because the switch's interface table doesn't say STP blocks it.
 - **Cloud alarms on their port.** An active cloud alarm whose text names a port (Central's "Switch X port 1/1/25 is blocked by STP…") shows on that port in the Ports tab, not only in Activity.

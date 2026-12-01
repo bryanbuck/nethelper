@@ -8,8 +8,9 @@
  *   show vlan brief             "10   Users   active   Gi0/5, Gi0/6"
  *   show ip interface brief     "Vlan10   10.1.10.1   YES NVRAM  up   up"
  *
- * SPEC-DERIVED except `show interfaces status`, which matches the live 3560E
- * capture (IOS 15.0(1)SE2, tests/fixtures/ios-live/). IOS lists a port as
+ * Checked against a live 3560E (IOS 15.0(1)SE2, 2026-11-30; captures in
+ * tests/fixtures/ios-live/): a trunk whose native VLAN is not allowed, and
+ * shut SVIs that still hold an address, both seen there. IOS lists a port as
  * `trunk` only while it trunks: a configured trunk that is down shows its
  * access VLAN, so the overlay may read it as an access port until it is up
  * (down ports carry no neighbor, so no map link depends on them).
@@ -88,13 +89,17 @@ function parseVlanBrief(text) {
   return vlans;
 }
 
-/** `show ip interface brief`: SVIs that have an address. */
+/**
+ * `show ip interface brief`: SVIs that have an address and are not shut
+ * down. A switch keeps the address of a shut SVI in its config (the 3560E
+ * had five), but it routes nothing there.
+ */
 function parseSvis(text) {
   if (isError(text)) return [];
   const routed = [];
   for (const line of lines(text)) {
-    const m = line.match(/^Vlan(\d{1,4})\s+(\d{1,3}(?:\.\d{1,3}){3})\s/i);
-    if (m) routed.push({ vlan: Number(m[1]), ip: m[2] });
+    const m = line.match(/^Vlan(\d{1,4})\s+(\d{1,3}(?:\.\d{1,3}){3})\s+\S+\s+\S+\s+(.*?)\s*$/i);
+    if (m && !/^administratively down/i.test(m[3])) routed.push({ vlan: Number(m[1]), ip: m[2] });
   }
   return routed;
 }
@@ -129,10 +134,13 @@ function parseIosVlans(outputs = {}) {
       if (!trunk) continue;
       const allowed = expandList(trunk.allowed);
       const allTagged = allowed.length >= 4094;
+      // A native VLAN left off the allowed list carries nothing untagged:
+      // IOS drops those frames (the 3560E's uplink: native 1, VLAN 1 not allowed).
+      const nativeCarried = trunk.native !== null && (allTagged || allowed.includes(trunk.native));
       ports.push({
         port,
         mode: 'trunk',
-        untagged: trunk.native,
+        untagged: nativeCarried ? trunk.native : null,
         untaggedKnown: trunk.native !== null,
         tagged: allTagged ? [] : allowed.filter((n) => n !== trunk.native),
         allTagged,

@@ -1,0 +1,10 @@
+Protocol  Address          Age (min)  Hardware Addr   Type   Interface
+Internet  10.0.0.10            -   a8b1.d400.2600  ARPA   Vlan10
+Internet  10.0.0.12            0   e4de.4000.1100  ARPA   Vlan10
+Internet  10.0.0.20            0   000c.2900.0100  ARPA   Vlan10
+Internet  10.0.0.23           26   a0b3.cc00.0f00  ARPA   Vlan10
+Internet  10.0.0.33            1   0050.5600.0900  ARPA   Vlan10
+Internet  10.0.0.34            0   0050.5600.0a00  ARPA   Vlan10
+Internet  10.0.0.169           1   0050.5600.0400  ARPA   Vlan10
+Internet  10.0.254.6           -   a8b1.d400.2700  ARPA   GigabitEthernet0/2
+Internet  10.0.254.9           -   a8b1.d400.2800  ARPA   GigabitEthernet0/19

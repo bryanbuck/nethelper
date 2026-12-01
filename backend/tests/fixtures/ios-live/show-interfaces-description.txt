@@ -1,0 +1,41 @@
+Interface                      Status         Protocol Description
+Vl1                            admin down     down     
+Vl10                           up             up       
+Vl11                           admin down     down     
+Vl19                           admin down     down     
+Vl20                           admin down     down     
+Vl21                           admin down     down     
+Vl252                          admin down     down     
+Fa0                            down           down     
+Gi0/1                          admin down     down     Port 1
+Gi0/2                          down           down     Port 2
+Gi0/3                          admin down     down     Port 3
+Gi0/4                          admin down     down     Port 4
+Gi0/5                          down           down     
+Gi0/6                          up             up       
+Gi0/7                          down           down     
+Gi0/8                          down           down     Port 8
+Gi0/9                          down           down     
+Gi0/10                         down           down     Port 10
+Gi0/11                         down           down     Port 11
+Gi0/12                         down           down     Port 12
+Gi0/13                         down           down     Port 13
+Gi0/14                         down           down     Port 14
+Gi0/15                         down           down     
+Gi0/16                         down           down     Port 16
+Gi0/17                         down           down     Note: Was not providing PoE.. possible bad port
+Gi0/18                         down           down     
+Gi0/19                         down           down     Port 19
+Gi0/20                         down           down     
+Gi0/21                         down           down     Port 21
+Gi0/22                         down           down     Port 22
+Gi0/23                         down           down     Trunk to Sw-Core1
+Gi0/24                         down           down     Trunk to Sw-Core1
+Gi0/25                         down           down     
+Gi0/26                         down           down     
+Gi0/27                         down           down     
+Gi0/28                         down           down     
+Te0/1                          up             up       Trunk to Switch2
+Te0/2                          down           down     
+Po1                            down           down     Trunk to Sw-Core1
+Lo0                            up             up

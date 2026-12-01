@@ -1,0 +1,41 @@
+Interface              IP-Address      OK? Method Status                Protocol
+Vlan1                  unassigned      YES NVRAM  administratively down down    
+Vlan10                 10.0.0.10    YES NVRAM  up                    up      
+Vlan11                 10.0.1.1     YES NVRAM  administratively down down    
+Vlan19                 10.0.19.10   YES NVRAM  administratively down down    
+Vlan20                 10.0.20.10   YES NVRAM  administratively down down    
+Vlan21                 10.0.21.10   YES NVRAM  administratively down down    
+Vlan252                10.0.252.5   YES NVRAM  administratively down down    
+FastEthernet0          unassigned      YES NVRAM  down                  down    
+GigabitEthernet0/1     unassigned      YES unset  administratively down down    
+GigabitEthernet0/2     10.0.254.6   YES NVRAM  down                  down    
+GigabitEthernet0/3     unassigned      YES unset  administratively down down    
+GigabitEthernet0/4     unassigned      YES unset  administratively down down    
+GigabitEthernet0/5     unassigned      YES unset  down                  down    
+GigabitEthernet0/6     unassigned      YES unset  up                    up      
+GigabitEthernet0/7     unassigned      YES unset  down                  down    
+GigabitEthernet0/8     unassigned      YES unset  down                  down    
+GigabitEthernet0/9     unassigned      YES unset  down                  down    
+GigabitEthernet0/10    unassigned      YES unset  down                  down    
+GigabitEthernet0/11    unassigned      YES unset  down                  down    
+GigabitEthernet0/12    unassigned      YES unset  down                  down    
+GigabitEthernet0/13    unassigned      YES unset  down                  down    
+GigabitEthernet0/14    unassigned      YES unset  down                  down    
+GigabitEthernet0/15    unassigned      YES unset  down                  down    
+GigabitEthernet0/16    unassigned      YES unset  down                  down    
+GigabitEthernet0/17    unassigned      YES unset  down                  down    
+GigabitEthernet0/18    unassigned      YES unset  down                  down    
+GigabitEthernet0/19    10.0.254.9   YES NVRAM  down                  down    
+GigabitEthernet0/20    unassigned      YES unset  down                  down    
+GigabitEthernet0/21    unassigned      YES unset  down                  down    
+GigabitEthernet0/22    unassigned      YES unset  down                  down    
+GigabitEthernet0/23    unassigned      YES unset  down                  down    
+GigabitEthernet0/24    unassigned      YES unset  down                  down    
+GigabitEthernet0/25    unassigned      YES unset  down                  down    
+GigabitEthernet0/26    unassigned      YES unset  down                  down    
+GigabitEthernet0/27    unassigned      YES unset  down                  down    
+GigabitEthernet0/28    unassigned      YES unset  down                  down    
+TenGigabitEthernet0/1  unassigned      YES unset  up                    up      
+TenGigabitEthernet0/2  unassigned      YES unset  down                  down    
+Port-channel1          unassigned      YES unset  down                  down    
+Loopback0              10.0.255.10  YES NVRAM  up                    up

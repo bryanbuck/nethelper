@@ -91,6 +91,19 @@ describe('IOS VLANs (show interfaces status live, the rest from Cisco\'s command
     expect(findPort(withTrunk, 'Gi0/3')).toMatchObject({ mode: 'trunk', untagged: 1, allTagged: true, tagged: [] });
   });
 
+  test('live 3560E: a native VLAN left off the allowed list is not untagged; shut SVIs do not route', () => {
+    const ios = (name) => require('fs').readFileSync(require('path').join(__dirname, `../fixtures/ios-live/${name}.txt`), 'utf8');
+    const snap = parseIosVlans({
+      status: iosStatus, trunk: ios('show-interfaces-trunk'), vlans: ios('show-vlan-brief'), svis: ios('show-ip-interface-brief'),
+    });
+    expect(findPort(snap, 'Te0/1')).toMatchObject({
+      mode: 'trunk', untagged: null, untaggedKnown: true, tagged: [10, 19, 20, 21, 42, 50, 99, 252, 888], allTagged: false,
+    });
+    expect(snap.routed).toEqual([{ vlan: 10, ip: '10.0.0.10' }]); // Vlan11/19/20/21/252 are administratively down
+    expect(snap.vlans.map((v) => v.id)).toEqual([1, 10, 11, 19, 20, 21, 42, 50, 99, 252, 500, 501, 888]);
+    expect(portCarries(snap, findPort(snap, 'Te0/1'), 1)).toBe(false);
+  });
+
   test('a status table that did not answer is an error, not an empty snapshot', () => {
     expect(() => parseIosVlans({ status: "% Invalid input detected at '^' marker." })).toThrow(/did not answer/);
   });
