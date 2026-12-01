@@ -254,7 +254,9 @@ class TopologyService {
           continue;
         }
         const result = await sshDeviceService.getNeighbors(device, credentials);
-        return { ...result, source: 'SSH', vlans: null };
+        // VLANs from the CLI where the profile reads them (IOS), else from the cloud.
+        if (result.vlans || result.vlanError) return { ...result, source: 'SSH' };
+        return { ...result, source: 'SSH', ...(await this.cloudVlans(device, run)) };
       }
     }
 

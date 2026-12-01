@@ -1,0 +1,68 @@
+------------------------------------------------
+Chassis id: e4de.4000.1100
+Port id: 1/1/25
+Port Description: Trunk to Switch1
+System Name: Sw-CoreA
+
+System Description: 
+HPE ANW JL666A  FL.10.16.1006
+
+Time remaining: 118 seconds
+System Capabilities: B,R
+Enabled Capabilities: B,R
+Management Addresses:
+    IP: 10.0.255.1
+    OID:
+        1.3.6.1.2.1.31.1.1.1.1.33554432.
+Auto Negotiation - supported, disabled
+Physical media capabilities:
+    Other/unknown
+Media Attachment Unit type: 33
+Vlan ID: 1
+
+------------------------------------------------
+Chassis id: 10.0.0.180
+Port id: 1C17D3000100:P1
+Port Description: SW PORT
+System Name: SEP1C17D3000100.example.local
+
+System Description: 
+Cisco IP Phone 9971, V1, sip9971.9-4-2SR2-2
+
+Time remaining: 162 seconds
+System Capabilities: B,T
+Enabled Capabilities: B,T
+Management Addresses:
+    IP: 10.0.0.180
+Auto Negotiation - supported, enabled
+Physical media capabilities:
+    1000baseT(HD)
+    1000baseX(FD)
+    Symm, Asym Pause(FD)
+    Symm Pause(FD)
+    Other/unknown
+Media Attachment Unit type: 30
+Vlan ID: - not advertised
+
+MED Information:
+
+    MED Codes:
+          (NP) Network Policy, (LI) Location Identification
+          (PS) Power Source Entity, (PD) Power Device
+          (IN) Inventory
+
+    H/W revision: 1
+    F/W revision: sboot9971.031610R1-9-4-2SR2-2.se
+    S/W revision: sip9971.9-4-2SR2-2
+    Serial number: FCH0000X02
+    Manufacturer: Cisco Systems, Inc.
+    Model: CP-9971
+    Capabilities: NP, PD, IN
+    Device type: Endpoint Class III
+    Network Policy(Voice): VLAN data, untagged, Layer-2 priority: 5, DSCP: 46
+    Network Policy(Voice Signal): VLAN data, untagged, Layer-2 priority: 4, DSCP: 32
+    PD device, Power source: PSE, Power Priority: Unknown, Wattage: 10.6
+    Location - not advertised
+
+
+Total entries displayed: 2

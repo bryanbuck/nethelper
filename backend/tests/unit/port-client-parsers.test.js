@@ -244,3 +244,39 @@ Total number of bindings: 1`;
     expect(() => parseIosClientTables({ macs: "% Invalid input detected at '^' marker." })).toThrow(/MAC address table/);
   });
 });
+
+describe('Cisco IOS, live 3560E (IOS 15.0(1)SE2, 2026-11-30)', () => {
+  const ios = (name) => read('ios-live', `${name}.txt`);
+  const live = {
+    macs: ios('show-mac-address-table'),
+    arp: ios('show-ip-arp'),
+    status: ios('show-interfaces-status'),
+    descriptions: ios('show-interfaces-description'),
+    etherchannel: ios('show-etherchannel-summary'),
+    poe: ios('show-power-inline'),
+    dhcp: ios('show-ip-dhcp-snooping-binding'),
+  };
+
+  test('every learned MAC on its port, the CPU entries left out', () => {
+    const r = parseIosClientTables(live);
+    // 63 entries: 20 "All … CPU" left out, and one row per (port, MAC) for MACs
+    // seen in several VLANs on the uplink.
+    expect(r.observations).toHaveLength(37);
+    expect(new Set(r.observations.map((o) => o.port))).toEqual(new Set(['Te0/1', 'Gi0/6']));
+    expect(r.observations.find((o) => o.port === 'Gi0/6')).toMatchObject({ vlan: 10, sources: ['mac-table'] });
+  });
+
+  test('a powered IP phone: PoE delivering, class 4, 14.4 W', () => {
+    const r = parseIosClientTables({ ...live, poe: ios('show-power-inline-phone') });
+    expect(r.poe.get('gi0/12')).toEqual({ status: 'delivering', pdClass: '4', powerW: 14.4 });
+  });
+
+  test('ARP with its own SVI and routed-port entries, LAG members, whole descriptions, no bindings', () => {
+    const r = parseIosClientTables(live);
+    expect(r.arp).toHaveLength(9);
+    expect([...r.ifaces.lagOf]).toEqual([['gi0/23', 'Po1'], ['gi0/24', 'Po1']]);
+    expect(r.ifaces.ports.get('gi0/17').description).toBe('Note: Was not providing PoE.. possible bad port');
+    expect(r.ifaces.ports.get('te0/1')).toMatchObject({ linkUp: true, description: 'Trunk to Switch2' });
+    expect(r.bindings).toEqual([]);
+  });
+});

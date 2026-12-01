@@ -3,6 +3,8 @@ const https = require('https');
 const WebSocket = require('ws');
 const BaseDeviceAPI = require('./base-device-api');
 const cxLive = require('./cx-live');
+const cxStp = require('./cx-stp');
+const { normalizePortName } = require('../topology/neighbor');
 const cxTopology = require('../topology/parsers/aos-cx');
 const { parseCxVlans } = require('../topology/parsers/aos-cx-vlans');
 const { parseCxVxlan, vxlanInterfaceNames } = require('../topology/parsers/aos-cx-vxlan');
@@ -450,7 +452,11 @@ class CXSwitchAPI extends BaseDeviceAPI {
       // Non-PoE models have no poe_interface resources.
       if (error.status !== 404) throw error;
     }
-    return cxLive.normalizePortState(interfaces, poe, this.liveVlanContext);
+    // Spanning tree: the interface says forwarding while STP blocks it.
+    const { stp } = await this.getStpTables();
+    const stpPorts = cxStp.parseCxStp(stp);
+    return cxLive.normalizePortState(interfaces, poe, this.liveVlanContext)
+      .map((row) => ({ ...row, stp: stpPorts.get(normalizePortName(row.port)) || null }));
   }
 
   /** Current PoE draw per port, { "1/1/4": 4.24, ... }; empty on non-PoE models. */
@@ -517,9 +523,33 @@ class CXSwitchAPI extends BaseDeviceAPI {
     } catch (error) {
       poe = {};
     }
+    const { stp, stpError } = await this.getStpTables();
     return {
-      interfaces, macs, arp, poe, ...(arpError && { arpError }),
+      interfaces, macs, arp, poe, stp, ...(arpError && { arpError }), ...(stpError && { stpError }),
     };
+  }
+
+  /**
+   * Every STP instance's port table (cx-stp.js), best effort: `{ stp }` keyed
+   * by instance, empty with STP off, or `{ stp: {}, stpError }` when the read
+   * failed. Never throws: STP state only adds to the reads that call it.
+   */
+  async getStpTables() {
+    try {
+      const instances = await this.makeAuthenticatedRequest('GET', '/system/stp_instances?depth=1');
+      const stp = {};
+      for (const key of Object.keys(instances || {}).slice(0, cxStp.STP_INSTANCE_LIMIT)) {
+        // The key goes in as listed: the switch refuses an encoded comma.
+        stp[key] = await this.makeAuthenticatedRequest(
+          'GET',
+          `/system/stp_instances/${key}/stp_instance_ports?depth=2&attributes=${cxStp.STP_PORT_ATTRIBUTES}`
+        );
+      }
+      return { stp };
+    } catch (error) {
+      if (error.status === 404) return { stp: {} };
+      return { stp: {}, stpError: error.message };
+    }
   }
 
   /** LLDP neighbors on every port, normalized (see topology/neighbor.js). */

@@ -239,8 +239,25 @@ test('AOS-S reads over SSH', async () => {
     id: 'd-s', name: 'sw-access', type: 'switch', vendor: 'aruba', platform: 'aos-s', ipAddress: '10.0.0.5',
   });
   expect(result).toMatchObject({ status: 'ok', source: 'SSH', neighbors: 1 });
-  // No VLAN source over SSH yet: nothing stored, nothing stale kept.
+  // AOS-S has no CLI VLAN read: nothing stored, nothing stale kept.
   expect(mockStore.states.get('d-s')).toMatchObject({ vlanSource: null, vlanError: null });
+});
+
+test('IOS VLANs read over SSH are stored with the links; a failed VLAN read keeps the last ones', async () => {
+  const vlans = makeVlanSnapshot({ vlans: [{ id: 10, name: 'users' }], ports: [{ port: 'Te0/1', mode: 'trunk', untagged: 1, tagged: [10] }] });
+  const ios = {
+    id: 'd-ios', name: 'sw-ios', type: 'switch', vendor: 'cisco', platform: 'ios-xe', ipAddress: '10.0.0.9',
+  };
+  sshDevice.getNeighbors.mockResolvedValue({ neighbors: [neighbor('Te0/1', '00:1a:1e:00:00:00', '1/1/25', 'sw-core')], identity: {}, vlans });
+  await topology.collectDevice(ios);
+  expect(mockStore.states.get('d-ios')).toMatchObject({ vlans, vlanSource: 'SSH', vlanError: null });
+
+  sshDevice.getNeighbors.mockResolvedValue({
+    neighbors: [neighbor('Te0/1', '00:1a:1e:00:00:00', '1/1/25', 'sw-core')], identity: {}, vlans: null, vlanError: 'show interfaces status did not answer',
+  });
+  const result = await topology.collectDevice(ios);
+  expect(result).toMatchObject({ status: 'ok', neighbors: 1 });
+  expect(mockStore.states.get('d-ios')).toMatchObject({ vlans, vlanError: 'show interfaces status did not answer' });
 });
 
 test('saveLayout keeps only finite positions', async () => {

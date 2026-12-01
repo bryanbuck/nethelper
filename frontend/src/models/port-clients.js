@@ -1,6 +1,7 @@
 // Port Identity display metadata. The value lists mirror
 // backend/src/services/ports/client-aging.js (parity-tested).
 import { timeAgo } from '@/models/activity'
+import { cloudProviderLabel } from '@/models/vendors'
 
 // How much to trust a sighting now (clientFreshness on the backend).
 export const FRESHNESS = {
@@ -45,6 +46,57 @@ export function poeChip(poe) {
     return { label: 'PoE fault', color: 'error', icon: 'mdi-flash-alert', title: `The switch reports a PoE fault on this port (${poe.status})` }
   }
   return null
+}
+
+// Why spanning tree holds a port inconsistent (backend device-api/cx-stp.js labels).
+export const STP_REASONS = {
+  'Root Guard': 'the device on this port claims a better spanning-tree root than the network has',
+  'Loop Guard': 'BPDUs stopped arriving on a port that expects them',
+  'BPDU Guard': 'a BPDU arrived on a port that should have no switch behind it',
+  'PVID mismatch': 'the untagged (native) VLAN differs at the two ends of the link',
+  'RPVST Guard': 'an RPVST+ BPDU arrived on a port guarded against it'
+}
+
+/**
+ * The spanning-tree chip for a port the switch blocks while it is up (AOS-CX),
+ * from the Ports view's `stp` ({ state, role, inconsistent[], instances[] }):
+ * an error when it is held inconsistent (Root Guard, Loop Guard, ...), a quiet
+ * note when it is a healthy backup path; null otherwise.
+ */
+export function stpChip(stp) {
+  if (!stp) return null
+  const reasons = stp.inconsistent || []
+  if (reasons.length) {
+    const why = reasons.map(r => STP_REASONS[r] || r).join('; ')
+    return {
+      label: `Blocked by STP: ${reasons.join(', ')}`,
+      color: 'error',
+      icon: 'mdi-lan-disconnect',
+      title: `Spanning tree blocks this port: ${why}. No traffic crosses it until that stops.`
+    }
+  }
+  if (stp.state === 'blocking') {
+    return {
+      label: 'STP backup path',
+      color: 'info',
+      icon: 'mdi-lan-pending',
+      title: `Spanning tree holds this port in reserve (role ${stp.role || 'unknown'}); traffic takes another link. Normal on a redundant link.`
+    }
+  }
+  return null
+}
+
+const ALARM_COLORS = { critical: 'error', major: 'error', warning: 'warning' }
+
+/** A chip per active cloud alarm that names the port (Ports view `cloudAlarms`). */
+export function cloudAlarmChips(alarms) {
+  return (alarms || []).map(a => ({
+    id: a.id,
+    label: a.name,
+    color: ALARM_COLORS[String(a.severity || '').toLowerCase()] || 'info',
+    icon: 'mdi-cloud-alert',
+    title: `${cloudProviderLabel(a.provider)}: ${a.summary || a.name}${a.raisedAt ? ` (since ${timeAgo(a.raisedAt)})` : ''}`
+  }))
 }
 
 // Derived kinds (derivePortKind) and the ones a user can set on a note.

@@ -1,10 +1,9 @@
 /**
  * Port Identity: Cisco IOS / IOS-XE client tables over the CLI.
  *
- * SPEC-DERIVED: built from Cisco's documented output, except
- * `show interfaces status` and `show power inline`, which match the live
- * 3560E captures (IOS 15.0(1)SE2, tests/fixtures/ios-live/). Not yet run
- * against a switch.
+ * Built from Cisco's documented output and run against a 3560E (IOS
+ * 15.0(1)SE2, 2026-11-30; every table captured in tests/fixtures/ios-live/,
+ * except a powered PoE port and DHCP snooping bindings).
  *
  *   show mac address-table         "   1    0011.2233.4455    DYNAMIC     Gi0/1"
  *                                  (4500/6500: "*  100  0011.2233.4455  dynamic  Yes  5  Gi1/1")

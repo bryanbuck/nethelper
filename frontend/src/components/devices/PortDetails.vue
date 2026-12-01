@@ -47,6 +47,22 @@
       <span class="text-caption text-medium-emphasis ml-2">{{ poe.title }}</span>
     </div>
 
+    <div v-if="stp" class="mt-3">
+      <v-chip size="small" variant="tonal" :color="stp.color">
+        <v-icon start size="small" :icon="stp.icon" />
+        {{ stp.label }}
+      </v-chip>
+      <span class="text-caption text-medium-emphasis ml-2">{{ stp.title }}</span>
+    </div>
+
+    <div v-for="alarm in alarms" :key="alarm.id" class="mt-3">
+      <v-chip size="small" variant="tonal" :color="alarm.color">
+        <v-icon start size="small" :icon="alarm.icon" />
+        {{ alarm.label }}
+      </v-chip>
+      <span class="text-caption text-medium-emphasis ml-2">{{ alarm.title }}</span>
+    </div>
+
     <!-- Every sighting shown for the port -->
     <div v-if="port.uplink" class="text-body-2 text-medium-emphasis mt-3">
       {{ port.macCount ?? 0 }} MAC addresses pass through this port; the devices behind it are listed on the switches they connect to.
@@ -126,7 +142,7 @@
 <script setup>
 import { computed } from 'vue'
 import { timeAgo } from '@/models/activity'
-import { SOURCES, clientTitle, freshnessText, poeChip, profileText } from '@/models/port-clients'
+import { SOURCES, clientTitle, freshnessText, poeChip, stpChip, cloudAlarmChips, profileText } from '@/models/port-clients'
 import PortClientLine from '@/components/devices/PortClientLine.vue'
 
 const props = defineProps({
@@ -138,6 +154,8 @@ defineEmits(['edit', 'watch'])
 const watchedColor = (status) => ({ online: 'success', offline: 'error', warning: 'warning' }[status] || undefined)
 
 const poe = computed(() => poeChip(props.port.poe))
+const stp = computed(() => stpChip(props.port.stp))
+const alarms = computed(() => cloudAlarmChips(props.port.cloudAlarms))
 const goneShown = computed(() => props.port.clients.filter((c) => c.state === 'gone').length)
 </script>
 

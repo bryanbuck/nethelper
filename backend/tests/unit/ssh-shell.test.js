@@ -310,6 +310,8 @@ describe('Cisco IOS on real hardware (3560E, IOS 15.0(1)SE2)', () => {
     jest.spyOn(service, 'runCommands').mockResolvedValue({ config: refused.split('\n').slice(1).join('\n') });
     await expect(service.getRunningConfig(device, creds))
       .rejects.toMatchObject({ code: 'CONFIG_ACCESS_DENIED', message: expect.stringMatching(/privilege 15.*enable secret/) });
+    // The quoted line is the error, not IOS's "^" marker above it (seen on the 3560E).
+    await expect(service.getRunningConfig(device, creds)).rejects.toThrow('("% Invalid input detected at \'^\' marker.")');
   });
 
   test('a partial config from a low-privilege login is refused, not stored', async () => {
@@ -350,8 +352,31 @@ describe('Cisco IOS on real hardware (3560E, IOS 15.0(1)SE2)', () => {
     const { neighbors } = await service.getNeighbors(device, creds);
     expect(run.mock.calls[0][2].map((c) => c.command)).toEqual([
       'show cdp neighbors detail', 'show lldp neighbors detail', 'show lldp neighbors',
+      'show interfaces status', 'show interfaces trunk', 'show vlan brief', 'show ip interface brief',
     ]);
     expect(neighbors).toEqual([expect.objectContaining({ localPort: 'Te0/1', sysName: 'sw-core1' })]);
+  });
+
+  test('neighbors: VLAN membership comes from the same session; a failed VLAN read keeps the neighbors', async () => {
+    jest.spyOn(service, 'runCommands').mockResolvedValue({
+      n0: '', n1: live('show-lldp-neighbors-detail.txt'), w1: live('show-lldp-neighbors.txt'),
+      'vlan-status': live('show-interfaces-status.txt'),
+      'vlan-trunk': 'Port        Mode             Encapsulation  Status        Native vlan\nTe0/1       on               802.1q         trunking      1\n\nPort        Vlans allowed on trunk\nTe0/1       1,10-11,50\n',
+    });
+    const { neighbors, vlans } = await service.getNeighbors(device, creds);
+    expect(neighbors).toHaveLength(1);
+    expect(Object.values(vlans.ports).find((p) => p.port === 'Te0/1')).toMatchObject({
+      mode: 'trunk', untagged: 1, tagged: [10, 11, 50],
+    });
+
+    jest.spyOn(service, 'runCommands').mockResolvedValue({
+      n0: '', n1: live('show-lldp-neighbors-detail.txt'), w1: live('show-lldp-neighbors.txt'),
+      'vlan-status': "% Invalid input detected at '^' marker.",
+    });
+    const failed = await service.getNeighbors(device, creds);
+    expect(failed.neighbors).toHaveLength(1);
+    expect(failed.vlans).toBeNull();
+    expect(failed.vlanError).toMatch(/did not answer/);
   });
 });
 

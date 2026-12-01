@@ -99,6 +99,19 @@ function sortClients(a, b) {
   return liveA ? t(b.lastSeen) - t(a.lastSeen) : t(b.goneAt) - t(a.goneAt);
 }
 
+// "port 1/1/25", "interface ge-0/0/3", "ports 24": the port a cloud alarm's
+// summary names (Central: "Switch X port 1/1/25 is blocked by STP …").
+const ALARM_PORT = /\b(?:port|interface)s?\s+((?:[A-Za-z]{1,20}-?)?\d+(?:\/\d+)*)\b/gi;
+
+/** Port keys a cloud alarm names in its summary or name. */
+function alarmPorts(alarm) {
+  const keys = new Set();
+  for (const text of [alarm.summary, alarm.name]) {
+    for (const m of String(text || '').matchAll(ALARM_PORT)) keys.add(normalizePortName(m[1]));
+  }
+  return keys;
+}
+
 class PortViewService {
   async loadDevice(deviceId) {
     const device = await getPrisma().device.findUnique({
@@ -146,13 +159,29 @@ class PortViewService {
     const device = await this.loadDevice(deviceId);
     const only = port ? normalizePortName(port) : null;
     const portWhere = only ? { port: only } : {};
-    const [states, clients, notes, links, topology] = await Promise.all([
+    const [states, clients, notes, links, topology, alarms] = await Promise.all([
       prisma.portReadState.findMany({ where: { deviceId } }),
       prisma.portClient.findMany({ where: { deviceId, ...portWhere } }),
       prisma.portNote.findMany({ where: { deviceId, ...portWhere }, include: { updatedBy: { select: { id: true, name: true } } } }),
       prisma.deviceLink.findMany({ where: { deviceId, active: true } }),
       prisma.deviceTopologyState.findUnique({ where: { deviceId }, select: { vlans: true } }),
+      prisma.cloudAlarm.findMany({
+        where: { deviceId, status: 'active' },
+        select: {
+          id: true, name: true, severity: true, summary: true, provider: true, raisedAt: true,
+        },
+        orderBy: { raisedAt: 'desc' },
+      }),
     ]);
+
+    // Active cloud alarms that name a port, shown on that port.
+    const alarmsByPort = new Map();
+    for (const alarm of alarms || []) {
+      for (const key of alarmPorts(alarm)) {
+        if (!alarmsByPort.has(key)) alarmsByPort.set(key, []);
+        alarmsByPort.get(key).push(alarm);
+      }
+    }
 
     const lastSuccessAt = states.reduce((max, s) => (s.lastSuccessAt && (!max || s.lastSuccessAt > max) ? s.lastSuccessAt : max), null);
     const observingSince = states.reduce((min, s) => (!min || s.createdAt < min ? s.createdAt : min), null);
@@ -173,7 +202,10 @@ class PortViewService {
     // Clients that are watched devices link to them (and show their status)
     const watched = await watchedDevices.watchedByMac(clients.map((c) => c.mac)).catch(() => new Map());
 
-    const keys = new Set([...summaries.keys(), ...clients.map((c) => c.port), ...notes.map((n) => n.port), ...links.map((l) => normalizePortName(l.localPort))]);
+    const keys = new Set([
+      ...summaries.keys(), ...clients.map((c) => c.port), ...notes.map((n) => n.port),
+      ...links.map((l) => normalizePortName(l.localPort)), ...alarmsByPort.keys(),
+    ]);
     if (only) for (const k of [...keys]) if (k !== only) keys.delete(k);
     if (only) keys.add(only);
 
@@ -198,6 +230,8 @@ class PortViewService {
         uplink: summary?.uplink ?? false,
         ap: summary?.ap ?? null,
         poe: summary?.poe ?? null,
+        stp: summary?.stp ?? null,
+        cloudAlarms: alarmsByPort.get(key) || [],
         kind: aging.derivePortKind({ note, summary, clients: rows, observingSince, now }),
         note: noteView(note),
         expected: expectedMac ? { mac: expectedMac, present: live.some((c) => c.mac === expectedMac) } : null,
@@ -405,3 +439,4 @@ class PortViewService {
 module.exports = new PortViewService();
 module.exports.PortError = PortError;
 module.exports.comparePorts = comparePorts;
+module.exports.alarmPorts = alarmPorts;

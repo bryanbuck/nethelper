@@ -12,6 +12,7 @@ const mockPrisma = {
   portNoteRevision: { create: jest.fn(), findMany: jest.fn(async () => []) },
   deviceLink: { findMany: jest.fn(async () => []) },
   deviceTopologyState: { findUnique: jest.fn(async () => null) },
+  cloudAlarm: { findMany: jest.fn(async () => []) },
   $queryRaw: jest.fn(async () => []),
 };
 mockPrisma.$transaction = jest.fn(async (arg) => (typeof arg === 'function' ? arg(mockPrisma) : Promise.all(arg)));
@@ -33,7 +34,8 @@ beforeEach(() => {
   mockPrisma.device.findUnique.mockResolvedValue(DEVICE);
   // Back to empty tables: clearAllMocks keeps implementations set by a test.
   for (const fn of [mockPrisma.device.findMany, mockPrisma.portReadState.findMany, mockPrisma.portClient.findMany,
-    mockPrisma.portNote.findMany, mockPrisma.portNoteRevision.findMany, mockPrisma.deviceLink.findMany, mockPrisma.$queryRaw]) {
+    mockPrisma.portNote.findMany, mockPrisma.portNoteRevision.findMany, mockPrisma.deviceLink.findMany, mockPrisma.$queryRaw,
+    mockPrisma.cloudAlarm.findMany]) {
     fn.mockResolvedValue([]);
   }
   mockPrisma.portNote.findUnique.mockResolvedValue(null);
@@ -68,6 +70,33 @@ describe('sourcePlan', () => {
 });
 
 describe('getPorts', () => {
+  it('shows STP state from the read, and active cloud alarms on the port they name', async () => {
+    const stp = { state: 'blocking', role: 'Alternate', inconsistent: ['Root Guard'], instances: ['mstp,0'] };
+    mockPrisma.portReadState.findMany.mockResolvedValue([{
+      source: 'device-rest', readAt: ago(5), lastSuccessAt: ago(5), createdAt: ago(60), error: null,
+      portSummary: { '1/1/25': { label: '1/1/25', macCount: 0, uplink: false, linkUp: true, stp } },
+    }]);
+    const alarm = {
+      id: 'a1', name: 'Inconsistent STP Port', severity: 'warning', provider: 'aruba_central', raisedAt: ago(10),
+      summary: 'Switch Sw-CoreA port 1/1/25 is blocked by STP due to inconsistent state, reason: Root Guard.',
+    };
+    const siteWide = { ...alarm, id: 'a2', name: 'High CPU', summary: 'Switch Sw-CoreA CPU above 90%' };
+    mockPrisma.cloudAlarm.findMany.mockResolvedValue([alarm, siteWide]);
+    const { ports } = await portView.getPorts('d1', { now: NOW });
+    const p25 = ports.find((p) => p.port === '1/1/25');
+    expect(p25.stp).toEqual(stp);
+    expect(p25.cloudAlarms).toEqual([alarm]);
+    expect(mockPrisma.cloudAlarm.findMany).toHaveBeenCalledWith(expect.objectContaining({ where: { deviceId: 'd1', status: 'active' } }));
+  });
+
+  it('alarmPorts reads the port out of common summary wordings', () => {
+    const keys = (summary) => [...portView.alarmPorts({ summary })];
+    expect(keys('Switch X port 1/1/25 is blocked by STP')).toEqual(['1/1/25']);
+    expect(keys('PoE fault on interface ge-0/0/3')).toEqual(['ge-0/0/3']);
+    expect(keys('Port 24 is flapping')).toEqual(['24']);
+    expect(keys('Switch X CPU above 90%')).toEqual([]);
+  });
+
   it('merges read summaries, sightings, notes, neighbors and VLANs per port', async () => {
     mockPrisma.portReadState.findMany.mockResolvedValue([{
       source: 'device-rest', readAt: ago(5), lastSuccessAt: ago(5), createdAt: ago(60 * 24 * 40), error: null,

@@ -1,6 +1,6 @@
 /**
  * discovery.service vendor matching: OUIs and cloud inventory matches name
- * the vendor (Aruba or Juniper), and an import keeps it.
+ * the vendor (Aruba, Juniper or Cisco), and an import keeps it.
  */
 const mockPrisma = {
   discoveredDevice: { findUnique: jest.fn(), update: jest.fn(async () => ({})) },
@@ -18,6 +18,34 @@ test('OUIs name Aruba, Juniper and Mist hardware', () => {
   expect(discoveryService.lookupVendorId('4c4ab4004080')).toBe('juniper');
   expect(discoveryService.lookupVendor('a8-f7-d9-00-60-0b')).toBe('Juniper Mist');
   expect(discoveryService.lookupVendorId('02:00:00:00:00:01')).toBeNull();
+});
+
+test('the IEEE table names Cisco and Juniper beyond the curated list; Linksys stays unmatched', () => {
+  expect(discoveryService.lookupVendorId('00:00:0c:11:22:33')).toBe('cisco');
+  expect(discoveryService.lookupVendorId('00:18:0a:11:22:33')).toBe('cisco'); // Cisco Meraki
+  const linksys = require('fs').readFileSync(require('path').join(__dirname, '../../src/data/oui.tsv'), 'utf8')
+    .split('\n').find((l) => l.endsWith('\tCisco-Linksys')).split('\t')[0];
+  expect(discoveryService.lookupVendorId(`${linksys}000000`.slice(0, 12))).toBeNull();
+});
+
+test('an imported switch gets its vendor\'s likely platform; Meraki, Mist and Aruba get none', () => {
+  const s = (matchedVendor, vendor) => discoveryService.suggestPlatform({ matchedVendor, vendor }, 'switch');
+  expect(s('cisco', 'Cisco')).toBe('ios-xe');
+  expect(s('cisco', 'Cisco Meraki')).toBeNull();
+  expect(s('juniper', 'Juniper Networks')).toBe('junos');
+  expect(s('juniper', 'Juniper Mist')).toBeNull();
+  expect(s('aruba', 'Aruba')).toBeNull();
+  expect(discoveryService.suggestPlatform({ matchedVendor: 'cisco', vendor: 'Cisco' }, 'access_point')).toBeNull();
+});
+
+test('importing a Cisco switch found by its OUI stores vendor cisco and platform ios-xe', async () => {
+  mockPrisma.device.create.mockClear();
+  mockPrisma.discoveredDevice.findUnique.mockResolvedValue({
+    id: 'dd3', scanId: 's1', status: 'new', ipAddress: '192.168.0.10', macAddress: 'a8:b1:d4:00:00:01', vendor: 'Cisco',
+    suggestedType: null, suggestedName: 'Switch1', centralSerial: null, matchedVendor: 'cisco', centralMatch: null, openPorts: [22],
+  });
+  await discoveryService.importDevice('dd3', { type: 'switch' }, 'u1');
+  expect(mockPrisma.device.create.mock.calls[0][0].data).toMatchObject({ vendor: 'cisco', platform: 'ios-xe' });
 });
 
 test('a cloud match is already a DeviceType; port heuristics are Aruba-only', () => {
