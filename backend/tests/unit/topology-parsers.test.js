@@ -299,5 +299,25 @@ System Name: a-very-long-switch-name.example.com
     test('CDP with no neighbors prints nothing', () => {
       expect(ios.parseCdpDetail('')).toEqual([]);
     });
+
+    describe('live 3560E with a Cisco IP Phone 9971 on Gi0/12 (2026-11-30)', () => {
+      const live = (name) => fs.readFileSync(path.join(__dirname, '../fixtures/ios-live', name), 'utf8');
+
+      test('CDP: the phone with its platform, address and capabilities', () => {
+        expect(ios.parseCdpDetail(live('show-cdp-neighbors-detail-phone.txt'))).toEqual([expect.objectContaining({
+          localPort: 'GigabitEthernet0/12', sysName: 'SEP1C17D3000100', portId: 'Port 1',
+          sysDesc: 'Cisco IP Phone 9971', mgmtIp: '10.0.0.180', capabilities: ['station', 'telephone'], protocol: 'cdp',
+        })]);
+      });
+
+      test('LLDP: the summary drops the domain from the phone\'s name, and the block still finds its port', () => {
+        const neighbors = ios.parseLldpDetail(live('show-lldp-neighbors-detail-phone.txt'), live('show-lldp-neighbors-phone.txt'));
+        expect(neighbors.map((n) => [n.localPort, n.sysName])).toEqual([
+          ['Te0/1', 'Sw-CoreA'],
+          ['Gi0/12', 'SEP1C17D3000100.example.local'],
+        ]);
+        expect(neighbors[1]).toMatchObject({ chassisId: '10.0.0.180', portId: '1C17D3000100:P1', capabilities: ['bridge', 'telephone'] });
+      });
+    });
   });
 });

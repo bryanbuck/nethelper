@@ -266,6 +266,11 @@ describe('Cisco IOS, live 3560E (IOS 15.0(1)SE2, 2026-11-30)', () => {
     expect(r.observations.find((o) => o.port === 'Gi0/6')).toMatchObject({ vlan: 10, sources: ['mac-table'] });
   });
 
+  test('a powered IP phone: PoE delivering, class 4, 14.4 W', () => {
+    const r = parseIosClientTables({ ...live, poe: ios('show-power-inline-phone') });
+    expect(r.poe.get('gi0/12')).toEqual({ status: 'delivering', pdClass: '4', powerW: 14.4 });
+  });
+
   test('ARP with its own SVI and routed-port entries, LAG members, whole descriptions, no bindings', () => {
     const r = parseIosClientTables(live);
     expect(r.arp).toHaveLength(9);

@@ -69,12 +69,15 @@ function parseLldpSummary(text) {
 
 /**
  * The local port of a detail block that doesn't name it: the one summary row
- * with the same remote port and device (the summary's Device ID is the system
- * name, cut at 20 characters, or the chassis id when no name is advertised).
+ * with the same remote port and device. The summary's Device ID is the system
+ * name without its domain (a Cisco phone's "SEP1C17D3419037.example.local" is
+ * "SEP1C17D3419037", seen on a 3560E), cut at 20 characters, or the chassis
+ * id when no name is advertised.
  */
 function localPortFromSummary(summary, { portId, sysName, chassisId }) {
   const same = (a, b) => !!a && !!b && a.toLowerCase() === b.toLowerCase();
-  const names = (row) => [sysName, chassisId].some((id) => id && (same(row.deviceId, id)
+  const host = (name) => (name && !/^\d+(\.\d+){3}$/.test(name) ? name.split('.')[0] : null);
+  const names = (row) => [sysName, chassisId, host(sysName)].some((id) => id && (same(row.deviceId, id)
     || (row.deviceId.length >= 20 && id.toLowerCase().startsWith(row.deviceId.toLowerCase()))));
   const matches = summary.filter((row) => same(row.portId, portId) && names(row));
   return matches.length === 1 ? matches[0].localPort : null;

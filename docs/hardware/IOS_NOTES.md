@@ -2,7 +2,7 @@
 
 Observed on a Catalyst WS-C3560E-24PD-S, IOS 15.0(1)SE2 (`C3560E-UNIVERSALK9-M`), directly managed, 2026-11-11. NetHelper reaches IOS and IOS-XE only over the SSH CLI (`services/ssh-device.service.js`, profile `ios-xe`, which serves both: the commands are the same from IOS 12.2 to IOS-XE 17). Captures are in `backend/tests/fixtures/ios-live/`, including a replay of a real session (`ssh-session.json`).
 
-Not yet seen on hardware: IOS-XE, a login below privilege 15, `enable`, CDP neighbors, a stack; those parts follow Cisco's command reference. Port Identity, the VLAN overlay, discovery and the whole UI path (import, test, backup, polls) were run on this switch on 2026-11-30.
+Not yet seen on hardware: IOS-XE, a login at privilege 2–14, a stack; those parts follow Cisco's command reference. Port Identity, the VLAN overlay, discovery, the whole UI path (import, test, backup, polls), `enable` from a privilege-1 login, CDP and LLDP-MED from a Cisco IP phone, and a powered PoE port were run on this switch on 2026-11-30.
 
 ## SSH
 
@@ -22,6 +22,8 @@ Not yet seen on hardware: IOS-XE, a login below privilege 15, `enable`, CDP neig
 - A login at `>` without an enable secret gets `% Invalid input detected at '^' marker.` for `show running-config`; NetHelper refuses to store that as a backup and says what to change (`assertCliConfigReadable`).
 - A login at privilege 2–14 that is allowed to run `show running-config` gets no error, only the commands its level may set, which is close to nothing. NetHelper refuses a config with neither a `hostname` nor an `interface` line (`assertIosConfigReadable`).
 - `show version`, `show cdp …` and `show lldp …` work at `>`, so a connection test can pass for a login that can't back up.
+- **Checked 2026-11-30** with a privilege-1 login (`username nh-low privilege 1 …`): with the enable secret on the credential, `show privilege` says 15 after `enable` and the config reads in full; with a wrong secret IOS asks `Password:` again and NetHelper stops with `ENABLE_REFUSED`; with no secret, `show running-config` answers `^` / `% Invalid input detected at '^' marker.` and the backup is refused with the hint (the message quotes the `%` line, not the `^` marker).
+- `enable secret` beats `enable password`: a switch that already had a secret ignores a new `enable password`, and the refusal looks like a wrong secret.
 
 ## `show running-config`
 
@@ -68,7 +70,8 @@ Port Identity reads IOS in one SSH session (`services/ports/parsers/ios-clients.
 - **Trunk table**: as Cisco documents it. Te0/1 had native VLAN 1 with VLAN 1 **not** on the allowed list, so nothing is untagged on that port; the parser first reported VLAN 1 untagged (fixed). The map then flags the link's native mismatch with the 6300F, which sends VLAN 1 untagged.
 - **SVIs**: `show ip interface brief` lists shut SVIs with their configured addresses (`administratively down`); five of six were. They are not counted as routed (fixed: they first were).
 - **Spanning tree**: this switch arrived with `spanning-tree mode mst` and CIST priority 4096 from an earlier life, and its BPDUs took the root role (an outage, 2026-11-12) until Root Guard on the 6300F held the port (2026-11-30). `spanning-tree vlan … priority` has no effect in MST mode; `spanning-tree mst 0 priority 61440` did. `show spanning-tree summary`, `inconsistentports` and `blockedports` are captured for a later STP chip.
-- Not yet seen: CDP neighbors (`show cdp neighbors detail` prints nothing without one), a powered PoE port, DHCP snooping bindings, a login below privilege 15 and `enable`.
+- **A Cisco IP Phone 9971 on Gi0/12** (2026-11-30): `show power inline` `Gi0/12 auto on 14.4 IP Phone 9971 4 15.4` (delivering, class 4); CDP names it `SEP<mac>` with platform, address and capabilities `Host Phone`; LLDP-MED adds a block whose `System Name` carries the domain (`SEP<mac>.example.local`) while the summary's Device ID drops it, so the detail-to-summary join also matches the name without its domain (fixed: the block had no local port). Gi0/12 was still a trunk from an earlier use (native 1, VLAN 1 not allowed), so the switch dropped the phone's untagged frames and learned no MAC: the Ports tab shows the PoE chip and the CDP neighbor with no client, which is the truth.
+- Not yet seen: DHCP snooping bindings.
 
 ## What IOS does not have
 

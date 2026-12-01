@@ -310,6 +310,8 @@ describe('Cisco IOS on real hardware (3560E, IOS 15.0(1)SE2)', () => {
     jest.spyOn(service, 'runCommands').mockResolvedValue({ config: refused.split('\n').slice(1).join('\n') });
     await expect(service.getRunningConfig(device, creds))
       .rejects.toMatchObject({ code: 'CONFIG_ACCESS_DENIED', message: expect.stringMatching(/privilege 15.*enable secret/) });
+    // The quoted line is the error, not IOS's "^" marker above it (seen on the 3560E).
+    await expect(service.getRunningConfig(device, creds)).rejects.toThrow('("% Invalid input detected at \'^\' marker.")');
   });
 
   test('a partial config from a low-privilege login is refused, not stored', async () => {
