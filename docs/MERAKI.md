@@ -1,9 +1,10 @@
 # Cisco Meraki integration (preview)
 
-**Status (2026-11-10, updated 2026-11-29): built from Cisco's API documentation, never run against a real Meraki organization.**
+**Status (2026-11-10, updated 2026-12-01): built from Cisco's API documentation; first run against one real organization on 2026-12-01 (read-only).**
 It lives on the `wip/meraki` branch and is not part of any release. Tests use
-reply shapes taken from Cisco's OpenAPI spec (v1.76), and the same code was
-exercised against a local mock server; neither proves it against real gear.
+reply shapes taken from Cisco's OpenAPI spec (v1.76), plus the live shapes
+first contact showed. One small organization (a few switches and APs, no MX)
+is not proof for appliances, stacks, templates or large organizations.
 This page says what it does, how to try it, and what a tester can send back.
 
 The integration **only reads**. NetHelper never changes anything in Meraki.
@@ -94,9 +95,49 @@ inside paths and file names), client user names and the names people typed,
 but it hasn't seen a real Meraki reply either. `_summary.json` and the plain
 `.json` files keep the real identifiers: they are for you, not for sending.
 
+## First live contact (2026-12-01)
+
+One small organization (two MS switches and three MR APs, one of them long
+offline), read-only, no rate limit hit. Worked as built: test, sync, status
+(`dormant` → offline), cloud scope backups (stable across reads; SSID PSKs fingerprinted), LLDP/CDP TLV
+names (question 3), link-layer shape (4), wired-client filter and
+`description` (12), firmware upgrade reads (14). 18 sections answered 400 for
+features the network lacks; all became `null` (6). Fixed after it:
+
+- The single-device record has **no `productType`** (the spec example has
+  one), so every device backup was refused. The product type now comes from
+  the model when it is missing (MS, C9xxx-M → switch; MR, CW → wireless;
+  MX, Z → appliance; MG, MV, MT).
+- The link-layer read names ports `Port 3` where the switch read and LLDP say
+  `3`, so each AP link was drawn twice. `Port N` is now `N`.
+- Port Identity: a cloud read lists only ports with clients, so a port whose
+  LLDP neighbor is a switch but which has no client of its own showed as idle.
+  Classified uplink/AP ports now keep their kind. Meraki reports wireless
+  clients bridged by an AP as Wired on the AP's switch port; on an AP port
+  only the AP itself is kept.
+- The probe's anonymiser missed device names inside LLDP text, switch port
+  names, numeric ids carrying the org-id prefix, the customer number, group
+  policy names, purchase order numbers, IPv6 ULA prefixes and the MX dynamic
+  DNS name. `node scripts/probe-cloud.js --reanonymise <dir>` rebuilds a
+  capture's `.anon.json` copies offline after such a fix.
+
+Still open from that org: `alerting` (not seen), resolved alerts (none in the
+window), client search by IP (not run), redirects (none failed), unassigned
+inventory (none), wired clients without `switchport` (most of them: not placed),
+stacks, appliances, templates.
+
+Since then: firmware is the device's "Running software version" detail
+("MS 15.21.1"); the `firmware` field is used only when it is a version (a
+long-offline AP reported "Not running configured version"). The anonymised
+replies the provider parses are `backend/tests/fixtures/meraki-live/`
+(reviewed before publishing; no client data), tested in
+`tests/unit/meraki-live.test.js`. Every Meraki request is recorded in the
+call ledger, so System Status shows the integration's calls and health.
+
 ## What first contact has to confirm
 
-Guesses the code makes because the spec does not say:
+Guesses the code makes because the spec does not say (see above for what the
+first organization answered):
 
 1. **Status**: `availabilities` has no last-seen time, so an online device is
    stamped "seen now" and an offline one keeps its previous time. Is `alerting`

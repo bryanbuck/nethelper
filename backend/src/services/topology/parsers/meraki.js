@@ -125,6 +125,18 @@ function merakiPortVlans(port) {
 }
 
 /**
+ * The link-layer read names ports "Port 3" (both ends, LLDP and CDP), where
+ * the switch read and the devices' own LLDP say "3" (an AP's "0"). Without
+ * this the two views of one cable are two links on the map (live org,
+ * 2026-12-01).
+ */
+const linkLayerPort = (value) => {
+  if (value === undefined || value === null) return value;
+  const match = String(value).trim().match(/^port\s*(\d+)$/i);
+  return match ? match[1] : value;
+};
+
+/**
  * Neighbors of the non-switch devices in one network's link-layer topology.
  * A link has two `ends`; an end names its device (`device.serial`) and what
  * was discovered about that end's port (`discovered.lldp|cdp.portId`).
@@ -142,13 +154,13 @@ function parseLinkLayer(topology) {
       const remoteNode = nodes.get(String(remote?.node?.derivedId)) || {};
       const lldp = { ...(remoteNode.discovered?.lldp || {}), ...(remote?.discovered?.lldp || {}) };
       const cdp = { ...(remoteNode.discovered?.cdp || {}), ...(remote?.discovered?.cdp || {}) };
-      const localPort = local?.discovered?.lldp?.portId || local?.discovered?.cdp?.portId
-        || local?.discovered?.lldp?.portDescription;
+      const localPort = linkLayerPort(local?.discovered?.lldp?.portId || local?.discovered?.cdp?.portId
+        || local?.discovered?.lldp?.portDescription);
       const neighbor = makeNeighbor({
         localPort,
         chassisId: remoteNode.mac || lldp.chassisId || cdp.deviceId,
         mac: remoteNode.mac,
-        portId: lldp.portId || cdp.portId,
+        portId: linkLayerPort(lldp.portId || cdp.portId),
         portDesc: lldp.portDescription,
         sysName: remote?.device?.name || remoteNode.device?.name || lldp.systemName || cdp.deviceId,
         sysDesc: lldp.systemDescription || cdp.platform,

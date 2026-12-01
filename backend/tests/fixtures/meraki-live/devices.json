@@ -1,0 +1,154 @@
+[
+  {
+    "name": "Device 1",
+    "serial": "SN000002",
+    "mac": "5c:5b:35:00:00:05",
+    "networkId": "L_000002",
+    "productType": "switch",
+    "model": "MS220-8P",
+    "address": "Address",
+    "lat": 0,
+    "lng": 0,
+    "notes": "",
+    "tags": [],
+    "lanIp": "10.20.30.21",
+    "configurationUpdatedAt": "2026-01-01T00:00:00Z",
+    "firmware": "switch-17-2-2",
+    "url": "[anonymised]",
+    "conversion": {
+      "status": null
+    },
+    "details": [
+      {
+        "name": "Running software version",
+        "value": "MS 17.2.2"
+      },
+      {
+        "name": "device mode",
+        "value": "managed"
+      }
+    ]
+  },
+  {
+    "name": "Device 2",
+    "serial": "SN000003",
+    "mac": "5c:5b:35:00:00:02",
+    "networkId": "L_000002",
+    "productType": "switch",
+    "model": "MS220-8P",
+    "address": "Address",
+    "lat": 0,
+    "lng": 0,
+    "notes": "",
+    "tags": [],
+    "lanIp": "10.20.30.20",
+    "configurationUpdatedAt": "2026-01-01T00:00:00Z",
+    "firmware": "switch-17-2-2",
+    "url": "[anonymised]",
+    "conversion": {
+      "status": null
+    },
+    "details": [
+      {
+        "name": "Running software version",
+        "value": "MS 17.2.2"
+      },
+      {
+        "name": "device mode",
+        "value": "managed"
+      }
+    ]
+  },
+  {
+    "name": "Device 3",
+    "serial": "SN000001",
+    "mac": "5c:5b:35:00:00:01",
+    "networkId": "L_000002",
+    "productType": "wireless",
+    "model": "MR36",
+    "address": "Address",
+    "lat": 0,
+    "lng": 0,
+    "notes": "",
+    "tags": [
+      "recently-added"
+    ],
+    "lanIp": "10.20.30.139",
+    "configurationUpdatedAt": "2026-01-01T00:00:00Z",
+    "firmware": "Not running configured version",
+    "url": "[anonymised]",
+    "conversion": {
+      "status": null
+    },
+    "details": [
+      {
+        "name": "Running software version",
+        "value": "MR 32.2.4"
+      },
+      {
+        "name": "device mode",
+        "value": "managed"
+      }
+    ]
+  },
+  {
+    "name": "Device 4",
+    "serial": "SN000004",
+    "mac": "5c:5b:35:00:00:04",
+    "networkId": "L_000002",
+    "productType": "wireless",
+    "model": "MR44",
+    "address": "Address",
+    "lat": 0,
+    "lng": 0,
+    "notes": "",
+    "tags": [],
+    "lanIp": "10.20.30.223",
+    "configurationUpdatedAt": "2026-01-01T00:00:00Z",
+    "firmware": "wireless-32-2-4",
+    "url": "[anonymised]",
+    "conversion": {
+      "status": null
+    },
+    "details": [
+      {
+        "name": "Running software version",
+        "value": "MR 32.2.4"
+      },
+      {
+        "name": "device mode",
+        "value": "managed"
+      }
+    ]
+  },
+  {
+    "name": "Device 5",
+    "serial": "SN000005",
+    "mac": "5c:5b:35:00:00:03",
+    "networkId": "L_000002",
+    "productType": "wireless",
+    "model": "MR44",
+    "address": "Address",
+    "lat": 0,
+    "lng": 0,
+    "notes": "",
+    "tags": [],
+    "lanIp": "10.20.30.201",
+    "configurationUpdatedAt": "2026-01-01T00:00:00Z",
+    "firmware": "wireless-32-2-4",
+    "url": "[anonymised]",
+    "conversion": {
+      "status": null
+    },
+    "details": [
+      {
+        "name": "Running software version",
+        "value": "MR 32.2.4"
+      },
+      {
+        "name": "device mode",
+        "value": "managed"
+      }
+    ]
+  }
+]

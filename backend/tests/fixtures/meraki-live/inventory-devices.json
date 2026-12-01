@@ -1,0 +1,104 @@
+[
+  {
+    "mac": "5c:5b:35:00:00:05",
+    "serial": "SN000002",
+    "name": "Device 1",
+    "address": "Address",
+    "model": "MS220-8P",
+    "sku": "MS220-8P-HW",
+    "networkId": "L_000002",
+    "orderNumber": "ORDER1",
+    "claimedAt": "2020-01-01T00:00:00Z",
+    "tags": [],
+    "productType": "switch",
+    "countryCode": "US",
+    "details": [],
+    "eox": {
+      "status": "endOfSupport",
+      "endOfSaleAt": "2018-09-21T00:00:00Z",
+      "endOfSupportAt": "2025-09-21T00:00:00Z"
+    }
+  },
+  {
+    "mac": "5c:5b:35:00:00:02",
+    "serial": "SN000003",
+    "name": "Device 2",
+    "address": "Address",
+    "model": "MS220-8P",
+    "sku": "MS220-8P-HW",
+    "networkId": "L_000002",
+    "orderNumber": "ORDER2",
+    "claimedAt": "2020-01-01T00:00:00Z",
+    "tags": [],
+    "productType": "switch",
+    "countryCode": "US",
+    "details": [],
+    "eox": {
+      "status": "endOfSupport",
+      "endOfSaleAt": "2018-09-21T00:00:00Z",
+      "endOfSupportAt": "2025-09-21T00:00:00Z"
+    }
+  },
+  {
+    "mac": "5c:5b:35:00:00:01",
+    "serial": "SN000001",
+    "name": "Device 3",
+    "address": "Address",
+    "model": "MR36",
+    "sku": "MR36-HW",
+    "networkId": "L_000002",
+    "orderNumber": null,
+    "claimedAt": "2020-01-01T00:00:00Z",
+    "tags": [
+      "recently-added"
+    ],
+    "productType": "wireless",
+    "countryCode": "US",
+    "details": [],
+    "eox": {
+      "status": "",
+      "endOfSaleAt": "2026-12-31T00:00:00Z",
+      "endOfSupportAt": "2031-12-31T00:00:00Z"
+    }
+  },
+  {
+    "mac": "5c:5b:35:00:00:04",
+    "serial": "SN000004",
+    "name": "Device 4",
+    "address": "Address",
+    "model": "MR44",
+    "sku": "MR44-HW",
+    "networkId": "L_000002",
+    "orderNumber": "ORDER3",
+    "claimedAt": "2020-01-01T00:00:00Z",
+    "tags": [],
+    "productType": "wireless",
+    "countryCode": "US",
+    "details": [],
+    "eox": {
+      "status": "",
+      "endOfSaleAt": "2026-12-31T00:00:00Z",
+      "endOfSupportAt": "2031-12-31T00:00:00Z"
+    }
+  },
+  {
+    "mac": "5c:5b:35:00:00:03",
+    "serial": "SN000005",
+    "name": "Device 5",
+    "address": "Address",
+    "model": "MR44",
+    "sku": "MR44-HW",
+    "networkId": "L_000002",
+    "orderNumber": "ORDER4",
+    "claimedAt": "2020-01-01T00:00:00Z",
+    "tags": [],
+    "productType": "wireless",
+    "countryCode": "US",
+    "details": [],
+    "eox": {
+      "status": "",
+      "endOfSaleAt": "2026-12-31T00:00:00Z",
+      "endOfSupportAt": "2031-12-31T00:00:00Z"
+    }
+  }
+]

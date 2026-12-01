@@ -156,6 +156,21 @@ describe('MerakiProvider: transport', () => {
     expect(axios).toHaveBeenCalledTimes(4); // the call and three retries
   });
 
+  test('every attempt lands in the call ledger (System Status)', async () => {
+    const apiStats = require('../../src/services/cloud-providers/api-stats');
+    apiStats.reset();
+    axios
+      .mockRejectedValueOnce(apiError(429, { errors: ['API rate limit exceeded for organization'] }, { 'retry-after': '1' }))
+      .mockResolvedValueOnce({ status: 200, data: [], headers: {} });
+    await make().request('GET', '/organizations', { context: 'inventory' });
+    const summary = apiStats.summary('int-k');
+    expect(summary).toMatchObject({ name: 'Meraki', provider: 'cisco_meraki' });
+    expect(summary.hour).toMatchObject({ calls: 2, ok: 1, rateLimited: 1, errors: 0 });
+    expect(summary.contexts).toEqual([{ context: 'inventory', calls: 2, errors: 1 }]);
+    expect(summary.lastSuccessAt).toBeTruthy();
+    apiStats.reset();
+  });
+
   test('calls to one organization run one at a time', async () => {
     let running = 0;
     let most = 0;
@@ -329,6 +344,30 @@ describe('MerakiProvider: settings snapshots', () => {
     expect(result.text).toBe(make().canonicalJson(snapshot)); // sorted keys, stable
   });
 
+  test('a live device record has no productType: the model decides (MS, MR)', async () => {
+    // Shape of a real GET /devices/:serial (2026-12-01): no productType.
+    const { productType: _omit, ...live } = device;
+    serve({
+      [D]: { ...live, model: 'MS220-8P' },
+      [`${D}/switch/ports`]: [{ portId: '1', type: 'access', vlan: 1 }],
+    });
+    const snapshot = JSON.parse((await make().getDeviceConfiguration(device.serial)).text);
+    expect(snapshot.switchPorts.map((p) => p.portId)).toEqual(['1']);
+
+    const ap = '/devices/Q2AP-LIVE-0001';
+    serve({
+      [ap]: { serial: 'Q2AP-LIVE-0001', model: 'MR44', name: 'AP', networkId: 'N_1' },
+      [`${ap}/wireless/radio/settings`]: { rfProfileId: null },
+    });
+    const apSnapshot = JSON.parse((await make().getDeviceConfiguration('Q2AP-LIVE-0001')).text);
+    expect(apSnapshot.radioSettings).toEqual({ rfProfileId: null });
+
+    serve({ '/devices/Q2MV-LIVE-0002': { serial: 'Q2MV-LIVE-0002', model: 'MV12', networkId: 'N_1' } });
+    await expect(make().getDeviceConfiguration('Q2MV-LIVE-0002')).rejects.toMatchObject({
+      name: 'CapabilityError', message: expect.stringMatching(/camera/),
+    });
+  });
+
   test('an unassigned device and a camera are honest CapabilityErrors', async () => {
     serve({});
     await expect(make().getDeviceConfiguration('Q2SP-AAAA-0003')).rejects.toMatchObject({
@@ -446,8 +485,9 @@ describe('MerakiProvider: topology', () => {
     // the appliance's links come from the link layer; the switch's are not listed twice
     const mx = neighbors.get('Q2MX-AAAA-0001');
     expect(mx.neighbors).toEqual([
-      expect.objectContaining({ localPort: 'Port 3', mac: '01:23:45:67:ab:cd', sysName: 'Example Switch', portId: 'Port 8' }),
-      expect.objectContaining({ localPort: 'Port 4', mac: 'aa:bb:cc:dd:ee:ff', sysName: 'Non-Meraki device', portId: 'ge-0/0/1', mgmtIp: '10.130.105.154' }),
+      // "Port 3" in the link layer is "3", as the switch read and LLDP name it
+      expect.objectContaining({ localPort: '3', mac: '01:23:45:67:ab:cd', sysName: 'Example Switch', portId: '8' }),
+      expect.objectContaining({ localPort: '4', mac: 'aa:bb:cc:dd:ee:ff', sysName: 'Non-Meraki device', portId: 'ge-0/0/1', mgmtIp: '10.130.105.154' }),
     ]);
     expect(sw.neighbors).toHaveLength(2);
     expect(neighbors.get('Q234-ABCD-5678')).toMatchObject({ neighbors: [], vlans: null });
@@ -464,6 +504,28 @@ describe('MerakiProvider: topology', () => {
     expect(neighbors.get('Q2MX-AAAA-0001').online).toBe(false);
     expect(neighbors.get('Q555-5555-5555')).toMatchObject({ online: true, vlans: null });
     expect(neighbors.get('Q555-5555-5555').neighbors).toHaveLength(2);
+  });
+
+  test('an AP seen by both reads gives port names that match the switch read (live shape)', () => {
+    // Live org, 2026-12-01: the switch read says port "4" and the AP's LLDP
+    // port "0"; the link layer says "Port 4" / "Port 0" at both ends.
+    const SW = { serial: 'QSW', mac: '00:00:00:00:00:01', name: 'sw' };
+    const AP = { serial: 'QAP', mac: '00:00:00:00:00:02', name: 'ap' };
+    const neighbors = parseMerakiNeighbors({
+      availabilities: [{ ...SW, status: 'online', productType: 'switch' }, { ...AP, status: 'online', productType: 'wireless' }],
+      discovery: [{ ...SW, ports: [{ portId: '4', lldp: [
+        { name: 'System name', value: 'Meraki MR44 - ap' }, { name: 'Port ID', value: '0' }, { name: 'Chassis ID', value: AP.mac },
+      ] }] }],
+      linkLayers: [{
+        nodes: [{ derivedId: '1', mac: SW.mac, device: SW }, { derivedId: '2', mac: AP.mac, device: AP }],
+        links: [{ ends: [
+          { node: { derivedId: '1' }, device: SW, discovered: { lldp: { portId: 'Port 4', portDescription: 'Port 4' }, cdp: { portId: 'Port 4' } } },
+          { node: { derivedId: '2' }, device: AP, discovered: { lldp: { portId: 'Port 0', portDescription: 'eth0' }, cdp: { portId: 'Port 0' } } },
+        ] }],
+      }],
+    });
+    expect(neighbors.get('QSW').neighbors).toEqual([expect.objectContaining({ localPort: '4', portId: '0' })]);
+    expect(neighbors.get('QAP').neighbors).toEqual([expect.objectContaining({ localPort: '0', portId: '4', mac: SW.mac })]);
   });
 
   test('TLVs as [name, value] pairs and odd allowed-VLAN lists parse too', () => {

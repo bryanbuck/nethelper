@@ -10,8 +10,9 @@ const logger = require('../../utils/logger');
 /**
  * Cisco Meraki cloud provider (Dashboard API v1). PREVIEW: written from
  * Cisco's OpenAPI spec (github.com/meraki/openapi, v1.76, read 2026-11-10)
- * and not yet run against a live organization. docs/MERAKI.md lists what
- * first contact has to confirm.
+ * and checked read-only against one live organization (2026-12-01; switches
+ * and APs only, replies in tests/fixtures/meraki-live/). docs/MERAKI.md lists
+ * what is still unconfirmed.
  *
  * Auth is an API key sent as `Authorization: Bearer <key>`. A key belongs to a
  * dashboard administrator and sees every organization that admin can, so the
@@ -75,6 +76,20 @@ const PRODUCT_TYPES = {
   campusGateway: 'controller',
   wirelessController: 'controller',
 };
+
+// productType by model prefix, for replies that leave it out: the single
+// device record (GET /devices/:serial) has none on a live organization
+// (seen 2026-12-01), although Cisco's spec example shows it.
+const MODEL_PRODUCT_TYPES = [
+  [/^MS/i, 'switch'],
+  [/^C9\d{3}.*-M$/i, 'switch'], // cloud-managed Catalyst, e.g. C9300-24P-M
+  [/^(MR|CW)/i, 'wireless'],
+  [/^(MX|Z\d)/i, 'appliance'],
+  [/^MG/i, 'cellularGateway'],
+  [/^MV/i, 'camera'],
+  [/^MT/i, 'sensor'],
+];
+const productTypeFromModel = (model) => MODEL_PRODUCT_TYPES.find(([re]) => re.test(String(model || '')))?.[1] || null;
 
 // Device-record fields that are state, not settings: they would make every
 // DHCP renewal or firmware upgrade look like a config change.
@@ -190,6 +205,21 @@ function toDate(value) {
   return Number.isNaN(date.getTime()) ? null : date;
 }
 
+/**
+ * The firmware a device runs, from the assigned-devices list: its
+ * "Running software version" detail ("MS 15.21.1"), else `firmware`
+ * ("switch-15-21-1") when that is a version. A device off its configured
+ * version reports `firmware` "Not running configured version" (live,
+ * 2026-12-01): a status, never stored as a version.
+ */
+function firmwareOf(device) {
+  if (!device) return null;
+  const detail = (device.details || []).find((d) => /^running software version$/i.test(d?.name || ''));
+  if (typeof detail?.value === 'string' && /\d/.test(detail.value)) return detail.value.trim();
+  const firmware = typeof device.firmware === 'string' ? device.firmware.trim() : '';
+  return /\d/.test(firmware) && !/^not running/i.test(firmware) ? firmware : null;
+}
+
 /** The `rel=next` URL of an RFC 5988 Link header, or null. */
 function nextLink(header) {
   for (const part of String(header || '').split(',')) {
@@ -273,6 +303,7 @@ class MerakiProvider extends BaseCloudProvider {
   /**
    * One GET, with the reply's headers. Redirects are followed by hand so the
    * key only ever goes to a trusted host; a 429 waits out its Retry-After.
+   * Every attempt (each redirect hop and retry) is one call in the ledger.
    * @returns {Promise<{ data, headers }>}
    */
   async fetch(url, { params, context }) {
@@ -283,7 +314,10 @@ class MerakiProvider extends BaseCloudProvider {
     for (;;) {
       let response;
       try {
-        response = await this.throttled(() => axios({
+        // Each attempt goes into the call ledger (api-stats.js, System Status);
+        // inside the throttle, so its duration leaves out the queue wait.
+        // Meraki keeps its own throttle and retries rather than sendRateLimited.
+        response = await this.throttled(() => this.sendCounted(() => axios({
           method: 'GET',
           url: target,
           headers: {
@@ -294,7 +328,7 @@ class MerakiProvider extends BaseCloudProvider {
           timeout: 30000,
           maxRedirects: 0,
           validateStatus: (status) => status >= 200 && status < 400,
-        }));
+        }), context));
       } catch (error) {
         const retryAfter = Number(error.response?.headers?.['retry-after']);
         if (error.response?.status === 429 && rateRetries < MAX_RATE_RETRIES) {
@@ -497,7 +531,7 @@ class MerakiProvider extends BaseCloudProvider {
         // Meraki's availability carries no last-seen time: online means seen now.
         lastSeen: online ? new Date() : null,
         ipAddress: device?.lanIp || null,
-        firmwareVersion: device?.firmware || null,
+        firmwareVersion: firmwareOf(device),
         cloudConnectionStatus: online ? 'connected' : 'not_reachable',
         configInSync: null,
         configStatus: null,
@@ -544,7 +578,7 @@ class MerakiProvider extends BaseCloudProvider {
       vendor: 'cisco',
       platform: 'meraki',
       status: online ? 'online' : 'offline',
-      firmwareVersion: assigned?.firmware || null,
+      firmwareVersion: firmwareOf(assigned),
       site: networkName || item.networkId || null,
       lastSeen: online ? new Date() : null,
       // A Meraki device in a network takes all of its configuration from the cloud.
@@ -618,7 +652,7 @@ class MerakiProvider extends BaseCloudProvider {
       );
     }
 
-    const productType = device.productType || null;
+    const productType = device.productType || productTypeFromModel(device.model);
     if (!DEVICE_SECTIONS[productType]) {
       this.unsupported(
         'config-backup',
@@ -1017,4 +1051,5 @@ MerakiProvider.retryScale = 1;
 
 module.exports = MerakiProvider;
 module.exports.nextLink = nextLink;
+module.exports.firmwareOf = firmwareOf;
 module.exports.SECTIONS = { DEVICE_SECTIONS, ORG_SECTIONS, NETWORK_SECTIONS, SSID_SECTIONS };

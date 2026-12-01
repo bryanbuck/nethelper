@@ -1,0 +1,292 @@
+{
+  "items": [
+    {
+      "name": "Device 1",
+      "serial": "SN000002",
+      "mac": "5c:5b:35:00:00:05",
+      "network": {
+        "id": "L_000002",
+        "name": "Network 1"
+      },
+      "model": "MS220-8P",
+      "ports": [
+        {
+          "portId": "2",
+          "lastUpdatedAt": "2026-01-01T00:00:00Z",
+          "lldp": [
+            {
+              "name": "System name",
+              "value": "Meraki MS220-8P - Device 2"
+            },
+            {
+              "name": "System description",
+              "value": "Meraki MS220-8P Cloud Managed PoE Switch"
+            },
+            {
+              "name": "Port ID",
+              "value": "1"
+            },
+            {
+              "name": "Chassis ID",
+              "value": "5c:5b:35:00:00:02"
+            },
+            {
+              "name": "Management VLAN",
+              "value": "1"
+            },
+            {
+              "name": "Port VLAN",
+              "value": "1"
+            },
+            {
+              "name": "Management address",
+              "value": "10.20.30.20"
+            },
+            {
+              "name": "Port description",
+              "value": "Port 1"
+            },
+            {
+              "name": "System capabilities",
+              "value": "S-VLAN Component of a VLAN Bridge"
+            }
+          ],
+          "cdp": [
+            {
+              "name": "Platform",
+              "value": "MS220-8P"
+            },
+            {
+              "name": "Device ID",
+              "value": "5c5b35000002"
+            },
+            {
+              "name": "Port ID",
+              "value": "Port 1"
+            },
+            {
+              "name": "Native VLAN",
+              "value": "1"
+            },
+            {
+              "name": "Address",
+              "value": "10.20.30.20"
+            },
+            {
+              "name": "Version",
+              "value": "1"
+            },
+            {
+              "name": "Capabilities",
+              "value": "Switch"
+            }
+          ]
+        },
+        {
+          "portId": "3",
+          "lastUpdatedAt": "2026-01-01T00:00:00Z",
+          "lldp": [
+            {
+              "name": "System name",
+              "value": "Meraki MR44 - Device 5"
+            },
+            {
+              "name": "System description",
+              "value": "Meraki MR44 Cloud Managed AP"
+            },
+            {
+              "name": "Port ID",
+              "value": "0"
+            },
+            {
+              "name": "Chassis ID",
+              "value": "5c:5b:35:00:00:03"
+            },
+            {
+              "name": "Port description",
+              "value": "eth0"
+            },
+            {
+              "name": "System capabilities",
+              "value": "Two-port MAC Relay"
+            }
+          ],
+          "cdp": [
+            {
+              "name": "Platform",
+              "value": "Meraki MR44 Cloud Managed AP"
+            },
+            {
+              "name": "Device ID",
+              "value": "5c5b35000003"
+            },
+            {
+              "name": "Port ID",
+              "value": "Port 0"
+            },
+            {
+              "name": "Address",
+              "value": "10.20.30.201"
+            },
+            {
+              "name": "Version",
+              "value": "1"
+            },
+            {
+              "name": "Capabilities",
+              "value": "Router, Switch"
+            }
+          ]
+        },
+        {
+          "portId": "4",
+          "lastUpdatedAt": "2026-01-01T00:00:00Z",
+          "lldp": [
+            {
+              "name": "System name",
+              "value": "Meraki MR44 - Device 4"
+            },
+            {
+              "name": "System description",
+              "value": "Meraki MR44 Cloud Managed AP"
+            },
+            {
+              "name": "Port ID",
+              "value": "0"
+            },
+            {
+              "name": "Chassis ID",
+              "value": "5c:5b:35:00:00:04"
+            },
+            {
+              "name": "Port description",
+              "value": "eth0"
+            },
+            {
+              "name": "System capabilities",
+              "value": "Two-port MAC Relay"
+            }
+          ],
+          "cdp": [
+            {
+              "name": "Platform",
+              "value": "Meraki MR44 Cloud Managed AP"
+            },
+            {
+              "name": "Device ID",
+              "value": "5c5b35000004"
+            },
+            {
+              "name": "Port ID",
+              "value": "Port 0"
+            },
+            {
+              "name": "Address",
+              "value": "10.20.30.223"
+            },
+            {
+              "name": "Version",
+              "value": "1"
+            },
+            {
+              "name": "Capabilities",
+              "value": "Router, Switch"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "Device 2",
+      "serial": "SN000003",
+      "mac": "5c:5b:35:00:00:02",
+      "network": {
+        "id": "L_000002",
+        "name": "Network 1"
+      },
+      "model": "MS220-8P",
+      "ports": [
+        {
+          "portId": "1",
+          "lastUpdatedAt": "2026-01-01T00:00:00Z",
+          "lldp": [
+            {
+              "name": "System name",
+              "value": "Meraki MS220-8P - Device 1"
+            },
+            {
+              "name": "System description",
+              "value": "Meraki MS220-8P Cloud Managed PoE Switch"
+            },
+            {
+              "name": "Port ID",
+              "value": "2"
+            },
+            {
+              "name": "Chassis ID",
+              "value": "5c:5b:35:00:00:05"
+            },
+            {
+              "name": "Management VLAN",
+              "value": "1"
+            },
+            {
+              "name": "Port VLAN",
+              "value": "1"
+            },
+            {
+              "name": "Management address",
+              "value": "10.20.30.21"
+            },
+            {
+              "name": "Port description",
+              "value": "Port 2"
+            },
+            {
+              "name": "System capabilities",
+              "value": "S-VLAN Component of a VLAN Bridge"
+            }
+          ],
+          "cdp": [
+            {
+              "name": "Platform",
+              "value": "MS220-8P"
+            },
+            {
+              "name": "Device ID",
+              "value": "5c5b35000005"
+            },
+            {
+              "name": "Port ID",
+              "value": "Port 2"
+            },
+            {
+              "name": "Native VLAN",
+              "value": "1"
+            },
+            {
+              "name": "Address",
+              "value": "10.20.30.21"
+            },
+            {
+              "name": "Version",
+              "value": "1"
+            },
+            {
+              "name": "Capabilities",
+              "value": "Switch"
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "meta": {
+    "counts": {
+      "items": {
+        "total": 2,
+        "remaining": 0
+      }
+    }
+  }
+}

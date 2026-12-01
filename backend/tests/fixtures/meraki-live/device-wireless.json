@@ -1,0 +1,18 @@
+{
+  "lat": 0,
+  "lng": 0,
+  "address": "Address",
+  "serial": "SN000001",
+  "mac": "5c:5b:35:00:00:01",
+  "lanIp": "10.20.30.139",
+  "tags": [
+    "recently-added"
+  ],
+  "url": "[anonymised]",
+  "networkId": "L_000002",
+  "name": "Device 3",
+  "details": [],
+  "model": "MR36",
+  "firmware": "Not running configured version",
+  "floorPlanId": null
+}
