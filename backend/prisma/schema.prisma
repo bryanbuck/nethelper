@@ -753,8 +753,17 @@ model CloudIntegration {
 // was confirmed as of this time (device.service derives Device.cloudCheckedAt).
 // integrationId is a plain column: the env-var Central fallback has no row.
 model CloudStatusCheck {
-  integrationId String   @id
-  checkedAt     DateTime
+  integrationId   String    @id
+  // When the status refresh last read the integration (cloud-status.service).
+  checkedAt       DateTime?
+  // The last device sync of this integration (device.service
+  // syncDevicesFromCloud): when, success|failed, its error, devices listed,
+  // and when it last succeeded. Settings -> Credentials shows it.
+  syncedAt        DateTime?
+  syncStatus      String?
+  syncError       String?
+  syncDevices     Int?
+  syncSucceededAt DateTime?
 }
 
 // Where alert notifications go (services/notification-channel.service.js):

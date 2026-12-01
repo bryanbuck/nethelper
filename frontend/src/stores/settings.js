@@ -195,7 +195,8 @@ export const useSettingsStore = defineStore('settings', () => {
       const response = await settingsService.updateCloudIntegration(id, data)
       const index = cloudIntegrations.value.findIndex(i => i.id === id)
       if (index !== -1) {
-        cloudIntegrations.value[index] = response.data
+        // The update reply has no list-only fields (lastSync, eventStream, _count): keep them.
+        cloudIntegrations.value[index] = { ...cloudIntegrations.value[index], ...response.data }
       }
       debugLog.success(DebugCategory.SETTINGS, 'Updated cloud integration:', id)
       return response.data

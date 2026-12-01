@@ -282,6 +282,7 @@ class WebSocketService {
 
   handleDeviceSyncFailed(data) {
     try {
+      this.stores.devices.noteSyncFailed?.()
       const what = data.trigger === 'scheduled' ? 'Scheduled cloud sync' : 'Cloud sync'
       this.stores.notifications.showError(`${what} failed: ${data.error || 'Unknown error'}`, 'Device Sync')
     } catch (error) {

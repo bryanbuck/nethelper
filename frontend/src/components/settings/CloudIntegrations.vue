@@ -47,17 +47,23 @@
               <span class="text-body-2">{{ integration._count?.devices ?? 0 }} device(s) attributed</span>
             </div>
 
-            <div class="d-flex align-center">
-              <v-icon
-                size="small"
-                class="mr-1"
-                :color="integration.lastTestStatus === 'success' ? 'success' : integration.lastTestStatus === 'failed' ? 'error' : 'grey'"
-              >
-                {{ integration.lastTestStatus === 'success' ? 'mdi-check-circle' : integration.lastTestStatus === 'failed' ? 'mdi-alert-circle' : 'mdi-help-circle' }}
+            <!-- The scheduled sync is the regular proof the integration works;
+                 the connection test is the on-demand check with diagnostics. -->
+            <div class="d-flex align-start">
+              <v-icon size="small" class="mr-1 mt-px" :color="syncInfo(integration).color">
+                {{ syncInfo(integration).icon }}
               </v-icon>
-              <span class="text-body-2">
-                {{ integration.lastTested ? `Last tested ${formatDate(integration.lastTested)}` : 'Never tested' }}
-              </span>
+              <div>
+                <div class="text-body-2" :title="syncInfo(integration).title">{{ syncInfo(integration).text }}</div>
+                <div v-if="syncInfo(integration).detail" class="text-caption text-error">{{ syncInfo(integration).detail }}</div>
+              </div>
+            </div>
+
+            <div class="d-flex align-center mt-1 text-medium-emphasis">
+              <v-icon size="x-small" class="mr-1" :color="lastTestInfo(integration).color">
+                {{ lastTestInfo(integration).icon }}
+              </v-icon>
+              <span class="text-caption" :title="lastTestInfo(integration).title">{{ lastTestInfo(integration).text }}</span>
             </div>
 
             <!-- Push stream from the cloud (Mist): status changes arrive within a minute -->
@@ -259,13 +265,14 @@
 </template>
 
 <script setup>
-import { ref, computed, reactive, onMounted } from 'vue'
+import { ref, computed, reactive, onMounted, watch } from 'vue'
 import { storeToRefs } from 'pinia'
 import { useSettingsStore } from '@/stores/settings'
 import { useDevicesStore } from '@/stores/devices'
 import { useBackupsStore } from '@/stores/backups'
 import { useAuthStore } from '@/stores/auth'
 import { CloudProviderInfo } from '@/models/vendors'
+import { lastSyncInfo, lastTestInfo } from '@/models/cloud-integrations'
 import ActionButton from '@/components/common/ActionButton.vue'
 
 const settingsStore = useSettingsStore()
@@ -531,7 +538,13 @@ const doDelete = async () => {
   }
 }
 
+const syncInfo = (integration) => lastSyncInfo(integration.lastSync, { isActive: integration.isActive })
+
 onMounted(() => settingsStore.fetchCloudIntegrations())
+// A sync finished (scheduled or from this page): show its result.
+watch(() => devicesStore.syncFinishedAt, (at) => {
+  if (at) settingsStore.fetchCloudIntegrations().catch(() => {})
+})
 </script>
 
 <style scoped>

@@ -33,7 +33,26 @@ const mockPrisma = {
   $queryRaw: jest.fn(),
   configBackupArtifact: { aggregate: jest.fn(async () => ({ _sum: { sizeBytes: 2048 }, _count: { _all: 3 } })) },
   scopeBackup: { aggregate: jest.fn(async () => ({ _sum: { sizeBytes: null }, _count: { _all: 0 } })) },
-  device: { groupBy: jest.fn(async () => [{ vendor: 'aruba', _count: { _all: 4 } }]) },
+  device: {
+    groupBy: jest.fn(async ({ by }) => (by[0] === 'cloudIntegrationId'
+      ? [{ cloudIntegrationId: 'int-1', _count: { _all: 13 } }]
+      : [{ vendor: 'aruba', _count: { _all: 4 } }])),
+  },
+  cloudIntegration: {
+    findMany: jest.fn(async () => [
+      { id: 'int-1', name: 'Home Network', provider: 'aruba_central', isActive: true, lastTested: null, lastTestStatus: null },
+      { id: 'int-2', name: 'Lab Mist', provider: 'juniper_mist', isActive: false, lastTested: null, lastTestStatus: null },
+    ]),
+  },
+  cloudStatusCheck: {
+    findMany: jest.fn(async () => [{
+      integrationId: 'int-1', checkedAt: new Date('2026-11-30T12:00:00Z'), syncedAt: new Date('2026-11-30T12:05:00Z'),
+      syncStatus: 'failed', syncError: 'Rate limit exceeded', syncDevices: 13, syncSucceededAt: new Date('2026-11-30T11:05:00Z'),
+    }]),
+  },
+  alert: {
+    findMany: jest.fn(async () => [{ dedupKey: 'sync.failed:int-1', title: 'Device sync failed for Home Network', status: 'open', lastSeenAt: new Date('2026-11-30T12:00:00Z') }]),
+  },
   user: { groupBy: jest.fn(async () => [{ role: 'admin', _count: { _all: 1 } }]) },
   execution: { groupBy: jest.fn(async () => [{ status: 'success', _count: { _all: 7 } }]) },
   configBackup: { groupBy: jest.fn(async () => []) },
@@ -118,6 +137,31 @@ test('a slow sample reads every source; a Redis failure leaves the others intact
   expect(slow.schedules[1]).toEqual({ name: 'ping-monitor', repeatable: 2, nextRunAt: new Date(1900000000000).toISOString() });
   expect(slow.subsystems.alertSettles).toBe(2);
   expect(slow.subsystems.pingMonitor).toEqual({ enabled: true, overruns: 0 });
+});
+
+test('cloud integrations: health, call ledger, status check, owned devices and the sync alert', async () => {
+  const apiStats = require('../../src/services/cloud-providers/api-stats');
+  apiStats.reset();
+  apiStats.record({ id: 'int-1', name: 'Home Network', provider: 'aruba_central' }, {
+    context: 'device_list', outcome: 'rate-limited', status: 429, headers: { 'x-ratelimit-limit': '1700', 'x-ratelimit-remaining': '0', 'x-ratelimit-reset': '900' },
+  });
+  const { cloudIntegrations } = await new SystemStatusService().sampleSlow();
+  expect(cloudIntegrations).toHaveLength(2);
+  const [home, mist] = cloudIntegrations;
+  expect(home).toMatchObject({
+    integrationId: 'int-1',
+    health: { state: 'rate-limited' },
+    devices: 13,
+    statusCheckedAt: '2026-11-30T12:00:00.000Z',
+    lastSync: {
+      at: '2026-11-30T12:05:00.000Z', status: 'failed', error: 'Rate limit exceeded', devices: 13, succeededAt: '2026-11-30T11:05:00.000Z',
+    },
+    syncAlert: { title: 'Device sync failed for Home Network', status: 'open' },
+  });
+  expect(home.api.quota).toMatchObject({ limit: 1700, remaining: 0 });
+  expect(home.api.hour.rateLimited).toBe(1);
+  expect(mist).toMatchObject({ integrationId: 'int-2', health: { state: 'inactive' }, devices: 0, api: null });
+  apiStats.reset();
 });
 
 test('a ping monitor that cannot report leaves the other subsystems intact', async () => {

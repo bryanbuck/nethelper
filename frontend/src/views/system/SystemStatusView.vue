@@ -70,6 +70,123 @@
         </v-row>
 
         <v-row dense>
+          <!-- Cloud integrations -->
+          <v-col cols="12">
+            <v-card variant="outlined">
+              <v-card-title class="text-subtitle-1 d-flex flex-wrap align-center ga-2">
+                Cloud integrations
+                <v-spacer />
+                <router-link to="/settings?tab=credentials" class="text-caption">Settings</router-link>
+              </v-card-title>
+              <v-card-text>
+                <div v-if="!slow" class="text-medium-emphasis">Reading…</div>
+                <SectionError :value="clouds" />
+                <div v-if="Array.isArray(clouds) && !clouds.length" class="text-medium-emphasis">No cloud integrations are set up.</div>
+                <v-row v-if="Array.isArray(clouds) && clouds.length" dense>
+                  <v-col v-for="c in clouds" :key="c.integrationId" cols="12" md="6" xl="4">
+                    <div class="cloud" :class="`cloud--${cloudHealth(c.health.state).color}`">
+                      <div class="d-flex flex-wrap align-center ga-2">
+                        <v-chip :color="cloudHealth(c.health.state).color" size="small" variant="tonal" :prepend-icon="cloudHealth(c.health.state).icon">
+                          {{ cloudHealth(c.health.state).label }}
+                        </v-chip>
+                        <span class="text-body-1 font-weight-medium">{{ c.name }}</span>
+                        <span class="text-caption text-medium-emphasis">{{ cloudProviderLabel(c.provider) }} · {{ formatNumber(c.devices) }} devices</span>
+                        <v-spacer />
+                        <LiveSparkline
+                          v-if="c.api"
+                          :points="c.api.perMinute"
+                          value-key="calls"
+                          :format="(v) => `${Math.round(v)}/min`"
+                          :label="`${c.name}: calls per minute, last hour`"
+                          :width="140"
+                          :height="28"
+                        />
+                      </div>
+                      <div class="text-caption mt-1" :class="c.health.state === 'ok' ? 'text-medium-emphasis' : `text-${cloudHealth(c.health.state).color}`">
+                        {{ c.health.reason }}
+                      </div>
+                      <v-alert
+                        v-if="quotaSharedNote(c.api, now)"
+                        type="warning"
+                        variant="tonal"
+                        density="compact"
+                        class="my-2 text-body-2"
+                      >
+                        {{ quotaSharedNote(c.api, now) }}
+                      </v-alert>
+                      <dl class="facts mt-2">
+                        <dt>API calls (1 h)</dt>
+                        <dd>{{ cloudCallsText(c.api?.hour) }}</dd>
+                        <template v-if="quotaInfo(c.api?.quota, now)">
+                          <dt>Cloud quota</dt>
+                          <dd :class="quotaInfo(c.api.quota, now).tone ? `text-${quotaInfo(c.api.quota, now).tone}` : ''">
+                            {{ quotaInfo(c.api.quota, now).text }}
+                            <v-progress-linear
+                              v-if="quotaInfo(c.api.quota, now).share != null"
+                              :model-value="quotaInfo(c.api.quota, now).share * 100"
+                              :color="quotaInfo(c.api.quota, now).tone || 'primary'"
+                              height="4"
+                              rounded
+                              class="mt-1"
+                              :aria-label="`${c.name}: share of the cloud's request quota used`"
+                            />
+                            <div class="text-caption text-medium-emphasis">as of {{ ago(c.api.quota.observedAt) }}</div>
+                          </dd>
+                        </template>
+                        <template v-if="c.api?.contexts?.length">
+                          <dt>Busiest</dt>
+                          <dd>{{ cloudContextsText(c.api.contexts) }}</dd>
+                        </template>
+                        <dt>Last success</dt>
+                        <dd :title="fullTime(c.api?.lastSuccessAt)">{{ c.api?.lastSuccessAt ? ago(c.api.lastSuccessAt) : 'none since the server started' }}</dd>
+                        <template v-if="c.api?.lastError">
+                          <dt>Last error</dt>
+                          <dd :title="fullTime(c.api.lastError.at)">
+                            {{ ago(c.api.lastError.at) }} · {{ c.api.lastError.context.replace(/_/g, ' ') }}<template v-if="c.api.lastError.status"> · HTTP {{ c.api.lastError.status }}</template>
+                            <div v-if="c.api.lastError.message" class="text-caption text-medium-emphasis">{{ c.api.lastError.message }}</div>
+                          </dd>
+                        </template>
+                        <dt>Last sync</dt>
+                        <dd :title="fullTime(c.lastSync?.at)">
+                          <template v-if="c.lastSync">
+                            <span :class="{ 'text-error': c.lastSync.status === 'failed' }">
+                              {{ c.lastSync.status === 'failed' ? 'failed' : 'succeeded' }} {{ ago(c.lastSync.at) }}
+                            </span>
+                            <div v-if="c.lastSync.status === 'failed'" class="text-caption text-medium-emphasis">
+                              {{ c.lastSync.succeededAt ? `last success ${ago(c.lastSync.succeededAt)}` : 'no success yet' }}
+                            </div>
+                          </template>
+                          <template v-else>never</template>
+                        </dd>
+                        <dt>Status refresh</dt>
+                        <dd :title="fullTime(c.statusCheckedAt)">{{ c.statusCheckedAt ? ago(c.statusCheckedAt) : 'never' }}</dd>
+                        <template v-if="c.syncAlert">
+                          <dt>Sync alert</dt>
+                          <dd>
+                            <router-link :to="`/alerts`" class="text-error">{{ c.syncAlert.title }}</router-link>
+                            <span class="text-caption text-medium-emphasis"> · {{ c.syncAlert.status }}</span>
+                          </dd>
+                        </template>
+                        <template v-if="c.stream">
+                          <dt>Event stream</dt>
+                          <dd>
+                            <v-chip :color="STREAM_STATE_COLORS[c.stream.state] || 'grey'" size="x-small" variant="tonal">{{ c.stream.state }}</v-chip>
+                            <span v-if="c.stream.lastMessageAt" class="text-caption text-medium-emphasis"> · last message {{ ago(c.stream.lastMessageAt) }}</span>
+                          </dd>
+                        </template>
+                      </dl>
+                    </div>
+                  </v-col>
+                </v-row>
+                <div v-if="Array.isArray(clouds) && clouds.length" class="text-caption text-medium-emphasis mt-2">
+                  Calls this server made to each cloud in the last hour, and the request quota the cloud reported on its last reply.
+                  When a cloud says its quota is used up, NetHelper holds calls to it until the quota resets. Counts are kept in
+                  memory and start over when the server restarts.
+                </div>
+              </v-card-text>
+            </v-card>
+          </v-col>
+
           <!-- Queues -->
           <v-col cols="12" lg="7">
             <v-card variant="outlined" class="h-100">
@@ -462,8 +579,10 @@ import {
   formatBytes, formatDuration, formatNumber, formatPercent, formatMs,
   perMinute, peakOf, share, queueLabel, STREAM_STATE_COLORS,
   pingMode, formatSeconds, formatShare, shareColor, pingHeadroomText, pingTrendText,
-  formatSpan, jobNote, slowQueryNote
+  formatSpan, jobNote, slowQueryNote,
+  cloudHealth, quotaInfo, quotaSharedNote, cloudCallsText, cloudContextsText
 } from '@/models/system'
+import { cloudProviderLabel } from '@/models/vendors'
 import { timeAgo } from '@/models/activity'
 
 useWebSocket()
@@ -477,6 +596,8 @@ const redis = computed(() => slow.value?.redis)
 const storage = computed(() => slow.value?.storage)
 const usage = computed(() => slow.value?.usage)
 const subsystems = computed(() => slow.value?.subsystems)
+// Cloud integrations (health, API calls, quota); absent on a backend older than this page.
+const clouds = computed(() => slow.value?.cloudIntegrations ?? null)
 // The ping monitor's section, or the subsystems' error when the whole read failed.
 const ping = computed(() => (subsystems.value?.error ? subsystems.value : subsystems.value?.pingMonitor))
 // Recurring background work (run timing); absent on a backend older than this page.
@@ -609,6 +730,18 @@ const fullTime = (iso) => (iso ? new Date(iso).toLocaleString() : '')
 .peak > span {
   color: rgb(var(--v-theme-primary-text));
 }
+
+/* One cloud integration: a left rule in its health color. */
+.cloud {
+  height: 100%;
+  padding: 10px 12px;
+  border: 1px solid rgba(var(--v-border-color), var(--v-border-opacity));
+  border-left-width: 4px;
+  border-radius: 4px;
+}
+.cloud--success { border-left-color: rgb(var(--v-theme-success)); }
+.cloud--warning { border-left-color: rgb(var(--v-theme-warning)); }
+.cloud--error { border-left-color: rgb(var(--v-theme-error)); }
 
 .facts {
   display: grid;

@@ -13,6 +13,9 @@ export const useDevicesStore = defineStore('devices', () => {
   // Outcome of the last cloud sync job (device:sync:completed), and the
   // likely-duplicate groups to offer for merging.
   const lastSyncResult = ref(null)
+  // When the last cloud sync job finished, either way (device:sync:completed
+  // or failed): Settings -> Credentials reloads each integration's last sync.
+  const syncFinishedAt = ref(null)
   const duplicateGroups = ref([])
   const stats = ref({
     total: 0,
@@ -237,8 +240,14 @@ export const useDevicesStore = defineStore('devices', () => {
    * show (the device table pages through `devices`, so a full fetch here
    * would clobber its page).
    */
+  /** device:sync:failed: nothing changed, but the integrations' last sync did. */
+  function noteSyncFailed() {
+    syncFinishedAt.value = Date.now()
+  }
+
   async function applySyncResult(result) {
     lastSyncResult.value = { ...result, at: new Date() }
+    syncFinishedAt.value = Date.now()
     await fetchDuplicates().catch(() => {})
   }
 
@@ -516,6 +525,7 @@ export const useDevicesStore = defineStore('devices', () => {
     error,
     lastSync,
     lastSyncResult,
+    syncFinishedAt,
     duplicateGroups,
     stats,
     pagination,
@@ -535,6 +545,7 @@ export const useDevicesStore = defineStore('devices', () => {
     ensureAllDevices,
     syncDevices,
     applySyncResult,
+    noteSyncFailed,
     fetchDuplicates,
     mergeDevices,
     clearError,

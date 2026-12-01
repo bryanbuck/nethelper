@@ -629,6 +629,7 @@ class DeviceService {
         message: skippedReason(integration.error),
         data: { integrationId: integration.id },
       });
+      await this.recordSyncResult(integration.id, { error: skippedReason(integration.error) });
     }
 
     if (providers.length === 0) {
@@ -676,6 +677,7 @@ class DeviceService {
         });
         // Keep syncing the remaining integrations; report per-integration errors.
       }
+      await this.recordSyncResult(provider.id, { error: summary.error, devices: summary.total });
       totals.created += summary.created;
       totals.updated += summary.updated;
       totals.adopted += summary.adopted;
@@ -711,6 +713,30 @@ class DeviceService {
     }
 
     return totals;
+  }
+
+  /**
+   * Store an integration's last sync on its CloudStatusCheck row (beside the
+   * status refresh's stamp; not on CloudIntegration, whose updatedAt the event
+   * stream fingerprints). A failure keeps the device count and time of the
+   * last success. Never throws.
+   * @param {string} integrationId - incl. the env-var Central fallback's id
+   * @param {{ error?: string|null, devices?: number }} result
+   */
+  async recordSyncResult(integrationId, { error = null, devices = 0 } = {}) {
+    const now = new Date();
+    const data = error
+      ? { syncedAt: now, syncStatus: 'failed', syncError: String(error).slice(0, 500) }
+      : { syncedAt: now, syncStatus: 'success', syncError: null, syncDevices: devices, syncSucceededAt: now };
+    try {
+      await getPrisma().cloudStatusCheck.upsert({
+        where: { integrationId },
+        create: { integrationId, ...data },
+        update: data,
+      });
+    } catch (writeError) {
+      logger.warn(`Could not record the sync result of integration ${integrationId}: ${writeError.message}`);
+    }
   }
 
   /**
