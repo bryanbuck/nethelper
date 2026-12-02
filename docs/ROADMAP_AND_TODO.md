@@ -58,7 +58,7 @@ Deferred past 0.9.0 (decided 2026-11-09):
 **Major-feature targets** (decided 2026-11-12; the version is the earliest, not a promise):
 | Version | Feature | Where |
 |---|---|---|
-| 0.9.2 | Not chosen yet. Cisco Meraki (preview) merged 2026-12-01 for the next beta. Chosen 2026-11-30: STP state per port on every switch platform plus an STP alert rule (item 3, "STP state per port"). Port Identity for Junos/AOS-S/IOS with its Settings toggle was built 2026-11-12 for the next beta; watched devices (ping-only non-network devices) built 2026-11-13 | items 3, 19, 21 |
+| 0.9.2 | **STP state per port on every switch platform**, plus an STP alert rule (chosen 2026-11-30; AOS-CX already has it in 0.9.1) | item 3, "STP state per port" |
 | 0.9.3 or later | **Config restore & rollback** (direct AOS-CX, Junos first) | item 20 |
 | 0.9.4 or later | **Compliance & drift engine** | item 10 |
 | 1.0.0 or later | **Scale-out** (multiple backend instances) | item 12 |
