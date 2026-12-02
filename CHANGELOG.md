@@ -5,6 +5,7 @@ All notable changes to NetHelper. Versions follow [Semantic Versioning](https://
 ## [Unreleased]
 
 ### Added
+- **Cisco Meraki (preview).** Add a Meraki organization under Settings → Cloud Integrations with a read-only dashboard API key. NetHelper syncs its devices and their status, backs up each device's settings and the organization, network and template settings as JSON snapshots (Meraki has no running-config; secrets are replaced by fingerprints), draws LLDP/CDP links on the Network Map, mirrors Meraki health alerts into Activity, and fills switches' Ports tabs from Meraki's client list. It only reads. Checked on one live organization with switches and access points; appliances, stacks and templates haven't been seen yet. Details: `docs/MERAKI.md`.
 - **Cisco IOS switches on the Network Map's VLAN overlay.** The neighbor read now also reads the switch's VLANs (access ports, trunks with their native and allowed VLANs, VLAN names, and the VLANs it has an address on), so Cisco links take part in VLAN mismatch and island checks like AOS-CX ones. Checked on a Catalyst 3560E, together with Port Identity's IOS reader, which until now had only been built from Cisco's documentation.
 
 - **Ports blocked by spanning tree are visible.** On AOS-CX switches the Ports and Live tabs mark a port that STP holds while it is up: "Blocked by STP: Root Guard" (or Loop Guard, BPDU Guard, PVID mismatch) as an error, and a healthy redundant link held in reserve as "STP backup path". Before, such a port looked up and forwarding, because the switch's interface table doesn't say STP blocks it.
@@ -17,6 +18,7 @@ All notable changes to NetHelper. Versions follow [Semantic Versioning](https://
 - **Discovery recognises Cisco hardware.** A host whose MAC belongs to Cisco (including Meraki) counts as a known vendor, and importing it as a switch sets vendor Cisco and platform IOS / IOS-XE, so backups and tests use SSH without editing the device first. Juniper switches outside the curated prefix list now get vendor Juniper and platform Junos the same way.
 
 ### Fixed
+- **Ports tab: a cloud-read uplink no longer shows as idle.** A switch read through its cloud lists only ports with clients on them, so a port leading to another switch or an access point, with nothing else behind it, showed as idle. It now keeps the uplink or AP kind its LLDP neighbor gives it.
 - **Juniper Mist: a list too long to read to the end now fails instead of coming back short.** Mist reads stopped quietly after 100 pages (100,000 items). For the device inventory that could make a sync treat the rest of the org as removed and release those devices. Inventory, status, neighbors, wired clients, alarms and scope backups now fail with a clear error at that point; only the device stats that add IP and firmware to a sync still take what they got.
 
 ## [0.9.1-beta.3] — 2026-11-29

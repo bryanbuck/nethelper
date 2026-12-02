@@ -1,7 +1,7 @@
 # Cisco Meraki integration (preview)
 
 **Status (2026-11-10, updated 2026-12-01): built from Cisco's API documentation; first run against one real organization on 2026-12-01 (read-only).**
-It lives on the `wip/meraki` branch and is not part of any release. Tests use
+Merged to `master` on 2026-12-01 as a preview (labelled so in Settings). Tests use
 reply shapes taken from Cisco's OpenAPI spec (v1.76), plus the live shapes
 first contact showed. One small organization (a few switches and APs, no MX)
 is not proof for appliances, stacks, templates or large organizations.
@@ -39,19 +39,10 @@ few minutes.
 ## Trying it (testers)
 
 You need a Meraki dashboard administrator account with **read-only** access to
-the organization, and Docker on the host.
+the organization, and a NetHelper release that includes the preview (installed
+as in `docs/INSTALL.md`).
 
-1. Get the branch and build it. `install.sh` builds locally because the
-   checkout is not a release:
-
-   ```sh
-   git clone -b wip/meraki https://github.com/bryanbuck/nethelper.git
-   cd nethelper/deploy && ./install.sh
-   ```
-
-   On an existing checkout: `git fetch && git switch wip/meraki && cd deploy && ./install.sh`.
-   The branch has no database changes, so going back is
-   `git switch master && ./install.sh`.
+1. Install or upgrade NetHelper.
 2. In the Meraki dashboard: enable API access (Organization → API & Webhooks),
    create an API key (your profile → API access), and note the organization ID
    (Organization → Settings, bottom of the page).
@@ -198,6 +189,6 @@ first organization answered):
 - `CLOUD_PROVIDERS.cisco_meraki.implemented` (`backend/src/constants/vendors.js`)
   is the one switch that offers Meraki in Settings; `preview: true` adds the
   label and the notice in the dialog. No database migration.
-- Branch rules: `wip/meraki` is long-lived and pushed for testers. Merge
-  `master` into it, never rebase; no PR, tag or merge to `master` until first
-  contact has gone well.
+- Developed on `wip/meraki` (2026-11-10 to 2026-12-01) and merged to `master`
+  after the first live organization. `preview: true` stays until more than one
+  organization (and an MX) has been seen.
