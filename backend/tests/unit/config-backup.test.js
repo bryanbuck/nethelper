@@ -21,7 +21,10 @@ const mockPrisma = {
   },
   configBackup: {
     create: jest.fn(async ({ data }) => {
-      const row = { id: `b${mockDb.backups.length + 1}`, createdAt: new Date(), ...data };
+      // Strictly newer than every row so far: two backups in the same millisecond
+      // would tie, and the stable sort would then call the older one "previous".
+      const newest = Math.max(0, ...mockDb.backups.map((b) => +b.createdAt || 0));
+      const row = { id: `b${mockDb.backups.length + 1}`, createdAt: new Date(Math.max(Date.now(), newest + 1)), ...data };
       mockDb.backups.push(row);
       return row;
     }),
