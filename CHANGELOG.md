@@ -39,6 +39,7 @@ Planned as **0.9.1**: everything from `0.9.1-beta.1` to `0.9.1-beta.4` (their se
 - Application backup restore into the Docker Compose stack failed with `unrecognized configuration parameter "transaction_timeout"` (the image's `pg_restore` 17 against PostgreSQL 15 or 16). It now leaves out settings the server doesn't know.
 - Juniper Mist: a list too long to read to the end now fails instead of coming back short, which for the device inventory could have released the rest of the organization's devices.
 - Junos: a switch with NETCONF turned off refuses port 830, which NetHelper took for an unreachable switch, so it never fell back to the SSH CLI.
+- Found after `0.9.1-beta.4`: the Ports tab showed an access point as plugged into a switch's uplink whenever the AP hung off a switch further down (its MAC is learned on every port on the way), so downstream switches listed an AP on their uplink. A port that LLDP/CDP or the other switch's own MAC shows leads to a switch now stays an uplink. Also, a client Aruba Central reports with IP `0.0.0.0` no longer shows that address; the switch's own ARP entry fills it.
 
 ### Security
 - The backend's `engine.io` (6.6.13) and `socket.io-adapter` (2.5.9) use `ws` 8.23, closing two high-severity denial-of-service advisories on the live-update connection (GHSA-v775-f652-7rv6, GHSA-37g9-w4hg-h9qr); the frontend's `socket.io-client` is held to the same `ws`.

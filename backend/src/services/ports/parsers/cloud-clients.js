@@ -25,6 +25,18 @@ function cleanName(value) {
   return s;
 }
 
+/**
+ * A client's IPv4 address as a cloud reports it, or null. Central reports
+ * 0.0.0.0 for a client it saw without an address (Lab-Core, 2026-12-02);
+ * keeping that would block the switch's own ARP entry from filling the IP.
+ */
+function clientIp(value) {
+  if (typeof value !== 'string' || !/^\d{1,3}(\.\d{1,3}){3}$/.test(value)) return null;
+  const octets = value.split('.').map(Number);
+  if (octets.some((o) => o > 255) || octets[0] === 0 || value === '255.255.255.255') return null;
+  return value;
+}
+
 function date(value) {
   if (value === null || value === undefined || value === '' || value === '0' || value === 0) return null;
   const d = typeof value === 'number' ? new Date(value < 1e12 ? value * 1000 : value) : new Date(value);
@@ -66,7 +78,7 @@ function parseCentralWiredClients(items, now = new Date()) {
       switch: { serial: item.connectedDeviceSerial, name: item.connectedTo || null },
       port,
       mac,
-      ip: /^\d{1,3}(\.\d{1,3}){3}$/.test(item.ipv4 || '') ? item.ipv4 : null,
+      ip: clientIp(item.ipv4),
       hostname: cleanName(item.hostName),
       username: cleanName(item.userName),
       vendor: item.manufacturer || null,
@@ -103,7 +115,7 @@ function parseMistWiredClients(results, since) {
         switch: { mac: switchMac },
         port: p.port_id,
         mac,
-        ip: p.ip || null,
+        ip: clientIp(p.ip),
         hostname,
         username: cleanName((r.username || [])[0]),
         vendor: random ? null : (r.manufacture || null),
@@ -146,7 +158,7 @@ function parseMerakiWiredClients(items, since) {
       switch: { serial: item.recentDeviceSerial, mac: normalizeMac(item.recentDeviceMac), name: item.recentDeviceName || null },
       port,
       mac,
-      ip: /^\d{1,3}(\.\d{1,3}){3}$/.test(item.ip || '') ? item.ip : null,
+      ip: clientIp(item.ip),
       // `description` is the client's hostname unless an admin renamed it.
       hostname: cleanName(item.description),
       username: cleanName(item.user),
@@ -163,5 +175,5 @@ function parseMerakiWiredClients(items, since) {
 }
 
 module.exports = {
-  parseCentralWiredClients, parseMistWiredClients, parseMerakiWiredClients, cleanName, isRandomMac,
+  parseCentralWiredClients, parseMistWiredClients, parseMerakiWiredClients, cleanName, isRandomMac, clientIp,
 };

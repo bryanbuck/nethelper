@@ -266,6 +266,11 @@ describe('Cisco IOS, live 3560E (IOS 15.0(1)SE2, 2026-11-30)', () => {
     expect(r.observations.find((o) => o.port === 'Gi0/6')).toMatchObject({ vlan: 10, sources: ['mac-table'] });
   });
 
+  test('DHCP snooping on, a phone re-plugged on Gi0/12 (2026-12-02): one binding, upper-case MAC, full port name', () => {
+    const r = parseIosClientTables({ ...live, dhcp: ios('show-ip-dhcp-snooping-binding-phone') });
+    expect(r.bindings).toEqual([{ mac: '1c:17:d3:00:01:00', ip: '10.0.0.145', vlan: 10, port: 'GigabitEthernet0/12' }]);
+  });
+
   test('a powered IP phone: PoE delivering, class 4, 14.4 W', () => {
     const r = parseIosClientTables({ ...live, poe: ios('show-power-inline-phone') });
     expect(r.poe.get('gi0/12')).toEqual({ status: 'delivering', pdClass: '4', powerW: 14.4 });

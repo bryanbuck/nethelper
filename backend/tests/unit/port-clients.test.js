@@ -17,7 +17,7 @@ const {
   parseCxInterfaces, parseCxMacTable, parseCxArp, refName,
 } = require('../../src/services/ports/parsers/aos-cx-clients');
 const {
-  parseCentralWiredClients, parseMistWiredClients, cleanName, isRandomMac,
+  parseCentralWiredClients, parseMistWiredClients, cleanName, isRandomMac, clientIp,
 } = require('../../src/services/ports/parsers/cloud-clients');
 const {
   classifyPorts, presenceObservations, enrich, linkStates,
@@ -117,6 +117,20 @@ describe('cloud client parsers', () => {
     expect(isRandomMac('da:a1:19:00:00:01')).toBe(true);
     expect(isRandomMac('00:1f:9e:00:00:01')).toBe(false);
   });
+
+  it('a cloud IP that is no address counts as none, so the switch ARP can fill it', () => {
+    expect(clientIp('172.16.1.20')).toBe('172.16.1.20');
+    for (const bad of ['0.0.0.0', '255.255.255.255', '300.1.1.1', '', null, undefined, 'fe80::1']) expect(clientIp(bad)).toBeNull();
+    const [central] = parseCentralWiredClients([{
+      mac: 'aa:00:00:00:00:07', ipv4: '0.0.0.0', type: 'Wired', status: 'Connected', connectedDeviceSerial: 'SN1', port: '7',
+    }], NOW);
+    expect(central).toMatchObject({ ip: null });
+    const [observed] = enrich(presenceObservations({
+      direct: { observations: [{ port: '7', mac: 'aa:00:00:00:00:07', sources: ['mac-table'] }] },
+      cloud: [{ ...central, present: true }],
+    }), { arpByMac: new Map([['aa:00:00:00:00:07', { ip: '172.16.1.20', source: 'arp' }]]) });
+    expect(observed.ip).toBe('172.16.1.20');
+  });
 });
 
 describe('per-switch merge', () => {
@@ -140,6 +154,53 @@ describe('per-switch merge', () => {
     expect(apPorts.get('1/1/20')).toBe('cc:cc:cc:00:00:03');
     expect(apPorts.get('1/1/9')).toBe('bb:bb:bb:00:00:02');
     expect(lldp.get(`1/1/4|${phoneMac}`)).toMatchObject({ sysName: 'SEP-phone', capabilities: ['bridge', 'telephone'] });
+  });
+
+  describe('an AP behind another switch does not make the uplink an AP port (lab, 2026-12-02)', () => {
+    const ap = 'bb:bb:bb:00:00:02';
+    const sw = 'aa:aa:aa:00:00:01';
+    const inventoryByMac = new Map([[ap, { id: 'ap1', type: 'access_point' }], [sw, { id: 'sw1', type: 'switch' }]]);
+
+    it('an LLDP bridge uplink stays an uplink (Sw-Studio 1/1/13 toward Sw-CoreA)', () => {
+      const { uplinkPorts, apPorts } = classifyPorts({ links, observations: [{ port: '1/1/13', mac: ap }], inventoryByMac });
+      expect(uplinkPorts.has('1/1/13')).toBe(true);
+      expect(apPorts.has('1/1/13')).toBe(false);
+    });
+
+    it('a cloud link without capabilities to an inventory switch stays an uplink (Lab-Core 5 toward a Mist EX)', () => {
+      const { uplinkPorts, apPorts } = classifyPorts({
+        links: [{ localPort: '5', remoteMac: sw, remoteCapabilities: [], remoteSysName: 'JNEX-01' }],
+        observations: [{ port: '5', mac: ap }, { port: '5', mac: sw }],
+        inventoryByMac,
+      });
+      expect([...uplinkPorts]).toEqual(['5']);
+      expect(apPorts.size).toBe(0);
+    });
+
+    it("with no link, the upstream switch's own MAC on the port wins over the AP (3560E te0/1)", () => {
+      const { uplinkPorts, apPorts } = classifyPorts({
+        observations: [{ port: 'te0/1', mac: ap }, { port: 'te0/1', mac: sw }], inventoryByMac,
+      });
+      expect([...uplinkPorts]).toEqual(['te0/1']);
+      expect(apPorts.size).toBe(0);
+    });
+
+    it('an AP on a port the reader flagged as a trunk is still an AP port', () => {
+      const { uplinkPorts, apPorts } = classifyPorts({
+        infraPorts: new Set(['1/1/21']), observations: [{ port: '1/1/21', mac: ap }], inventoryByMac,
+      });
+      expect(apPorts.get('1/1/21')).toBe(ap);
+      expect(uplinkPorts.has('1/1/21')).toBe(false);
+    });
+
+    it('an AP announced over LLDP keeps its port even when a switch MAC shows there too', () => {
+      const { uplinkPorts, apPorts } = classifyPorts({
+        links: [{ localPort: '1/1/22', remoteMac: ap, remoteCapabilities: ['wlan-ap'] }],
+        observations: [{ port: '1/1/22', mac: sw }], inventoryByMac,
+      });
+      expect(apPorts.get('1/1/22')).toBe(ap);
+      expect(uplinkPorts.has('1/1/22')).toBe(false);
+    });
   });
 
   it('keeps only the phone port clients of Sw-Studio once its uplink is known', () => {
