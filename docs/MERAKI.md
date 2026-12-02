@@ -113,9 +113,30 @@ features the network lacks; all became `null` (6). Fixed after it:
   capture's `.anon.json` copies offline after such a fix.
 
 Still open from that org: `alerting` (not seen), resolved alerts (none in the
-window), client search by IP (not run), redirects (none failed), unassigned
-inventory (none), wired clients without `switchport` (most of them: not placed),
-stacks, appliances, templates.
+window), redirects (none failed), unassigned inventory (none), stacks,
+appliances, templates.
+
+Read-only probes later the same day (2026-12-01):
+
+- **Address lookup** works: a device's IP finds that device, a client's IP that
+  client, an unused or partial address nothing (Meraki's `ip` filter matches
+  partially; the exact-match filter drops the rest). `lastSeen` is ISO 8601.
+- **Paging**: devices, availabilities, inventory and networks read the same
+  with `perPage=3` as with the default; the `rel=next` link carries every
+  filter.
+- **Network clients depend on the page size.** With `perPage` 50 or more the
+  list came back as one short page with no next link; with small pages it
+  ran longer. Every client the large pages left out was bridged by an access
+  point onto its switch port, where the Ports tab keeps only the AP, so the
+  tab is the same either way. Not seen on clients of ordinary ports; watch for
+  it in a larger organization.
+- **Wired clients without `switchport`** in the network list are, per the
+  switch's own `/devices/{serial}/clients`, all on the AP ports: devices
+  bridged by the APs. Not placing them is right; no per-switch read needed.
+- **Remote devices and ping**: a device NetHelper has no route to (a remote
+  site's Meraki gear) showed "warning" and raised a ping alert. Ping can now
+  be turned off per device (Edit, or the Devices page's bulk **Ping** action),
+  so its status is Meraki's alone.
 
 Since then: firmware is the device's "Running software version" detail
 ("MS 15.21.1"); the `firmware` field is used only when it is a version (a
@@ -152,8 +173,8 @@ first organization answered):
 8. **Alerts**: do the `active` / `resolved` / `tsStart` filters behave as
    assumed, what severities exist beyond critical/warning/informational, and
    which types duplicate NetHelper's own offline detection?
-9. **Client search by IP**: `ip` is a partial match and `lastSeen` may be epoch
-   seconds or ISO; both are handled, neither is confirmed.
+9. **Client search by IP**: `ip` is a partial match and `lastSeen` is ISO 8601
+   (both confirmed 2026-12-01).
 10. **Redirects and regions**: whether `api.meraki.com` redirects to a shard
     (`nNNN.meraki.com`) for this organization; the key is only ever sent to
     hosts on the same domain as the configured API host.

@@ -161,6 +161,21 @@
                   : 'No credential assigned. Direct device polling will not be available.' }}
               </v-alert>
             </v-col>
+
+            <v-col v-if="form.type !== 'endpoint'" cols="12">
+              <v-switch
+                v-model="form.pingEnabled"
+                color="primary"
+                density="compact"
+                label="Ping this device"
+                :hint="form.pingEnabled
+                  ? 'Status comes from ping first, then its cloud.'
+                  : (form.managementMode === 'cloud'
+                    ? 'Not pinged: its status comes from its cloud only. For a device NetHelper has no route to.'
+                    : 'Not pinged: with no cloud, its status will be unknown.')"
+                persistent-hint
+              />
+            </v-col>
           </v-row>
         </v-container>
       </v-card-text>
@@ -229,7 +244,8 @@ const fromDevice = (device) => ({
   model: device.model || '',
   managementMode: device.managementMode || 'direct',
   cloudIntegrationId: device.cloudIntegrationId || null,
-  apiCredentialId: device.apiCredentialId || null
+  apiCredentialId: device.apiCredentialId || null,
+  pingEnabled: device.pingEnabled !== false
 })
 
 // Fill the form each time the dialog opens, and load the selectors' options
@@ -286,7 +302,8 @@ const save = async () => {
       cloudIntegrationId: isCloud ? (f.cloudIntegrationId || null) : null,
       // Kept for cloud devices too: read-only local access (AOS-CX config
       // backup, live state) uses it. Writes still go through the provider.
-      apiCredentialId: f.apiCredentialId || null
+      apiCredentialId: f.apiCredentialId || null,
+      ...(f.type !== 'endpoint' && { pingEnabled: f.pingEnabled !== false })
     })
     notifications.showSuccess(`${f.name} updated`, 'Edit Device')
     emit('saved', updated)

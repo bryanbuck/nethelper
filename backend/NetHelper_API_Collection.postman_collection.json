@@ -511,7 +511,7 @@
             },
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"name\": \"<string>\",\n  \"type\": \"access_point\",\n  \"vendor\": \"aruba\",\n  \"platform\": \"aos-cx\",\n  \"ipAddress\": \"192.0.2.10\",\n  \"serial\": \"<string>\",\n  \"model\": \"<string>\",\n  \"macAddress\": \"<string>\",\n  \"location\": \"<string>\",\n  \"managementMode\": \"cloud\",\n  \"cloudIntegrationId\": \"<uuid>\",\n  \"apiCredentialId\": \"<uuid>\",\n  \"sshClientReads\": false,\n  \"category\": \"printer\",\n  \"alertWhenOffline\": false,\n  \"alertDelaySeconds\": \"<string>\"\n}"
+              "raw": "{\n  \"name\": \"<string>\",\n  \"type\": \"access_point\",\n  \"vendor\": \"aruba\",\n  \"platform\": \"aos-cx\",\n  \"ipAddress\": \"192.0.2.10\",\n  \"serial\": \"<string>\",\n  \"model\": \"<string>\",\n  \"macAddress\": \"<string>\",\n  \"location\": \"<string>\",\n  \"managementMode\": \"cloud\",\n  \"cloudIntegrationId\": \"<uuid>\",\n  \"apiCredentialId\": \"<uuid>\",\n  \"sshClientReads\": false,\n  \"pingEnabled\": false,\n  \"category\": \"printer\",\n  \"alertWhenOffline\": false,\n  \"alertDelaySeconds\": \"<string>\"\n}"
             },
             "description": "Required: name, type, ipAddress."
           },
@@ -674,6 +674,34 @@
               "raw": "{\n  \"ids\": [\n    \"<uuid>\"\n  ],\n  \"enabled\": false,\n  \"alertDelaySeconds\": \"<string>\",\n  \"\": \"<string>\"\n}"
             },
             "description": "Required: ids, ."
+          },
+          "response": []
+        },
+        {
+          "name": "POST /devices/ping",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/devices/ping",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "devices",
+                "ping"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"ids\": [\n    \"<uuid>\"\n  ],\n  \"enabled\": false\n}"
+            },
+            "description": "Required: ids, enabled."
           },
           "response": []
         },
@@ -1095,7 +1123,7 @@
             },
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"name\": \"<string>\",\n  \"type\": \"access_point\",\n  \"vendor\": \"aruba\",\n  \"platform\": \"aos-cx\",\n  \"model\": \"<string>\",\n  \"ipAddress\": \"192.0.2.10\",\n  \"serial\": \"<string>\",\n  \"macAddress\": \"<string>\",\n  \"location\": \"<string>\",\n  \"managementMode\": \"cloud\",\n  \"cloudIntegrationId\": \"<uuid>\",\n  \"apiCredentialId\": \"<uuid>\",\n  \"sshClientReads\": false,\n  \"category\": \"printer\",\n  \"alertWhenOffline\": false,\n  \"alertDelaySeconds\": \"<string>\"\n}"
+              "raw": "{\n  \"name\": \"<string>\",\n  \"type\": \"access_point\",\n  \"vendor\": \"aruba\",\n  \"platform\": \"aos-cx\",\n  \"model\": \"<string>\",\n  \"ipAddress\": \"192.0.2.10\",\n  \"serial\": \"<string>\",\n  \"macAddress\": \"<string>\",\n  \"location\": \"<string>\",\n  \"managementMode\": \"cloud\",\n  \"cloudIntegrationId\": \"<uuid>\",\n  \"apiCredentialId\": \"<uuid>\",\n  \"sshClientReads\": false,\n  \"pingEnabled\": false,\n  \"category\": \"printer\",\n  \"alertWhenOffline\": false,\n  \"alertDelaySeconds\": \"<string>\"\n}"
             }
           },
           "response": []

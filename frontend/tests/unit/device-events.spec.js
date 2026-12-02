@@ -25,6 +25,11 @@ describe('device event labels', () => {
     expect(eventInfo({ type: 'cloud.online', data: {} }).label).toBe('Cloud reports online')
   })
 
+  test('not pinged says why: ping turned off, else another device has the address', () => {
+    expect(eventInfo({ type: 'ping.unknown', data: { disabled: true } }).label).toBe('Not pinged: ping turned off')
+    expect(eventInfo({ type: 'ping.unknown', data: { answeredBy: { id: 'x', name: 'X' } } }).label).toBe('Not pinged: another device has its address')
+  })
+
   test('a removal names the integration, else the provider', () => {
     expect(eventInfo({ type: 'cloud.removed', data: { integrationName: 'Lab Central', provider: 'aruba_central' } }).label)
       .toBe('Removed from Lab Central')

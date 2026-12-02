@@ -92,4 +92,32 @@ describe('the sweep', () => {
     expect(mockPrisma.device.update).not.toHaveBeenCalledWith(expect.objectContaining({ where: { id: 'old' } }));
     pinged.mockRestore();
   });
+
+  test('network gear with ping turned off is left out and cleared once; a watched device is pinged anyway', async () => {
+    // A remote switch its cloud reports online, with a stale ping alert
+    const remote = dev('remote', { pingEnabled: false, pingStatus: 'offline', consecutiveFailures: 5, type: 'switch', cloudIntegration: { name: 'Meraki' } });
+    // Holds the same address as `old` below, but answers nothing here, so it explains nothing
+    const old = dev('old', { cloudStatus: 'offline', ipAddress: '10.0.0.5', type: 'switch' });
+    const printer = dev('printer', { pingEnabled: false, ipAddress: '10.0.0.7', managementMode: 'direct', cloudStatus: null, type: 'endpoint' });
+    mockPrisma.device.findMany.mockResolvedValueOnce([remote, old, printer]);
+    const pinged = jest.spyOn(pingMonitor, 'pingDeviceWithRetries').mockResolvedValue({ alive: true, time: 3 });
+
+    await pingMonitor.checkAllDevices();
+
+    // old and the printer only (remote shares old's address, so count the calls too)
+    expect(pinged.mock.calls.map(([ip]) => ip).sort()).toEqual(['10.0.0.5', '10.0.0.7']);
+    expect(mockPrisma.device.update).toHaveBeenCalledWith({
+      where: { id: 'remote' },
+      data: expect.objectContaining({ pingStatus: null, consecutiveFailures: 0 }),
+    });
+    expect(socket.emit).toHaveBeenCalledWith('device:status:update', expect.objectContaining({
+      deviceId: 'remote', pingStatus: null, status: 'online',
+    }));
+    expect(alertService.clear).toHaveBeenCalledWith('device.offline', { subjectKey: 'remote', deviceId: 'remote' });
+    expect(mockPrisma.deviceEvent.create).toHaveBeenCalledWith({ data: expect.objectContaining({
+      deviceId: 'remote', type: 'ping.unknown', data: expect.objectContaining({ disabled: true }),
+    }) });
+    expect(pingMonitor.getStats().lastCheck).toMatchObject({ total: 2, notPinged: 1 });
+    pinged.mockRestore();
+  });
 });

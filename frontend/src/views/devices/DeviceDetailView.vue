@@ -129,6 +129,19 @@
         </v-alert>
       </v-col>
     </v-row>
+    <!-- Not pinged: turned off for this device (Device.pingEnabled) -->
+    <v-row v-else-if="device && pingTurnedOff">
+      <v-col cols="12">
+        <v-alert type="info" variant="tonal" icon="mdi-lan-pending">
+          NetHelper doesn't ping this device: ping is turned off for it.
+          {{ device.managementMode === 'cloud'
+            ? `Its status is what ${cloudPlaneName} reports.`
+            : 'With no cloud to ask, its status is unknown.' }}
+          Edit the device to turn ping back on.
+          <div v-if="cloudConnectionNote" class="mt-1">{{ cloudConnectionNote }}</div>
+        </v-alert>
+      </v-col>
+    </v-row>
     <!-- Not pinged: the address belongs to another device now (ping monitor) -->
     <v-row v-else-if="device && addressHeldBy">
       <v-col cols="12">
@@ -1006,9 +1019,11 @@ function answeringDevice() {
 
 // The ping monitor gave its address to another device (no ping result while
 // its cloud reports it offline and a device with its IP can be answering).
+const pingTurnedOff = computed(() => device.value?.pingEnabled === false && device.value?.type !== 'endpoint')
+
 const addressHeldBy = computed(() => {
   const d = device.value
-  if (!d || d.managementMode !== 'cloud' || d.cloudStatus !== 'offline' || d.pingStatus) return null
+  if (!d || pingTurnedOff.value || d.managementMode !== 'cloud' || d.cloudStatus !== 'offline' || d.pingStatus) return null
   return answeringDevice() || null
 })
 

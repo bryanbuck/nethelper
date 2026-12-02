@@ -321,6 +321,32 @@
                   <v-list-item prepend-icon="mdi-access-point-off" title="Turn off" @click="bulkLiveMonitoring(false)" />
                 </v-list>
               </v-menu>
+              <v-menu v-if="canEdit">
+                <template #activator="{ props }">
+                  <v-btn
+                    v-bind="props"
+                    variant="outlined"
+                    size="small"
+                    prepend-icon="mdi-lan-check"
+                    :loading="bulkPingBusy"
+                  >
+                    Ping
+                  </v-btn>
+                </template>
+                <v-list density="compact">
+                  <v-list-item
+                    prepend-icon="mdi-lan-check"
+                    title="Ping these devices"
+                    @click="bulkPing(true)"
+                  />
+                  <v-list-item
+                    prepend-icon="mdi-lan-pending"
+                    title="Stop pinging"
+                    subtitle="Status from the cloud only"
+                    @click="bulkPing(false)"
+                  />
+                </v-list>
+              </v-menu>
               <v-btn
                 v-if="canEdit"
                 variant="outlined"
@@ -430,7 +456,10 @@
               </v-chip>
             </template>
             <div class="text-caption">
-              <div v-if="unreachableFromHere(item)" class="mb-1">
+              <div v-if="item.pingEnabled === false" class="mb-1">
+                Not pinged: ping is turned off for this device{{ item.managementMode === 'cloud' ? `, so its status is ${cloudPlaneName(item)}'s` : '' }}.
+              </div>
+              <div v-else-if="unreachableFromHere(item)" class="mb-1">
                 {{ cloudPlaneName(item) }} reports it online, but it doesn't answer ping from NetHelper
                 (no route, or ICMP filtered).
               </div>
@@ -1069,6 +1098,30 @@ const bulkLiveMonitoring = async (enabled) => {
   if (changed) notifications.showSuccess(`Live monitoring turned ${verb} for ${changed} device(s)`)
   if (failures.length) {
     notifications.showWarning(failures.join('\n'), `${failures.length} device(s) not changed`)
+  }
+}
+
+// Ping on/off for the selection (one request; watched devices are always pinged).
+// Turning it off clears each device's ping result, so its status is its cloud's.
+const bulkPingBusy = ref(false)
+const bulkPing = async (enabled) => {
+  bulkPingBusy.value = true
+  try {
+    const ids = [...selectedItems.value]
+    const { updated } = await deviceService.setPingEnabled(ids, enabled)
+    for (const id of ids) {
+      devicesStore.updateDeviceLocally(id, {
+        pingEnabled: enabled,
+        ...(!enabled && { pingStatus: null, pingResponseTime: null, consecutiveFailures: 0 }),
+      })
+    }
+    notifications.showSuccess(updated
+      ? `Ping ${enabled ? 'turned on' : 'turned off'} for ${updated} device(s)`
+      : `Ping was already ${enabled ? 'on' : 'off'} for these devices`)
+  } catch (err) {
+    notifications.showError(err.userMessage || err.message, 'Ping not changed')
+  } finally {
+    bulkPingBusy.value = false
   }
 }
 
