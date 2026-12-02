@@ -448,6 +448,9 @@
                           (including {{ formatNumber(ping.devices.watched) }} watched devices, {{ formatNumber(ping.devices.watchedOffline) }} of them offline)
                         </span>
                       </template>
+                      <div v-if="ping.devices.turnedOff" class="text-medium-emphasis">
+                        {{ formatNumber(ping.devices.turnedOff) }} more with ping turned off (not pinged, not counted)
+                      </div>
                     </dd>
                     <dt>Offline devices cost</dt>
                     <dd>

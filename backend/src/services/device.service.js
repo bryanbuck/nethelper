@@ -21,7 +21,7 @@ const logger = debugLog.createLogger(Services.DEVICE);
 const EDITABLE_FIELDS = [
   'name', 'type', 'vendor', 'platform', 'model', 'ipAddress', 'macAddress', 'location',
   'serial', 'managementMode', 'cloudIntegrationId', 'apiCredentialId',
-  'category', 'alertWhenOffline', 'alertDelaySeconds', 'sshClientReads',
+  'category', 'alertWhenOffline', 'alertDelaySeconds', 'sshClientReads', 'pingEnabled',
 ];
 
 /** The Devices list `class` filter as a where clause: network gear, or watched devices. */
@@ -44,6 +44,8 @@ function applyDeviceClass(data, type) {
       // No serial: cloud sync matches by serial and would turn the row back into
       // network gear. Nothing is live-monitored on a device that is only pinged.
       serial: null, liveMonitoring: false, sshClientReads: false,
+      // Ping is all a watched device has.
+      pingEnabled: true,
     });
     if ('category' in data && !WATCHED_CATEGORIES.includes(data.category)) data.category = 'other';
   } else if (type) {
@@ -450,6 +452,7 @@ class DeviceService {
           firmwareVersion: deviceData.firmwareVersion,
           apiCredentialId: deviceData.apiCredentialId || null,
           metadata: deviceData.metadata || {},
+          ...(!watched && deviceData.pingEnabled === false && { pingEnabled: false }),
           ...(watched && {
             category: deviceData.category || 'other',
             alertWhenOffline: deviceData.alertWhenOffline === true,
@@ -495,7 +498,7 @@ class DeviceService {
       // A watched device stays ping-only whatever the edit carries; changing
       // the type moves the row to the other class and drops what that class
       // doesn't have.
-      const before = await prisma.device.findUnique({ where: { id: deviceId }, select: { type: true, alertWhenOffline: true } });
+      const before = await prisma.device.findUnique({ where: { id: deviceId }, select: { type: true, alertWhenOffline: true, pingEnabled: true } });
       const type = data.type || before?.type;
       const becameWatched = type === WATCHED_TYPE && before?.type !== WATCHED_TYPE;
       if (type === WATCHED_TYPE) {
@@ -519,6 +522,9 @@ class DeviceService {
         },
       });
       this.syncOfflineAlert(before, device);
+      if (before?.pingEnabled !== false && device.pingEnabled === false && device.type !== WATCHED_TYPE) {
+        await this.stopPinging([device]);
+      }
 
       logger.success('Device updated', { deviceId, changes: Object.keys(updateData) });
       // A watched device may have a new IP, platform, or credential.
@@ -581,6 +587,38 @@ class DeviceService {
     });
     if (setEnabled && !enabled) for (const id of changed) alertService.clear(WATCHED_OFFLINE_RULE, { subjectKey: id, deviceId: id });
     return { updated: changed.length };
+  }
+
+  /**
+   * Turn ping monitoring on or off for many network devices at once (watched
+   * devices are always pinged and are left alone). Turning it off clears each
+   * device's ping result and ping alert now rather than at the next sweep;
+   * turning it on lets the next sweep ping it. Returns { updated }.
+   */
+  async setPingEnabled(ids, enabled) {
+    const prisma = getPrisma();
+    const rows = await prisma.device.findMany({
+      where: { id: { in: ids }, type: { not: WATCHED_TYPE }, pingEnabled: !enabled },
+      select: { id: true },
+    });
+    if (!rows.length) return { updated: 0 };
+    const changed = rows.map((r) => r.id);
+    await prisma.device.updateMany({ where: { id: { in: changed } }, data: { pingEnabled: enabled, updatedAt: new Date() } });
+    if (!enabled) {
+      await this.stopPinging(await prisma.device.findMany({ where: { id: { in: changed } } }));
+    }
+    logger.info(`Ping ${enabled ? 'turned on' : 'turned off'} for ${changed.length} device(s)`);
+    return { updated: changed.length };
+  }
+
+  /** Clear the ping result and alert of devices whose ping was just turned off. */
+  async stopPinging(devices) {
+    const pingMonitor = require('./ping-monitor.service');
+    for (const device of devices) {
+      await pingMonitor.stopPinging(device).catch((error) => {
+        logger.warn('Clearing the ping result failed', { deviceId: device.id, error: error.message });
+      });
+    }
   }
 
   async deleteDevice(deviceId) {

@@ -70,6 +70,7 @@ const validateDevice = {
     body('cloudIntegrationId').optional({ nullable: true }).isUUID().withMessage('Invalid cloud integration ID'),
     body('apiCredentialId').optional({ nullable: true }).isUUID().withMessage('Invalid credential ID'),
     body('sshClientReads').optional().isBoolean().withMessage('sshClientReads must be true or false').toBoolean(),
+    body('pingEnabled').optional().isBoolean().withMessage('pingEnabled must be true or false').toBoolean(),
     ...watchedFields,
     handleValidationErrors,
   ],
@@ -90,7 +91,15 @@ const validateDevice = {
     body('cloudIntegrationId').optional({ nullable: true }).isUUID().withMessage('Invalid cloud integration ID'),
     body('apiCredentialId').optional({ nullable: true }).isUUID().withMessage('Invalid credential ID'),
     body('sshClientReads').optional().isBoolean().withMessage('sshClientReads must be true or false').toBoolean(),
+    body('pingEnabled').optional().isBoolean().withMessage('pingEnabled must be true or false').toBoolean(),
     ...watchedFields,
+    handleValidationErrors,
+  ],
+
+  pingEnabled: [
+    body('ids').isArray({ min: 1, max: 500 }).withMessage('ids must list 1 to 500 devices'),
+    body('ids.*').isUUID().withMessage('Invalid device ID'),
+    body('enabled').isBoolean().withMessage('enabled must be true or false').toBoolean(),
     handleValidationErrors,
   ],
 

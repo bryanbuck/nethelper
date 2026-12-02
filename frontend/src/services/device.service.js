@@ -113,6 +113,16 @@ class DeviceService {
    * "Alert when offline" and/or its delay for watched devices: { updated }.
    * Leave either undefined to keep each device's own; a delay of null = the rule's.
    */
+  // Ping monitoring on or off for many network devices; watched devices are always pinged.
+  async setPingEnabled(ids, enabled) {
+    try {
+      const response = await api.post('/devices/ping', { ids, enabled })
+      return response.data.data
+    } catch (error) {
+      throw handleApiError(error, 'changing ping monitoring')
+    }
+  }
+
   async setOfflineAlerts(ids, enabled, alertDelaySeconds) {
     try {
       const response = await api.post('/devices/watch-alerts', {

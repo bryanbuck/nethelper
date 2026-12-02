@@ -181,6 +181,7 @@ class PingMonitorService {
           type: true,
           alertWhenOffline: true,
           alertDelaySeconds: true,
+          pingEnabled: true,
         },
       });
 
@@ -191,14 +192,27 @@ class PingMonitorService {
         return;
       }
 
-      const { toPing, stepAside } = splitSharedAddresses(devices);
+      // Network gear whose ping is turned off (Device.pingEnabled) is left out
+      // and cleared once, like a device another one holds the address of. It
+      // takes no part in the shared-address check either: it answers nothing here.
+      const turnedOff = devices.filter((d) => d.pingEnabled === false && isNetworkGear(d));
+      for (const device of turnedOff) {
+        await this.stopPinging(device).catch((error) => {
+          logger.error(`Error clearing the ping result of ${device.name}:`, error);
+        });
+      }
+      const { toPing, stepAside } = splitSharedAddresses(turnedOff.length ? devices.filter((d) => !turnedOff.includes(d)) : devices);
       for (const { device, answeredBy } of stepAside) {
         await this.stepAside(device, answeredBy).catch((error) => {
           logger.error(`Error clearing the ping result of ${device.name}:`, error);
         });
       }
 
-      logger.info(`Starting ping check for ${toPing.length} devices${stepAside.length ? ` (${stepAside.length} not pinged: another device holds their address)` : ''}`);
+      const skipped = [
+        stepAside.length && `${stepAside.length} not pinged: another device holds their address`,
+        turnedOff.length && `${turnedOff.length} with ping turned off`,
+      ].filter(Boolean);
+      logger.info(`Starting ping check for ${toPing.length} devices${skipped.length ? ` (${skipped.join('; ')})` : ''}`);
 
       // Reset stats
       const startedAt = new Date();
@@ -206,7 +220,7 @@ class PingMonitorService {
         total: toPing.length,
         successful: 0,
         failed: 0,
-        notPinged: stepAside.length,
+        notPinged: stepAside.length + turnedOff.length,
         timestamp: startedAt,
       };
 
@@ -474,15 +488,30 @@ class PingMonitorService {
    * that answers).
    */
   async stepAside(device, answeredBy) {
+    await this.clearPingResult(device, { answeredBy }, `${answeredBy.name} holds its address ${device.ipAddress}`);
+  }
+
+  /**
+   * A device whose ping is turned off (Device.pingEnabled false): clear its
+   * ping result and alert the same way, once. Its status is its cloud's (or
+   * unknown for a direct device), and the History tab's ping lane shows
+   * "not pinged" (`ping.unknown` with `disabled: true`). Also called right
+   * away when a user turns ping off, so the device doesn't wait for a sweep.
+   */
+  async stopPinging(device) {
+    await this.clearPingResult(device, { disabled: true }, 'ping is turned off for it');
+  }
+
+  async clearPingResult(device, data, why) {
     if (device.pingStatus === null && !device.consecutiveFailures) return;
     await getPrisma().device.update({
       where: { id: device.id },
       data: { pingStatus: null, pingResponseTime: null, consecutiveFailures: 0, pingLastChecked: new Date() },
     });
-    logger.info(`Device ${device.name} not pinged: ${answeredBy.name} holds its address ${device.ipAddress}`);
+    logger.info(`Device ${device.name} not pinged: ${why}`);
     this.emitStatusUpdate(device.id, device.name, null, null, device);
     alertService.clear('device.offline', { subjectKey: device.id, deviceId: device.id });
-    await deviceEvents.recordStateIfChanged({ id: device.id, name: device.name }, 'ping.', 'unknown', 'ping', { answeredBy });
+    await deviceEvents.recordStateIfChanged({ id: device.id, name: device.name }, 'ping.', 'unknown', 'ping', data);
   }
 
   /**
@@ -566,15 +595,17 @@ class PingMonitorService {
     if (!enabled) return { enabled, config };
 
     const prisma = getPrisma();
+    // Devices with ping turned off are counted apart: they cost the sweep nothing.
     const where = { ipAddress: { not: null } };
     const since = new Date(Date.now() - sweepStats.TREND_DAYS * 24 * sweepStats.HOUR_MS);
     const [byState, added] = await Promise.all([
-      prisma.device.groupBy({ by: ['pingStatus', 'type'], where, _count: { _all: true } }),
-      prisma.device.groupBy({ by: ['type'], where: { ...where, createdAt: { gte: since } }, _count: { _all: true } }),
+      prisma.device.groupBy({ by: ['pingStatus', 'type', 'pingEnabled'], where, _count: { _all: true } }),
+      prisma.device.groupBy({ by: ['type'], where: { ...where, pingEnabled: true, createdAt: { gte: since } }, _count: { _all: true } }),
     ]);
-    const devices = { total: 0, online: 0, warning: 0, offline: 0, unknown: 0, watched: 0, watchedOffline: 0 };
+    const devices = { total: 0, online: 0, warning: 0, offline: 0, unknown: 0, watched: 0, watchedOffline: 0, turnedOff: 0 };
     for (const row of byState) {
       const n = row._count._all;
+      if (row.pingEnabled === false && row.type !== 'endpoint') { devices.turnedOff += n; continue; }
       devices.total += n;
       devices[row.pingStatus in devices ? row.pingStatus : 'unknown'] += n;
       if (row.type === 'endpoint') {

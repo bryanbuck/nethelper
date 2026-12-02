@@ -198,6 +198,44 @@ describe('create, update and list', () => {
   });
 });
 
+describe('ping turned off (network gear only)', () => {
+  const remote = { id: 's9', name: 'Remote switch', type: 'switch', ipAddress: '10.9.0.2', managementMode: 'cloud', cloudStatus: 'online', pingStatus: 'offline', consecutiveFailures: 4, pingEnabled: false };
+
+  test('bulk: only network gear whose setting differs; turning off clears its ping result and alert now', async () => {
+    mockPrisma.device.findMany.mockResolvedValueOnce([{ id: 's9' }]).mockResolvedValueOnce([remote]);
+    expect(await deviceService.setPingEnabled(['s9', 'p1'], false)).toEqual({ updated: 1 });
+    expect(mockPrisma.device.findMany.mock.calls[0][0].where).toEqual({ id: { in: ['s9', 'p1'] }, type: { not: 'endpoint' }, pingEnabled: true });
+    expect(mockPrisma.device.updateMany).toHaveBeenCalledWith({ where: { id: { in: ['s9'] } }, data: expect.objectContaining({ pingEnabled: false }) });
+    expect(mockPrisma.device.update).toHaveBeenCalledWith({ where: { id: 's9' }, data: expect.objectContaining({ pingStatus: null, consecutiveFailures: 0 }) });
+    expect(alertService.clear).toHaveBeenCalledWith('device.offline', { subjectKey: 's9', deviceId: 's9' });
+  });
+
+  test('bulk: turning on changes the flag only; the next sweep pings', async () => {
+    mockPrisma.device.findMany.mockResolvedValueOnce([{ id: 's9' }]);
+    expect(await deviceService.setPingEnabled(['s9'], true)).toEqual({ updated: 1 });
+    expect(mockPrisma.device.findMany.mock.calls[0][0].where.pingEnabled).toBe(false);
+    expect(mockPrisma.device.update).not.toHaveBeenCalled();
+    expect(alertService.clear).not.toHaveBeenCalled();
+  });
+
+  test('an edit that turns it off clears the device at once; a watched device keeps ping whatever the edit says', async () => {
+    mockPrisma.device.findUnique.mockResolvedValueOnce({ type: 'switch', alertWhenOffline: false, pingEnabled: true });
+    mockPrisma.device.update.mockResolvedValueOnce({ ...remote });
+    await deviceService.updateDevice('s9', { pingEnabled: false });
+    expect(mockPrisma.device.update).toHaveBeenLastCalledWith({ where: { id: 's9' }, data: expect.objectContaining({ pingStatus: null }) });
+
+    jest.clearAllMocks();
+    mockPrisma.device.findUnique.mockResolvedValueOnce({ type: 'endpoint', alertWhenOffline: false, pingEnabled: true });
+    await deviceService.updateDevice('p1', { pingEnabled: false });
+    expect(mockPrisma.device.update.mock.calls[0][0].data.pingEnabled).toBe(true);
+
+    await deviceService.createDevice({ name: 'cam', type: 'endpoint', ipAddress: '10.0.0.9', pingEnabled: false });
+    expect(mockPrisma.device.create.mock.calls.at(-1)[0].data.pingEnabled).toBeUndefined(); // the column's default, true
+    await deviceService.createDevice({ name: 'far', type: 'switch', ipAddress: '10.9.0.3', pingEnabled: false });
+    expect(mockPrisma.device.create.mock.calls.at(-1)[0].data.pingEnabled).toBe(false);
+  });
+});
+
 describe('offline alert', () => {
   const offline = (row) => {
     mockPrisma.device.findUnique.mockResolvedValue({ pingSuccessRate: 50, pingLastSeen: null });

@@ -167,6 +167,15 @@ class DeviceController {
     }
   }
 
+  async setPingEnabled(req, res, next) {
+    try {
+      const result = await deviceService.setPingEnabled(req.body.ids, req.body.enabled);
+      res.json({ success: true, data: result });
+    } catch (error) {
+      next(error);
+    }
+  }
+
   async createDevice(req, res, next) {
     try {
       // Only user-editable fields; status, metadata and the rest are system-owned.

@@ -31,7 +31,8 @@ export const DEVICE_EVENTS = {
   'address.changed': { label: 'Address changed', icon: 'mdi-ip-network-outline', color: 'info' },
   // A watched device turned up on another switch port (Port Identity)
   'connection.moved': { label: 'Moved to another port', icon: 'mdi-swap-horizontal', color: 'info' },
-  // Another device holds its address, so NetHelper stopped pinging it
+  // NetHelper stopped pinging it: another device holds its address, or
+  // (data.disabled) ping was turned off for the device
   'ping.unknown': { label: 'Not pinged: another device has its address', icon: 'mdi-lan-pending', color: 'medium-emphasis' },
 }
 
@@ -60,6 +61,7 @@ export function eventInfo(e) {
   if (e.type === 'connection.moved' && e.data?.to?.port) {
     return { ...info, label: `Moved to ${[e.data.to.switchName, e.data.to.port].filter(Boolean).join(' ')}` }
   }
+  if (e.type === 'ping.unknown' && e.data?.disabled) return { ...info, label: 'Not pinged: ping turned off' }
   if (e.type === 'cloud.removed') {
     const where = e.data?.integrationName || (e.data?.provider && cloudProviderLabel(e.data.provider))
     return where ? { ...info, label: `Removed from ${where}` } : info

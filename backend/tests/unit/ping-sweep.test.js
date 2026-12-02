@@ -274,10 +274,13 @@ describe('stats for System Status', () => {
         { pingStatus: 'offline', type: 'endpoint', _count: { _all: 30 } },
         { pingStatus: 'online', type: 'endpoint', _count: { _all: 25 } },
         { pingStatus: null, type: 'ap', _count: { _all: 5 } },
+        // Ping turned off: counted apart, never in the sweep's totals
+        { pingStatus: null, type: 'switch', pingEnabled: false, _count: { _all: 7 } },
       ])
       .mockResolvedValueOnce([{ type: 'endpoint', _count: { _all: 12 } }, { type: 'switch', _count: { _all: 3 } }]);
     const result = await pingMonitor.stats();
-    expect(result.devices).toEqual({ total: 100, online: 65, warning: 0, offline: 30, unknown: 5, watched: 55, watchedOffline: 30 });
+    expect(result.devices).toEqual({ total: 100, online: 65, warning: 0, offline: 30, unknown: 5, watched: 55, watchedOffline: 30, turnedOff: 7 });
+    expect(mockPrisma.device.groupBy.mock.calls[1][0].where.pingEnabled).toBe(true);
     expect(result.headroom).toEqual({ outageNormal: 150, outageFast: 2400, standingOffline: 600 });
     expect(result.standingOfflineMs).toBe(3000);
     expect(result.trend).toMatchObject({ added: 15, addedWatched: 12 });

@@ -203,6 +203,12 @@ model Device {
   cloudManagedSource    String? // switch-rest | central-group | manual (probe source, vocabulary unchanged from 5b)
   cloudManagedCheckedAt DateTime?
 
+  // false = the ping monitor leaves this device out (e.g. a remote cloud-managed
+  // device with no route from NetHelper): its status is its cloud's alone and
+  // the History tab's ping lane shows "not pinged". Network gear only; a
+  // watched device is always pinged.
+  pingEnabled Boolean @default(true)
+
   // Always-on live state watch (services/live/state-monitor.service.js):
   // port link/PoE changes become DeviceEvent rows. Read-only, so it is allowed
   // on cloud-managed devices too when they have an IP and a device credential.
