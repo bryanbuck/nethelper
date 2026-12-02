@@ -113,6 +113,12 @@ the description and VLAN attributes.
 loopback0 sources 10.15.20.20 / 10.15.20.25): `{ interfaces, vnis,
 tunnelEndpoints: { vxlan1 } }`, the three reads of `getVxlanState()`.
 
+`meraki-spec.json` is **spec-derived, not a live capture**: reply shapes from
+the examples in Cisco's Meraki Dashboard API OpenAPI spec (v1.76, read
+2026-11-10), with values made consistent across endpoints. The Meraki provider
+is a preview that has not met a live organization (`docs/MERAKI.md`); when it
+does, `probe-cloud.js` captures go in `meraki-live/` and this file is replaced.
+
 `ios-live/` holds **live** captures from a Catalyst WS-C3560E-24PD-S on IOS
 15.0(1)SE2 (2026-11-11, privilege-15 login; serials, MACs, names and IPs
 anonymised, port descriptions replaced): `show version`, `show inventory`, the

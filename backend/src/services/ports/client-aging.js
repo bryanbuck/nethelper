@@ -122,6 +122,17 @@ function summarizePorts(observed, { uplinkPorts = new Set(), apPorts = new Map()
   for (const [port, up] of linkUp) {
     if (!summary[port]) summary[port] = { label: port, macCount: 0, uplink: uplinkPorts.has(port), linkUp: up };
   }
+  // A port known from LLDP to lead to a switch or an AP, where this read saw
+  // no client: still that kind. A cloud read lists only ports with clients
+  // (a Meraki switch link carries none of its own), so without this the
+  // link between two switches showed as "idle" (live org, 2026-12-01).
+  for (const port of uplinkPorts) {
+    if (!summary[port]) summary[port] = { label: port, macCount: 0, uplink: true };
+  }
+  for (const [port, mac] of apPorts) {
+    const apMac = normalizeMac(mac);
+    if (!summary[port] && apMac) summary[port] = { label: port, macCount: 0, uplink: false, ap: apMac };
+  }
   return { clients, summary };
 }
 

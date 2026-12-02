@@ -415,6 +415,14 @@ describe('clientSourcePlan', () => {
     ]);
   });
 
+  it('the cloud source is not ready when the switch\'s cloud reports no wired clients', () => {
+    const meraki = { type: 'switch', vendor: 'cisco', platform: 'meraki', managementMode: 'cloud' };
+    expect(clientSourcePlan(meraki).sources).toEqual([{ source: 'cloud', ready: true, note: null }]); // unknown: tried
+    expect(clientSourcePlan(meraki, { cloudClients: { supported: true, label: 'Meraki' } }).sources[0].ready).toBe(true);
+    expect(clientSourcePlan(meraki, { cloudClients: { supported: false, label: 'Some Cloud' } }).sources)
+      .toEqual([{ source: 'cloud', ready: false, note: "Some Cloud doesn't report wired clients" }]);
+  });
+
   it('a cloud-managed AOS-S or Junos switch offers the SSH opt-in, and reads SSH once it is on', () => {
     const cloudAosS = { ...directAosS, managementMode: 'cloud' };
     expect(clientSourcePlan(cloudAosS, { hasCredential: true }).sshOptIn).toEqual({ available: true, enabled: false });

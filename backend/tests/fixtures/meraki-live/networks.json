@@ -1,0 +1,38 @@
+[
+  {
+    "id": "L_000002",
+    "organizationId": "100001",
+    "name": "Network 1",
+    "productTypes": [
+      "appliance",
+      "camera",
+      "sensor",
+      "switch",
+      "wireless"
+    ],
+    "timeZone": "UTC",
+    "tags": [],
+    "enrollmentString": null,
+    "url": "[anonymised]",
+    "notes": "",
+    "details": null,
+    "isBoundToConfigTemplate": false,
+    "isVirtual": false
+  },
+  {
+    "id": "N_000001",
+    "organizationId": "100001",
+    "name": "Network 2",
+    "productTypes": [
+      "systemsManager"
+    ],
+    "timeZone": "UTC",
+    "tags": [],
+    "enrollmentString": null,
+    "url": "[anonymised]",
+    "notes": "",
+    "details": null,
+    "isBoundToConfigTemplate": false,
+    "isVirtual": false
+  }
+]

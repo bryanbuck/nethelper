@@ -1,0 +1,648 @@
+[
+  {
+    "name": "Device 1",
+    "serial": "SN000002",
+    "mac": "5c:5b:35:00:00:05",
+    "network": {
+      "id": "L_000002",
+      "name": "Network 1"
+    },
+    "model": "MS220-8P",
+    "ports": [
+      {
+        "portId": "1",
+        "name": "Port name 21",
+        "interface": {
+          "name": null,
+          "switch": null,
+          "module": null,
+          "slot": null,
+          "subslot": null,
+          "number": null
+        },
+        "tags": [],
+        "enabled": true,
+        "poeEnabled": true,
+        "perpetualPoe": {
+          "enabled": false
+        },
+        "fastPoe": {
+          "enabled": false
+        },
+        "type": "trunk",
+        "vlan": 1,
+        "voiceVlan": 10,
+        "allowedVlans": "all",
+        "activeVlans": "1-4094",
+        "rstpEnabled": true,
+        "stpGuard": "disabled",
+        "linkNegotiation": "Auto negotiate",
+        "accessPolicyType": "Open"
+      },
+      {
+        "portId": "2",
+        "name": null,
+        "interface": {
+          "name": null,
+          "switch": null,
+          "module": null,
+          "slot": null,
+          "subslot": null,
+          "number": null
+        },
+        "tags": [],
+        "enabled": true,
+        "poeEnabled": true,
+        "perpetualPoe": {
+          "enabled": false
+        },
+        "fastPoe": {
+          "enabled": false
+        },
+        "type": "trunk",
+        "vlan": 1,
+        "voiceVlan": null,
+        "allowedVlans": "all",
+        "activeVlans": "1-4094",
+        "rstpEnabled": true,
+        "stpGuard": "disabled",
+        "linkNegotiation": "Auto negotiate",
+        "accessPolicyType": "Open"
+      },
+      {
+        "portId": "3",
+        "name": null,
+        "interface": {
+          "name": null,
+          "switch": null,
+          "module": null,
+          "slot": null,
+          "subslot": null,
+          "number": null
+        },
+        "tags": [],
+        "enabled": true,
+        "poeEnabled": true,
+        "perpetualPoe": {
+          "enabled": false
+        },
+        "fastPoe": {
+          "enabled": false
+        },
+        "type": "trunk",
+        "vlan": 1,
+        "voiceVlan": 10,
+        "allowedVlans": "all",
+        "activeVlans": "1-4094",
+        "rstpEnabled": true,
+        "stpGuard": "disabled",
+        "linkNegotiation": "Auto negotiate",
+        "accessPolicyType": "Open"
+      },
+      {
+        "portId": "4",
+        "name": null,
+        "interface": {
+          "name": null,
+          "switch": null,
+          "module": null,
+          "slot": null,
+          "subslot": null,
+          "number": null
+        },
+        "tags": [],
+        "enabled": true,
+        "poeEnabled": true,
+        "perpetualPoe": {
+          "enabled": false
+        },
+        "fastPoe": {
+          "enabled": false
+        },
+        "type": "trunk",
+        "vlan": 1,
+        "voiceVlan": 10,
+        "allowedVlans": "all",
+        "activeVlans": "1-4094",
+        "rstpEnabled": true,
+        "stpGuard": "disabled",
+        "linkNegotiation": "Auto negotiate",
+        "accessPolicyType": "Open"
+      },
+      {
+        "portId": "5",
+        "name": null,
+        "interface": {
+          "name": null,
+          "switch": null,
+          "module": null,
+          "slot": null,
+          "subslot": null,
+          "number": null
+        },
+        "tags": [
+          "tag-1"
+        ],
+        "enabled": true,
+        "poeEnabled": true,
+        "perpetualPoe": {
+          "enabled": false
+        },
+        "fastPoe": {
+          "enabled": false
+        },
+        "type": "trunk",
+        "vlan": 1,
+        "voiceVlan": null,
+        "allowedVlans": "all",
+        "activeVlans": "1-4094",
+        "rstpEnabled": true,
+        "stpGuard": "disabled",
+        "linkNegotiation": "Auto negotiate",
+        "accessPolicyType": "Open"
+      },
+      {
+        "portId": "6",
+        "name": null,
+        "interface": {
+          "name": null,
+          "switch": null,
+          "module": null,
+          "slot": null,
+          "subslot": null,
+          "number": null
+        },
+        "tags": [
+          "tag-1"
+        ],
+        "enabled": true,
+        "poeEnabled": true,
+        "perpetualPoe": {
+          "enabled": false
+        },
+        "fastPoe": {
+          "enabled": false
+        },
+        "type": "trunk",
+        "vlan": 1,
+        "voiceVlan": null,
+        "allowedVlans": "all",
+        "activeVlans": "1-4094",
+        "rstpEnabled": true,
+        "stpGuard": "disabled",
+        "linkNegotiation": "Auto negotiate",
+        "accessPolicyType": "Open"
+      },
+      {
+        "portId": "7",
+        "name": "Port name 27",
+        "interface": {
+          "name": null,
+          "switch": null,
+          "module": null,
+          "slot": null,
+          "subslot": null,
+          "number": null
+        },
+        "tags": [],
+        "enabled": true,
+        "poeEnabled": true,
+        "perpetualPoe": {
+          "enabled": false
+        },
+        "fastPoe": {
+          "enabled": false
+        },
+        "type": "trunk",
+        "vlan": 1,
+        "voiceVlan": null,
+        "allowedVlans": "all",
+        "activeVlans": "1-4094",
+        "rstpEnabled": true,
+        "stpGuard": "disabled",
+        "linkNegotiation": "Auto negotiate",
+        "accessPolicyType": "Open"
+      },
+      {
+        "portId": "8",
+        "name": "Port name 28",
+        "interface": {
+          "name": null,
+          "switch": null,
+          "module": null,
+          "slot": null,
+          "subslot": null,
+          "number": null
+        },
+        "tags": [
+          "tag-2"
+        ],
+        "enabled": true,
+        "poeEnabled": true,
+        "perpetualPoe": {
+          "enabled": false
+        },
+        "fastPoe": {
+          "enabled": false
+        },
+        "type": "access",
+        "vlan": 1,
+        "voiceVlan": null,
+        "allowedVlans": "all",
+        "activeVlans": "1-4094",
+        "rstpEnabled": true,
+        "stpGuard": "disabled",
+        "linkNegotiation": "Auto negotiate",
+        "accessPolicyType": "Open"
+      },
+      {
+        "portId": "9",
+        "name": null,
+        "interface": {
+          "name": null,
+          "switch": null,
+          "module": null,
+          "slot": null,
+          "subslot": null,
+          "number": null
+        },
+        "tags": [
+          "tag-1"
+        ],
+        "enabled": true,
+        "poeEnabled": false,
+        "perpetualPoe": {
+          "enabled": false
+        },
+        "fastPoe": {
+          "enabled": false
+        },
+        "type": "trunk",
+        "vlan": 1,
+        "voiceVlan": null,
+        "allowedVlans": "all",
+        "activeVlans": "1-4094",
+        "rstpEnabled": true,
+        "stpGuard": "disabled",
+        "linkNegotiation": "Auto negotiate",
+        "accessPolicyType": "Open"
+      },
+      {
+        "portId": "10",
+        "name": null,
+        "interface": {
+          "name": null,
+          "switch": null,
+          "module": null,
+          "slot": null,
+          "subslot": null,
+          "number": null
+        },
+        "tags": [
+          "tag-1"
+        ],
+        "enabled": true,
+        "poeEnabled": false,
+        "perpetualPoe": {
+          "enabled": false
+        },
+        "fastPoe": {
+          "enabled": false
+        },
+        "type": "trunk",
+        "vlan": 1,
+        "voiceVlan": null,
+        "allowedVlans": "all",
+        "activeVlans": "1-4094",
+        "rstpEnabled": true,
+        "stpGuard": "disabled",
+        "linkNegotiation": "Auto negotiate",
+        "accessPolicyType": "Open"
+      }
+    ]
+  },
+  {
+    "name": "Device 2",
+    "serial": "SN000003",
+    "mac": "5c:5b:35:00:00:02",
+    "network": {
+      "id": "L_000002",
+      "name": "Network 1"
+    },
+    "model": "MS220-8P",
+    "ports": [
+      {
+        "portId": "1",
+        "name": "Port name 11",
+        "interface": {
+          "name": null,
+          "switch": null,
+          "module": null,
+          "slot": null,
+          "subslot": null,
+          "number": null
+        },
+        "tags": [
+          "tag-2"
+        ],
+        "enabled": true,
+        "poeEnabled": true,
+        "perpetualPoe": {
+          "enabled": false
+        },
+        "fastPoe": {
+          "enabled": false
+        },
+        "type": "trunk",
+        "vlan": 1,
+        "voiceVlan": 10,
+        "allowedVlans": "all",
+        "activeVlans": "1-4094",
+        "rstpEnabled": true,
+        "stpGuard": "disabled",
+        "linkNegotiation": "Auto negotiate",
+        "accessPolicyType": "Open"
+      },
+      {
+        "portId": "2",
+        "name": null,
+        "interface": {
+          "name": null,
+          "switch": null,
+          "module": null,
+          "slot": null,
+          "subslot": null,
+          "number": null
+        },
+        "tags": [
+          "tag-2"
+        ],
+        "enabled": true,
+        "poeEnabled": true,
+        "perpetualPoe": {
+          "enabled": false
+        },
+        "fastPoe": {
+          "enabled": false
+        },
+        "type": "access",
+        "vlan": 2,
+        "voiceVlan": null,
+        "allowedVlans": "all",
+        "activeVlans": "1-4094",
+        "rstpEnabled": true,
+        "stpGuard": "disabled",
+        "linkNegotiation": "Auto negotiate",
+        "accessPolicyType": "Open"
+      },
+      {
+        "portId": "3",
+        "name": null,
+        "interface": {
+          "name": null,
+          "switch": null,
+          "module": null,
+          "slot": null,
+          "subslot": null,
+          "number": null
+        },
+        "tags": [
+          "tag-2"
+        ],
+        "enabled": true,
+        "poeEnabled": true,
+        "perpetualPoe": {
+          "enabled": false
+        },
+        "fastPoe": {
+          "enabled": false
+        },
+        "type": "access",
+        "vlan": 2,
+        "voiceVlan": null,
+        "allowedVlans": "all",
+        "activeVlans": "1-4094",
+        "rstpEnabled": true,
+        "stpGuard": "disabled",
+        "linkNegotiation": "Auto negotiate",
+        "accessPolicyType": "Open"
+      },
+      {
+        "portId": "4",
+        "name": null,
+        "interface": {
+          "name": null,
+          "switch": null,
+          "module": null,
+          "slot": null,
+          "subslot": null,
+          "number": null
+        },
+        "tags": [],
+        "enabled": true,
+        "poeEnabled": true,
+        "perpetualPoe": {
+          "enabled": false
+        },
+        "fastPoe": {
+          "enabled": false
+        },
+        "type": "access",
+        "vlan": 2,
+        "voiceVlan": null,
+        "allowedVlans": "all",
+        "activeVlans": "1-4094",
+        "rstpEnabled": true,
+        "stpGuard": "disabled",
+        "linkNegotiation": "Auto negotiate",
+        "accessPolicyType": "Open"
+      },
+      {
+        "portId": "5",
+        "name": null,
+        "interface": {
+          "name": null,
+          "switch": null,
+          "module": null,
+          "slot": null,
+          "subslot": null,
+          "number": null
+        },
+        "tags": [],
+        "enabled": true,
+        "poeEnabled": true,
+        "perpetualPoe": {
+          "enabled": false
+        },
+        "fastPoe": {
+          "enabled": false
+        },
+        "type": "access",
+        "vlan": 2,
+        "voiceVlan": null,
+        "allowedVlans": "all",
+        "activeVlans": "1-4094",
+        "rstpEnabled": true,
+        "stpGuard": "disabled",
+        "linkNegotiation": "Auto negotiate",
+        "accessPolicyType": "Open"
+      },
+      {
+        "portId": "6",
+        "name": null,
+        "interface": {
+          "name": null,
+          "switch": null,
+          "module": null,
+          "slot": null,
+          "subslot": null,
+          "number": null
+        },
+        "tags": [],
+        "enabled": true,
+        "poeEnabled": true,
+        "perpetualPoe": {
+          "enabled": false
+        },
+        "fastPoe": {
+          "enabled": false
+        },
+        "type": "access",
+        "vlan": 2,
+        "voiceVlan": null,
+        "allowedVlans": "all",
+        "activeVlans": "1-4094",
+        "rstpEnabled": true,
+        "stpGuard": "disabled",
+        "linkNegotiation": "Auto negotiate",
+        "accessPolicyType": "Open"
+      },
+      {
+        "portId": "7",
+        "name": null,
+        "interface": {
+          "name": null,
+          "switch": null,
+          "module": null,
+          "slot": null,
+          "subslot": null,
+          "number": null
+        },
+        "tags": [],
+        "enabled": true,
+        "poeEnabled": true,
+        "perpetualPoe": {
+          "enabled": false
+        },
+        "fastPoe": {
+          "enabled": false
+        },
+        "type": "access",
+        "vlan": 2,
+        "voiceVlan": null,
+        "allowedVlans": "all",
+        "activeVlans": "1-4094",
+        "rstpEnabled": true,
+        "stpGuard": "disabled",
+        "linkNegotiation": "Auto negotiate",
+        "accessPolicyType": "Open"
+      },
+      {
+        "portId": "8",
+        "name": null,
+        "interface": {
+          "name": null,
+          "switch": null,
+          "module": null,
+          "slot": null,
+          "subslot": null,
+          "number": null
+        },
+        "tags": [
+          "tag-2"
+        ],
+        "enabled": true,
+        "poeEnabled": true,
+        "perpetualPoe": {
+          "enabled": false
+        },
+        "fastPoe": {
+          "enabled": false
+        },
+        "type": "access",
+        "vlan": 2,
+        "voiceVlan": null,
+        "allowedVlans": "all",
+        "activeVlans": "1-4094",
+        "rstpEnabled": true,
+        "stpGuard": "disabled",
+        "linkNegotiation": "Auto negotiate",
+        "accessPolicyType": "Open"
+      },
+      {
+        "portId": "9",
+        "name": null,
+        "interface": {
+          "name": null,
+          "switch": null,
+          "module": null,
+          "slot": null,
+          "subslot": null,
+          "number": null
+        },
+        "tags": [
+          "tag-1"
+        ],
+        "enabled": true,
+        "poeEnabled": false,
+        "perpetualPoe": {
+          "enabled": false
+        },
+        "fastPoe": {
+          "enabled": false
+        },
+        "type": "trunk",
+        "vlan": 1,
+        "voiceVlan": null,
+        "allowedVlans": "all",
+        "activeVlans": "1-4094",
+        "rstpEnabled": true,
+        "stpGuard": "disabled",
+        "linkNegotiation": "Auto negotiate",
+        "accessPolicyType": "Open"
+      },
+      {
+        "portId": "10",
+        "name": null,
+        "interface": {
+          "name": null,
+          "switch": null,
+          "module": null,
+          "slot": null,
+          "subslot": null,
+          "number": null
+        },
+        "tags": [
+          "tag-1"
+        ],
+        "enabled": true,
+        "poeEnabled": false,
+        "perpetualPoe": {
+          "enabled": false
+        },
+        "fastPoe": {
+          "enabled": false
+        },
+        "type": "trunk",
+        "vlan": 1,
+        "voiceVlan": null,
+        "allowedVlans": "all",
+        "activeVlans": "1-4094",
+        "rstpEnabled": true,
+        "stpGuard": "disabled",
+        "linkNegotiation": "Auto negotiate",
+        "accessPolicyType": "Open"
+      }
+    ]
+  }
+]

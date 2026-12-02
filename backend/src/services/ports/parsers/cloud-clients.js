@@ -1,13 +1,14 @@
 /**
  * Port Identity: wired clients as the clouds report them (live shapes,
- * 2026-11-10; fixtures central-live/clients.json, mist-live/wired-clients-search.json).
+ * 2026-11-10; fixtures central-live/clients.json, mist-live/wired-clients-search.json;
+ * Meraki from Cisco's spec only, tests/fixtures/meraki-spec.json).
  *
  * Both return the same observation shape, keyed to their switch:
  *   { switch: { serial?, mac? }, port, mac, ip, hostname, username, vendor,
  *     vlan, profile, sources, present, seenAt, firstSeen }
  *
  * `present` is the cloud's own view: Central `status` Connected; Mist a
- * `when` inside the read window. A cloud listing is not proof the client is
+ * `when` inside the read window; Meraki a `lastSeen` inside it. A cloud listing is not proof the client is
  * there now (Mist kept listing an offline switch's client for days; Central
  * called clients "Disconnected" that were still in the switch's MAC table),
  * so the collector prefers the switch's own table when it can read it.
@@ -118,6 +119,49 @@ function parseMistWiredClients(results, since) {
   return out;
 }
 
+/**
+ * Meraki `GET /networks/:id/clients` items -> wired observations, keyed to
+ * the switch the client was last seen on (`recentDeviceSerial`). SPEC-DERIVED
+ * (OpenAPI v1.76): not yet checked against a live organization.
+ * @param items  every network's clients
+ * @param since  start of the read window: a later `lastSeen` counts as present
+ */
+function parseMerakiWiredClients(items, since) {
+  const out = [];
+  const sinceMs = since ? new Date(since).getTime() : 0;
+  for (const item of items || []) {
+    if (String(item?.recentDeviceConnection || '').toLowerCase() === 'wireless' || item?.ssid) continue;
+    const mac = normalizeMac(item?.mac);
+    const port = item.switchport === null || item.switchport === undefined || item.switchport === '' ? null : String(item.switchport);
+    if (!mac || !port || !item.recentDeviceSerial) continue;
+    const seenAt = date(item.lastSeen);
+    const random = isRandomMac(mac);
+    const profile = {
+      category: item.deviceTypePrediction || null,
+      os: item.os || null,
+      vendor: item.manufacturer || null,
+      source: 'Cisco Meraki',
+    };
+    out.push({
+      switch: { serial: item.recentDeviceSerial, mac: normalizeMac(item.recentDeviceMac), name: item.recentDeviceName || null },
+      port,
+      mac,
+      ip: /^\d{1,3}(\.\d{1,3}){3}$/.test(item.ip || '') ? item.ip : null,
+      // `description` is the client's hostname unless an admin renamed it.
+      hostname: cleanName(item.description),
+      username: cleanName(item.user),
+      vendor: random ? null : (item.manufacturer || null),
+      vlan: vlanNumber(item.vlan),
+      profile: Object.values(profile).filter(Boolean).length > 1 ? profile : null,
+      sources: ['cloud-wired'],
+      present: !!seenAt && seenAt.getTime() >= sinceMs && String(item.status || '').toLowerCase() !== 'offline',
+      seenAt,
+      firstSeen: date(item.firstSeen),
+    });
+  }
+  return out;
+}
+
 module.exports = {
-  parseCentralWiredClients, parseMistWiredClients, cleanName, isRandomMac,
+  parseCentralWiredClients, parseMistWiredClients, parseMerakiWiredClients, cleanName, isRandomMac,
 };

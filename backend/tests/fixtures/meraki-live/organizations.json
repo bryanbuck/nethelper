@@ -1,0 +1,31 @@
+[
+  {
+    "id": "100001",
+    "name": "Org 1",
+    "url": "[anonymised]",
+    "samlConsumerUrls": null,
+    "samlConsumerUrl": null,
+    "api": {
+      "enabled": true
+    },
+    "licensing": {
+      "model": "co-term"
+    },
+    "cloud": {
+      "region": {
+        "name": "North America",
+        "host": {
+          "name": "United States"
+        }
+      }
+    },
+    "management": {
+      "details": [
+        {
+          "name": "customer number",
+          "value": "[anonymised]"
+        }
+      ]
+    }
+  }
+]

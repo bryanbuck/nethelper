@@ -59,7 +59,7 @@ class PortController {
         const where = portClientService.collection.reason === 'server' ? 'on the server (PORT_CLIENTS_ENABLED)' : 'in Settings';
         return res.status(400).json({ success: false, error: `Client collection is turned off ${where}` });
       }
-      const plan = portView.sourcePlan(device);
+      const plan = await portView.sourcePlan(device);
       if (!plan.supported) {
         return res.status(400).json({ success: false, error: `NetHelper can't read connected devices from ${plan.platform || 'this'} switches yet` });
       }

@@ -73,6 +73,14 @@ describe('summarizePorts', () => {
     const { summary } = summarizePorts([], { linkUp: new Map([['1/1/7', false]]) });
     expect(summary['1/1/7']).toEqual({ label: '1/1/7', macCount: 0, uplink: false, linkUp: false });
   });
+
+  it('keeps an LLDP uplink or AP port with no client this read (a cloud read lists only ports with clients)', () => {
+    const { summary } = summarizePorts([], { uplinkPorts: new Set(['2']), apPorts: new Map([['3', MAC_A]]) });
+    expect(summary['2']).toEqual({ label: '2', macCount: 0, uplink: true });
+    expect(summary['3']).toEqual({ label: '3', macCount: 0, uplink: false, ap: MAC_A });
+    expect(derivePortKind({ summary: summary['2'] }).kind).toBe('uplink');
+    expect(derivePortKind({ summary: summary['3'] }).kind).toBe('ap');
+  });
 });
 
 describe('applyRead', () => {

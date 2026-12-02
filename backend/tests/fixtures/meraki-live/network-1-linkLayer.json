@@ -1,0 +1,296 @@
+{
+  "nodes": [
+    {
+      "derivedId": "unknown-900000000000123-1",
+      "mac": null,
+      "type": "unknown",
+      "root": true
+    },
+    {
+      "derivedId": "900000000000123",
+      "mac": "5c:5b:35:00:00:05",
+      "type": "device",
+      "root": false,
+      "device": {
+        "serial": "SN000002",
+        "name": "Device 1",
+        "model": "MS220-8P",
+        "productType": "switch",
+        "status": "online",
+        "lastReportedAt": "2026-01-01T00:00:00Z",
+        "clients": {
+          "counts": {
+            "total": 0
+          }
+        },
+        "switch": {
+          "ports": {
+            "counts": {
+              "byStatus": {
+                "active": 4
+              }
+            }
+          }
+        },
+        "uplinks": [
+          {
+            "vlanId": 1
+          }
+        ]
+      }
+    },
+    {
+      "derivedId": "900000000000124",
+      "mac": "5c:5b:35:00:00:02",
+      "type": "device",
+      "root": false,
+      "device": {
+        "serial": "SN000003",
+        "name": "Device 2",
+        "model": "MS220-8P",
+        "productType": "switch",
+        "status": "online",
+        "lastReportedAt": "2026-01-01T00:00:00Z",
+        "clients": {
+          "counts": {
+            "total": 0
+          }
+        },
+        "switch": {
+          "ports": {
+            "counts": {
+              "byStatus": {
+                "active": 4
+              }
+            }
+          }
+        },
+        "uplinks": [
+          {
+            "vlanId": 1
+          }
+        ]
+      }
+    },
+    {
+      "derivedId": "900000000000125",
+      "mac": "5c:5b:35:00:00:03",
+      "type": "device",
+      "root": false,
+      "device": {
+        "serial": "SN000005",
+        "name": "Device 5",
+        "model": "MR44",
+        "productType": "wireless",
+        "status": "online",
+        "lastReportedAt": "2026-01-01T00:00:00Z",
+        "clients": {
+          "counts": {
+            "total": 0
+          }
+        },
+        "uplinks": [
+          {
+            "vlanId": 0
+          }
+        ]
+      }
+    },
+    {
+      "derivedId": "900000000000126",
+      "mac": "5c:5b:35:00:00:04",
+      "type": "device",
+      "root": false,
+      "device": {
+        "serial": "SN000004",
+        "name": "Device 4",
+        "model": "MR44",
+        "productType": "wireless",
+        "status": "online",
+        "lastReportedAt": "2026-01-01T00:00:00Z",
+        "clients": {
+          "counts": {
+            "total": 0
+          }
+        },
+        "uplinks": [
+          {
+            "vlanId": 0
+          }
+        ]
+      }
+    }
+  ],
+  "links": [
+    {
+      "ends": [
+        {
+          "node": {
+            "derivedId": "unknown-900000000000123-1",
+            "type": "unknown"
+          },
+          "direction": "downstream",
+          "discovered": {
+            "lldp": null,
+            "cdp": null
+          }
+        },
+        {
+          "node": {
+            "derivedId": "900000000000123",
+            "type": "device"
+          },
+          "direction": "upstream",
+          "device": {
+            "serial": "SN000002",
+            "name": "Device 1"
+          },
+          "discovered": null
+        }
+      ],
+      "lastReportedAt": null
+    },
+    {
+      "ends": [
+        {
+          "node": {
+            "derivedId": "900000000000123",
+            "type": "device"
+          },
+          "direction": "downstream",
+          "device": {
+            "serial": "SN000002",
+            "name": "Device 1"
+          },
+          "discovered": {
+            "lldp": {
+              "portId": "Port 2",
+              "portDescription": "Port 2"
+            },
+            "cdp": {
+              "portId": "Port 2",
+              "nativeVlan": 1
+            }
+          }
+        },
+        {
+          "node": {
+            "derivedId": "900000000000124",
+            "type": "device"
+          },
+          "direction": "upstream",
+          "device": {
+            "serial": "SN000003",
+            "name": "Device 2"
+          },
+          "discovered": {
+            "lldp": {
+              "portId": "Port 1",
+              "portDescription": "Port 1"
+            },
+            "cdp": {
+              "portId": "Port 1",
+              "nativeVlan": 1
+            }
+          }
+        }
+      ],
+      "lastReportedAt": "2026-01-01T00:00:00Z"
+    },
+    {
+      "ends": [
+        {
+          "node": {
+            "derivedId": "900000000000123",
+            "type": "device"
+          },
+          "direction": "downstream",
+          "device": {
+            "serial": "SN000002",
+            "name": "Device 1"
+          },
+          "discovered": {
+            "lldp": {
+              "portId": "Port 3",
+              "portDescription": "Port 3"
+            },
+            "cdp": {
+              "portId": "Port 3",
+              "nativeVlan": 1
+            }
+          }
+        },
+        {
+          "node": {
+            "derivedId": "900000000000125",
+            "type": "device"
+          },
+          "direction": "upstream",
+          "device": {
+            "serial": "SN000005",
+            "name": "Device 5"
+          },
+          "discovered": {
+            "lldp": {
+              "portId": "Port 0",
+              "portDescription": "eth0"
+            },
+            "cdp": {
+              "portId": "Port 0",
+              "nativeVlan": null
+            }
+          }
+        }
+      ],
+      "lastReportedAt": "2026-01-01T00:00:00Z"
+    },
+    {
+      "ends": [
+        {
+          "node": {
+            "derivedId": "900000000000123",
+            "type": "device"
+          },
+          "direction": "downstream",
+          "device": {
+            "serial": "SN000002",
+            "name": "Device 1"
+          },
+          "discovered": {
+            "lldp": {
+              "portId": "Port 4",
+              "portDescription": "Port 4"
+            },
+            "cdp": {
+              "portId": "Port 4",
+              "nativeVlan": 1
+            }
+          }
+        },
+        {
+          "node": {
+            "derivedId": "900000000000126",
+            "type": "device"
+          },
+          "direction": "upstream",
+          "device": {
+            "serial": "SN000004",
+            "name": "Device 4"
+          },
+          "discovered": {
+            "lldp": {
+              "portId": "Port 0",
+              "portDescription": "eth0"
+            },
+            "cdp": {
+              "portId": "Port 0",
+              "nativeVlan": null
+            }
+          }
+        }
+      ],
+      "lastReportedAt": "2026-01-01T00:00:00Z"
+    }
+  ],
+  "errors": []
+}

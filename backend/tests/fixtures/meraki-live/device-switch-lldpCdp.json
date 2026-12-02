@@ -1,0 +1,81 @@
+{
+  "ports": {
+    "2": {
+      "cdp": {
+        "sourcePort": "2",
+        "platform": "MS220-8P",
+        "deviceId": "5c5b35000002",
+        "address": "[anonymised]",
+        "portId": "Port 1",
+        "nativeVlan": 1,
+        "version": "1",
+        "capabilities": "Switch"
+      },
+      "lldp": {
+        "sourcePort": "2",
+        "systemName": "Meraki MS220-8P - Device 2",
+        "systemDescription": "Meraki MS220-8P Cloud Managed PoE Switch",
+        "chassisId": "5c:5b:35:00:00:02",
+        "managementVlan": 1,
+        "portVlan": 1,
+        "managementAddress": "10.20.30.20",
+        "portId": "1",
+        "portDescription": "Port 1",
+        "systemCapabilities": "S-VLAN Component of a VLAN Bridge"
+      },
+      "deviceMac": "5c:5b:35:00:00:02",
+      "device": {
+        "url": "[anonymised]"
+      }
+    },
+    "3": {
+      "cdp": {
+        "sourcePort": "3",
+        "platform": "Meraki MR44 Cloud Managed AP",
+        "deviceId": "5c5b35000003",
+        "address": "[anonymised]",
+        "portId": "Port 0",
+        "version": "1",
+        "capabilities": "Router, Switch"
+      },
+      "lldp": {
+        "sourcePort": "3",
+        "systemName": "Meraki MR44 - Device 5",
+        "systemDescription": "Meraki MR44 Cloud Managed AP",
+        "chassisId": "5c:5b:35:00:00:03",
+        "portId": "0",
+        "portDescription": "eth0",
+        "systemCapabilities": "Two-port MAC Relay"
+      },
+      "deviceMac": "5c:5b:35:00:00:03",
+      "device": {
+        "url": "[anonymised]"
+      }
+    },
+    "4": {
+      "cdp": {
+        "sourcePort": "4",
+        "platform": "Meraki MR44 Cloud Managed AP",
+        "deviceId": "5c5b35000004",
+        "address": "[anonymised]",
+        "portId": "Port 0",
+        "version": "1",
+        "capabilities": "Router, Switch"
+      },
+      "lldp": {
+        "sourcePort": "4",
+        "systemName": "Meraki MR44 - Device 4",
+        "systemDescription": "Meraki MR44 Cloud Managed AP",
+        "chassisId": "5c:5b:35:00:00:04",
+        "portId": "0",
+        "portDescription": "eth0",
+        "systemCapabilities": "Two-port MAC Relay"
+      },
+      "deviceMac": "5c:5b:35:00:00:04",
+      "device": {
+        "url": "[anonymised]"
+      }
+    }
+  },
+  "sourceMac": "5c:5b:35:00:00:05"
+}

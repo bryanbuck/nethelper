@@ -19,11 +19,14 @@ const SSH_READERS = new Set(['aos-s', 'ios-xe', 'junos']);
  * (AOS-S, IOS; Junos only when NETCONF is off), `cloud`.
  * @param device         Device row (type, vendor, platform, model, managementMode, ipAddress)
  * @param hasCredential  a device credential is linked
+ * @param cloudClients   whether the switch's cloud reports wired clients
+ *                       (provider capability `wired-clients`): `{ supported, label }`,
+ *                       or null when not known (the cloud source is then tried)
  * `sshOptIn`: { available, enabled } for a cloud-managed switch whose
  * platform has an SSH reader (Device.sshClientReads), else null.
  * @returns {{ supported: boolean, platform: string|null, sources: { source, ready, note }[], sshOptIn }}
  */
-function clientSourcePlan(device, { hasCredential = false } = {}) {
+function clientSourcePlan(device, { hasCredential = false, cloudClients = null } = {}) {
   const transports = resolveTransport(device, 'clients');
   const platform = detectPlatform(device) || null;
   const applies = sshClientReadsApplies(device) && SSH_READERS.has(platform);
@@ -33,7 +36,11 @@ function clientSourcePlan(device, { hasCredential = false } = {}) {
   const sources = [];
   for (const transport of transports) {
     if (transport === 'cloud') {
-      sources.push({ source: 'cloud', ready: true, note: null });
+      if (cloudClients && cloudClients.supported === false) {
+        sources.push({ source: 'cloud', ready: false, note: `${cloudClients.label || 'its cloud'} doesn't report wired clients` });
+      } else {
+        sources.push({ source: 'cloud', ready: true, note: null });
+      }
       continue;
     }
     const hasReader = transport === 'device-rest'

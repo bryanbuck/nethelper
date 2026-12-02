@@ -1,0 +1,66 @@
+[
+  {
+    "id": "900000000000001",
+    "categoryType": "configuration",
+    "network": {
+      "id": "N_000001",
+      "name": "Network 2",
+      "url": "[anonymised]"
+    },
+    "startedAt": "2026-01-01T00:00:00Z",
+    "dismissedAt": null,
+    "resolvedAt": null,
+    "expiresAt": "2026-02-01T00:00:00Z",
+    "deviceType": null,
+    "type": "insecure_sm_networks_disabled_enrollment_auth_alert",
+    "title": "Endpoint management - Enrollment Auth Disabled",
+    "description": null,
+    "severity": "warning",
+    "cursor": "900000000000001",
+    "scope": {
+      "devices": [],
+      "applications": [],
+      "peers": [],
+      "others": []
+    },
+    "schemaVersion": "org-alert-api"
+  },
+  {
+    "id": "900000000000002",
+    "categoryType": "connectivity",
+    "network": {
+      "id": "L_000002",
+      "name": "Network 1",
+      "url": "[anonymised]"
+    },
+    "startedAt": "2026-01-01T00:00:00Z",
+    "dismissedAt": null,
+    "resolvedAt": null,
+    "expiresAt": null,
+    "deviceType": "MR",
+    "type": "unreachable",
+    "title": "Unreachable device",
+    "description": "Unreachable for over 2 years - <a href='https://documentation.meraki.com/General_Administration/Cross-Platform_Content/Alerts_and_Notifications/Dashboard_Alerts_-_Connectivity_Issues#Unreachable_device(s)' target='_blank'>How to resolve this error</a>",
+    "severity": "warning",
+    "cursor": "900000000000002",
+    "scope": {
+      "devices": [
+        {
+          "nodeId": 900000000000003,
+          "mac": "5c:5b:35:00:00:01",
+          "name": "Device 3",
+          "productType": "wireless",
+          "serial": "SN000001",
+          "url": "[anonymised]",
+          "tags": [
+            "recently-added"
+          ]
+        }
+      ],
+      "applications": [],
+      "peers": [],
+      "others": []
+    },
+    "schemaVersion": "org-alert-api"
+  }
+]

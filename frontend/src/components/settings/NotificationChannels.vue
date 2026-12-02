@@ -8,7 +8,7 @@
         <p class="text-body-2 text-medium-emphasis mb-0">
           Send alerts outside the app, by email or to a webhook (Slack, Teams, or anything that takes a JSON POST).
           Each channel gets one message when a matching alert opens and one when it resolves; repeats of an open
-          alert don't send again. A channel can also send the alarms Aruba Central and Juniper Mist raise themselves.
+          alert don't send again. A channel can also send the alarms your clouds (Aruba Central, Juniper Mist, Cisco Meraki) raise themselves.
         </p>
       </div>
       <v-btn color="primary" prepend-icon="mdi-plus" class="ml-sm-2" @click="openEditor(null)">Add channel</v-btn>
@@ -212,7 +212,7 @@
               class="mt-4"
             />
             <div class="text-caption text-medium-emphasis mb-2">
-              Alarms Aruba Central or Juniper Mist raise themselves (for example Central's Port Flap), once when
+              Alarms your clouds raise themselves (for example Central's Port Flap), once when
               raised and once when they clear. The severity above applies. Acknowledge and clear them in the cloud.
             </div>
             <v-combobox

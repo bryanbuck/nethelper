@@ -1,0 +1,59 @@
+[
+  {
+    "mac": "5c:5b:35:00:00:05",
+    "name": "Device 1",
+    "network": {
+      "id": "L_000002"
+    },
+    "productType": "switch",
+    "serial": "SN000002",
+    "status": "online",
+    "tags": []
+  },
+  {
+    "mac": "5c:5b:35:00:00:02",
+    "name": "Device 2",
+    "network": {
+      "id": "L_000002"
+    },
+    "productType": "switch",
+    "serial": "SN000003",
+    "status": "online",
+    "tags": []
+  },
+  {
+    "mac": "5c:5b:35:00:00:01",
+    "name": "Device 3",
+    "network": {
+      "id": "L_000002"
+    },
+    "productType": "wireless",
+    "serial": "SN000001",
+    "status": "dormant",
+    "tags": [
+      "recently-added"
+    ]
+  },
+  {
+    "mac": "5c:5b:35:00:00:04",
+    "name": "Device 4",
+    "network": {
+      "id": "L_000002"
+    },
+    "productType": "wireless",
+    "serial": "SN000004",
+    "status": "online",
+    "tags": []
+  },
+  {
+    "mac": "5c:5b:35:00:00:03",
+    "name": "Device 5",
+    "network": {
+      "id": "L_000002"
+    },
+    "productType": "wireless",
+    "serial": "SN000005",
+    "status": "online",
+    "tags": []
+  }
+]

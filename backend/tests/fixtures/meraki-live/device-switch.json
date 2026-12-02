@@ -1,0 +1,17 @@
+{
+  "lat": 0,
+  "lng": 0,
+  "address": "Address",
+  "serial": "SN000002",
+  "mac": "5c:5b:35:00:00:05",
+  "lanIp": "10.20.30.21",
+  "url": "[anonymised]",
+  "networkId": "L_000002",
+  "tags": [],
+  "name": "Device 1",
+  "details": [],
+  "model": "MS220-8P",
+  "switchProfileId": null,
+  "firmware": "switch-17-2-2",
+  "floorPlanId": null
+}
