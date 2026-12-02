@@ -58,7 +58,7 @@ Deferred past 0.9.0 (decided 2026-11-09):
 **Major-feature targets** (decided 2026-11-12; the version is the earliest, not a promise):
 | Version | Feature | Where |
 |---|---|---|
-| 0.9.2 | Not chosen yet. Cisco Meraki (preview) merged 2026-12-01 for the next beta. Port Identity for Junos/AOS-S/IOS with its Settings toggle was built 2026-11-12 for the next beta; watched devices (ping-only non-network devices) built 2026-11-13 | items 19, 21 |
+| 0.9.2 | Not chosen yet. Cisco Meraki (preview) merged 2026-12-01 for the next beta. Chosen 2026-11-30: STP state per port on every switch platform plus an STP alert rule (item 3, "STP state per port"). Port Identity for Junos/AOS-S/IOS with its Settings toggle was built 2026-11-12 for the next beta; watched devices (ping-only non-network devices) built 2026-11-13 | items 3, 19, 21 |
 | 0.9.3 or later | **Config restore & rollback** (direct AOS-CX, Junos first) | item 20 |
 | 0.9.4 or later | **Compliance & drift engine** | item 10 |
 | 1.0.0 or later | **Scale-out** (multiple backend instances) | item 12 |
@@ -288,7 +288,11 @@ A `/map` page to explore the managed network visually, built from each device's 
 
 Deferred:
 - ⏳ VLANs over Junos (`get-ethernet-switching-interface-information`, an operational RPC that may avoid the `vlans` ACCESS-DENIED config reads hit; would give a Mist EX its trunk native VLAN) and AOS-S over SSH (`show vlans ports … detail`; only for a direct AOS-S, since one under Central now reads Central). Deferred on 2026-11-04 because JNEX-01 was unreachable and the lab's only AOS-S is Central-managed: both need first contact before shipping a parser.
-- ✅ **STP state per port** (2026-11-30, branch `feat/ios-vlans-discovery`, from a live Root Guard block on Sw-CoreA 1/1/25): AOS-CX `stp_instance_ports` on the Ports tab (each client read) and the Live tab (each resync; no STP notification subscription yet), and active cloud alarms shown on the port they name. ⏳ Next: an alert rule for an inconsistent port on directly managed CX (no cloud alarm behind it), STP topics on the live notification stream, IOS `show spanning-tree inconsistentports`/`blockedports`.
+- ✅ **STP state per port** (2026-11-30, branch `feat/ios-vlans-discovery`, from a live Root Guard block on Sw-CoreA 1/1/25): AOS-CX `stp_instance_ports` on the Ports tab (each client read) and the Live tab (each resync; no STP notification subscription yet), and active cloud alarms shown on the port they name. **⏳ 0.9.2** (decided 2026-11-30; 0.9.1 ships AOS-CX only): the same chip on every switch platform, each built from a captured blocked port (reproduce on the 3560E: a second cable between two of its ports, or a switch with a better priority behind Root Guard):
+  - Cisco IOS: `show spanning-tree inconsistentports` (the guard per port) and `blockedports` in the Port Identity session; only their empty form is captured (`ios-live/`).
+  - Mist-managed EX: `stp_state`/`stp_role` in the port stats the map already reads (no reason field; only forwarding/designated or empty seen so far).
+  - AOS-S (`show spanning-tree`) and directly managed Junos (NETCONF STP interface RPC): nothing captured yet; capture on the 2930F and EX4000.
+  - An alert rule for an inconsistent port where no cloud alarm covers it (directly managed switches), and STP topics on the AOS-CX live notification stream so the Live tab updates without a resync.
 - ✅ **Cisco IOS VLANs** (2026-11-30, branch `feat/ios-vlans-discovery`): read over SSH in the neighbor session (`parsers/ios-vlans.js`); ✅ run on the 3560E the same day (a native VLAN left off the allowed list, shut SVIs; both fixed).
 - ⏳ VLAN overlay: the AP check (an SSID's VLAN not allowed on the AP's switch port), Central gateway VLANs, config-backup parsing as a fallback, a device-page Ports tab (port, mode/native/tagged, neighbor, mismatch notes), VLAN changes in the Activity feed.
 - ⏳ VXLAN overlay: Junos VTEPs over NETCONF (`get-ethernet-switching-vxlan-rvtep-info`, `get-evpn-instance-information`), Mist's `evpn_topologies` as fabric context (roles, pods; intended design, not tunnel state), Central NetConductor fabrics, EVPN BGP session state, an alert rule for a tunnel going down or one-sided, tunnel changes in the Activity feed.
