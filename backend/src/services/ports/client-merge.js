@@ -35,11 +35,23 @@ function caps(link) {
  * @param inventoryByMac Map normalized MAC -> { id, type } of inventory devices
  * @returns {{ uplinkPorts: Set<string>, apPorts: Map<string, string>, lldp: Map<string, Object> }}
  *   port keys are normalizePortName(); lldp is keyed "<port>|<mac>"
+ *
+ * An AP's MAC is learned on every port on the way to it, so seeing one on a
+ * port makes it an AP port only when nothing says the port leads to another
+ * switch: a bridge/router neighbor (or an inventory switch/gateway) over
+ * LLDP/CDP, or the switch's or gateway's own MAC on that port. Ports flagged
+ * only by the reader (infraPorts: trunks, AOS-CX network_infra_mac) still
+ * yield to an AP, since APs often sit on trunk ports. Found on the lab
+ * 2026-12-02: every downstream switch's uplink read as an AP port.
  */
 function classifyPorts({ links = [], infraPorts = new Set(), observations = [], inventoryByMac = new Map() } = {}) {
   const uplinkPorts = new Set();
   const apPorts = new Map();
   const lldp = new Map();
+  // Ports known to lead to another switch, router or gateway; an AP seen
+  // through one of them is behind that device.
+  const leadsToInfra = new Set();
+  const apByLink = new Set();
   for (const link of links) {
     const port = normalizePortName(link.localPort);
     const c = caps(link);
@@ -48,10 +60,11 @@ function classifyPorts({ links = [], infraPorts = new Set(), observations = [], 
     if (c.includes('telephone')) {
       // fall through to edge
     } else if (c.includes('wlan-ap') || known?.type === 'access_point') {
-      if (remoteMac) apPorts.set(port, remoteMac);
+      if (remoteMac) { apPorts.set(port, remoteMac); apByLink.add(port); }
       continue;
     } else if (c.includes('bridge') || c.includes('router') || INFRA_TYPES.has(known?.type)) {
       uplinkPorts.add(port);
+      leadsToInfra.add(port);
       continue;
     }
     if (remoteMac) {
@@ -61,14 +74,20 @@ function classifyPorts({ links = [], infraPorts = new Set(), observations = [], 
     }
   }
   for (const port of infraPorts) if (!apPorts.has(port)) uplinkPorts.add(port);
-  for (const o of observations) {
-    const known = inventoryByMac.get(normalizeMac(o.mac));
-    if (!known) continue;
-    const port = normalizePortName(o.port);
-    if (known.type === 'access_point') {
-      if (!apPorts.has(port)) apPorts.set(port, normalizeMac(o.mac));
-    } else if (INFRA_TYPES.has(known.type)) {
+  const known = observations
+    .map((o) => ({ o, device: inventoryByMac.get(normalizeMac(o.mac)) }))
+    .filter(({ device }) => device);
+  for (const { o, device } of known) {
+    if (INFRA_TYPES.has(device.type)) {
+      const port = normalizePortName(o.port);
       uplinkPorts.add(port);
+      if (!apByLink.has(port)) leadsToInfra.add(port);
+    }
+  }
+  for (const { o, device } of known) {
+    const port = normalizePortName(o.port);
+    if (device.type === 'access_point' && !apPorts.has(port) && !leadsToInfra.has(port)) {
+      apPorts.set(port, normalizeMac(o.mac));
     }
   }
   for (const port of apPorts.keys()) uplinkPorts.delete(port);

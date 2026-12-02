@@ -2,7 +2,7 @@
 
 Observed on a Catalyst WS-C3560E-24PD-S, IOS 15.0(1)SE2 (`C3560E-UNIVERSALK9-M`), directly managed, 2026-11-11. NetHelper reaches IOS and IOS-XE only over the SSH CLI (`services/ssh-device.service.js`, profile `ios-xe`, which serves both: the commands are the same from IOS 12.2 to IOS-XE 17). Captures are in `backend/tests/fixtures/ios-live/`, including a replay of a real session (`ssh-session.json`).
 
-Not yet seen on hardware: IOS-XE, a login at privilege 2–14, a stack; those parts follow Cisco's command reference. Port Identity, the VLAN overlay, discovery, the whole UI path (import, test, backup, polls), `enable` from a privilege-1 login, CDP and LLDP-MED from a Cisco IP phone, and a powered PoE port were run on this switch on 2026-11-30.
+Not yet seen on hardware: IOS-XE, a login at privilege 2–14, a stack; those parts follow Cisco's command reference. Port Identity, the VLAN overlay, discovery, the whole UI path (import, test, backup, polls), `enable` from a privilege-1 login, CDP and LLDP-MED from a Cisco IP phone, and a powered PoE port were run on this switch on 2026-11-30, and DHCP snooping bindings on 2026-12-02.
 
 ## SSH
 
@@ -66,12 +66,11 @@ Port Identity reads IOS in one SSH session (`services/ports/parsers/ios-clients.
 - **MAC table**: `Vlan  Mac Address  Type  Ports`, with 20 `All … STATIC CPU` rows first (dropped). A MAC learned in several VLANs on the uplink is one sighting per port. Read now listed the one client on Gi0/6 with its IP from the switch's own ARP table, and marked Te0/1 the uplink.
 - **ARP**: the switch's own SVI and routed-port addresses appear with age `-`.
 - **EtherChannel**: `1  Po1(SD)  LACP  Gi0/23(D)  Gi0/24(D)` on one line; members map to Po1 while down.
-- **DHCP snooping** off: only the header and `Total number of bindings: 0`.
+- **DHCP snooping** off: only the header and `Total number of bindings: 0`. On (2026-12-02): `1C:17:D3:…  <ip>  561  dhcp-snooping  10  GigabitEthernet0/12`, upper-case colon MAC and the full interface name; the phone, which had no address in any table NetHelper reads, took its IP from it (`ios-live/show-ip-dhcp-snooping-binding-phone.txt`). Setup that matters: snooping only covers the VLANs named in `ip dhcp snooping vlan`, a binding appears only when a client takes a lease after it is on (re-plug it), and with no `ip dhcp snooping trust` on the uplink the switch drops the server's replies, so clients on a snooped VLAN get no lease. IOS also inserts option 82 by default; `no ip dhcp snooping information option` avoids servers and upstream switches that refuse it.
 - **Trunk table**: as Cisco documents it. Te0/1 had native VLAN 1 with VLAN 1 **not** on the allowed list, so nothing is untagged on that port; the parser first reported VLAN 1 untagged (fixed). The map then flags the link's native mismatch with the 6300F, which sends VLAN 1 untagged.
 - **SVIs**: `show ip interface brief` lists shut SVIs with their configured addresses (`administratively down`); five of six were. They are not counted as routed (fixed: they first were).
 - **Spanning tree**: this switch arrived with `spanning-tree mode mst` and CIST priority 4096 from an earlier life, and its BPDUs took the root role (an outage, 2026-11-12) until Root Guard on the 6300F held the port (2026-11-30). `spanning-tree vlan … priority` has no effect in MST mode; `spanning-tree mst 0 priority 61440` did. `show spanning-tree summary`, `inconsistentports` and `blockedports` are captured for a later STP chip.
 - **A Cisco IP Phone 9971 on Gi0/12** (2026-11-30): `show power inline` `Gi0/12 auto on 14.4 IP Phone 9971 4 15.4` (delivering, class 4); CDP names it `SEP<mac>` with platform, address and capabilities `Host Phone`; LLDP-MED adds a block whose `System Name` carries the domain (`SEP<mac>.example.local`) while the summary's Device ID drops it, so the detail-to-summary join also matches the name without its domain (fixed: the block had no local port). Gi0/12 was still a trunk from an earlier use (native 1, VLAN 1 not allowed), so the switch dropped the phone's untagged frames and learned no MAC: the Ports tab shows the PoE chip and the CDP neighbor with no client, which is the truth.
-- Not yet seen: DHCP snooping bindings.
 
 ## What IOS does not have
 
