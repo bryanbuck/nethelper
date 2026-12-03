@@ -352,7 +352,7 @@ class MistProvider extends BaseCloudProvider {
       statsByMac.get((item.mac || '').toLowerCase()),
       siteNames.get(item.site_id)
     ));
-    logger.info(`Inventory fetched from ${this.label}: ${devices.length} device(s)`);
+    logger.debug(`Inventory fetched from ${this.label}: ${devices.length} device(s)`);
     return devices;
   }
 

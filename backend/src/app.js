@@ -125,7 +125,9 @@ app.use((req, res, next) => {
   
   // Health probes arrive every few seconds; logging them would drown the rest.
   if (!req.path.startsWith('/health')) {
-    logger.info(`${req.method} ${req.path}`, {
+    // Level `http`: below the default `info` (nginx in front keeps an access
+    // log); LOG_LEVEL=http shows them.
+    logger.http(`${req.method} ${req.path}`, {
       ip: req.ip,
       userAgent: req.get('user-agent'),
     });

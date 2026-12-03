@@ -195,7 +195,6 @@ Tested layout (adjust the unit file if yours differs):
 | `/opt/nethelper` | The code (a checkout of this repository, or a release tarball) |
 | `/etc/nethelper/backend.env` | Configuration and secrets (mode 0640, owner `root:nethelper`) |
 | `/var/lib/nethelper` | Config backups, the Git mirror and application backups; also the service user's home |
-| `/var/log/nethelper` | Log files (rotate at 10 MB, 5 kept; also in the journal) |
 
 1. **Packages.** Install Node.js 22+ at `/usr/bin/node`. Node 20 is end-of-life and some dependencies require 22, so where the distro ships 20 (Debian 12 and 13, Ubuntu 24.04), use NodeSource:
 
@@ -216,7 +215,7 @@ Tested layout (adjust the unit file if yours differs):
 
    ```sh
    useradd --system --home-dir /var/lib/nethelper --shell /usr/sbin/nologin nethelper
-   install -d -o nethelper -g nethelper -m 0750 /var/lib/nethelper /var/log/nethelper
+   install -d -o nethelper -g nethelper -m 0750 /var/lib/nethelper
    install -d -o root -g nethelper -m 0750 /etc/nethelper
    ln -s /opt/nethelper/deploy/systemd/nethelper-admin /usr/local/sbin/nethelper-admin
    ```
@@ -281,7 +280,7 @@ The unit is sandboxed:
 
 - Its only capability is `CAP_NET_RAW`, which the ping monitor's ICMP needs.
 - Discovery runs `nmap -sn` without privileges and reads MAC addresses from the kernel neighbour table.
-- The unit can only write to `/var/lib/nethelper` and `/var/log/nethelper`.
+- The unit can only write to `/var/lib/nethelper` (and `/var/log/nethelper`, if you turn on log files).
 - Put Git mirror SSH keys under `/var/lib/nethelper/.ssh/` (owner `nethelper`, mode 0600).
 - The Git mirror remembers the remote's host key in `git-known_hosts` next to the repository (`/var/lib/nethelper/git-known_hosts` with the default layout). It still reads the service user's `~/.ssh/known_hosts`.
 

@@ -504,7 +504,7 @@ class MerakiProvider extends BaseCloudProvider {
         availability.get(item.serial) || null,
         networkNames.get(item.networkId) || null
       ));
-    logger.info(`Inventory fetched from ${this.label}: ${devices.length} device(s)`);
+    logger.debug(`Inventory fetched from ${this.label}: ${devices.length} device(s)`);
     return devices;
   }
 

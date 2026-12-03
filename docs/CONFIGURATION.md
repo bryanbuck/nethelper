@@ -66,9 +66,9 @@ Generate secrets with `openssl rand -hex 32`.
 
 | Variable | Default | Notes |
 |---|---|---|
-| `LOG_LEVEL` | `info` | `error`, `warn`, `info`, `http`, `verbose`, `debug`, or `silly`. |
-| `LOG_FILES` | `true` | `false` sends logs to stdout only. The Docker image sets `false`. |
-| `LOG_DIR` | `logs` | Holds `error.log`, `combined.log`, and `services-*.log`. Each rotates at 10 MB, keeping 5. |
+| `LOG_LEVEL` | `info` | `error`, `warn`, `info`, `http`, `verbose`, `debug`, or `silly`. `info` is run summaries, state changes and problems; `http` adds every API request; `debug` adds routine work (each ping sweep, device session, cloud request). |
+| `LOG_FILES` | `false` | Logs go to stdout, where journald or Docker keeps and rotates them. `true` also writes files to `LOG_DIR`, for a log shipper that reads files. |
+| `LOG_DIR` | `logs` | With `LOG_FILES=true`: holds `error.log`, `combined.log`, and `services-*.log`. Each rotates at 10 MB, keeping 5. The bare-metal unit sets `/var/log/nethelper` (create it, owned by `nethelper`). |
 | `SERVICE_LOG_LEVELS` | *(empty)* | Per-area levels, e.g. `ARUBA_CENTRAL:debug,AUTH:warn`. |
 | `DEBUG_SERVICES` | *(all)* | Comma-separated areas to log. |
 

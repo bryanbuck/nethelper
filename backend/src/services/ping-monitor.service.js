@@ -212,7 +212,7 @@ class PingMonitorService {
         stepAside.length && `${stepAside.length} not pinged: another device holds their address`,
         turnedOff.length && `${turnedOff.length} with ping turned off`,
       ].filter(Boolean);
-      logger.info(`Starting ping check for ${toPing.length} devices${skipped.length ? ` (${skipped.join('; ')})` : ''}`);
+      logger.debug(`Starting ping check for ${toPing.length} devices${skipped.length ? ` (${skipped.join('; ')})` : ''}`);
 
       // Reset stats
       const startedAt = new Date();
@@ -281,7 +281,7 @@ class PingMonitorService {
       for (let i = 0; i < workers.length; i += 1) await workers[i];
       this.lastCheckStats.durationMs = Date.now() - startedAt.getTime();
 
-      logger.info(`Ping check completed: ${this.lastCheckStats.successful} successful, ${this.lastCheckStats.failed} failed out of ${this.lastCheckStats.total} devices in ${(this.lastCheckStats.durationMs / 1000).toFixed(1)}s`);
+      logger.debug(`Ping check completed: ${this.lastCheckStats.successful} successful, ${this.lastCheckStats.failed} failed out of ${this.lastCheckStats.total} devices in ${(this.lastCheckStats.durationMs / 1000).toFixed(1)}s`);
 
       this.lastMissRate = plan.missRate();
       this.recordSweep({ startedAt, manual, knownOffline, mode: plan.mode() });

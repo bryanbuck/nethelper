@@ -16,6 +16,8 @@ const LogLevel = {
   DEBUG: 'debug'
 };
 
+const LEVEL_RANK = { error: 0, warn: 1, info: 2, http: 3, verbose: 4, debug: 5, silly: 6 };
+
 // Backend service categories for filtering
 const ServiceCategory = {
   AUTH: 'AUTH',
@@ -78,7 +80,8 @@ class ServiceDebugLogger {
               const time = timestamp.split(' ')[1]; // Just the time part
               const servicePrefix = service ? `[${service}]` : '';
               const requestPrefix = requestId ? `[${requestId}]` : '';
-              const metaStr = Object.keys(meta).length > 0 ? ` ${JSON.stringify(meta, null, 2)}` : '';
+              // One line per entry: under systemd every line is its own journal entry.
+              const metaStr = Object.keys(meta).length > 0 ? ` ${JSON.stringify(meta)}` : '';
               return `${time} ${level} ${servicePrefix}${requestPrefix} ${message}${metaStr}`;
             })
           ),
@@ -124,9 +127,10 @@ class ServiceDebugLogger {
       ? this.serviceLogLevels[service] 
       : this.globalLogLevel;
 
-    // Check if level meets threshold
-    const levels = { error: 0, warn: 1, info: 2, debug: 3 };
-    return levels[level] <= levels[effectiveLevel];
+    // Check if level meets threshold (winston's npm levels; an unknown
+    // configured level falls back to info rather than silencing everything)
+    const threshold = LEVEL_RANK[effectiveLevel] ?? LEVEL_RANK.info;
+    return LEVEL_RANK[level] <= threshold;
   }
 
   formatMessage(service, message, data, requestId) {

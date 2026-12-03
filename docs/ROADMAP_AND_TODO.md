@@ -843,6 +843,18 @@ A code audit on 2026-11-13 (queues and fan-out, database, in-memory state) after
 
 **Looked at and left**: the ping sweep's one row write per device per sweep and the hourly sync rewriting every device (within Postgres's reach; watch with the slow-query figure on System Status); whole-fleet responses (`GET /devices` without `limit`, the topology graph) and synchronous VLAN/VXLAN analysis per graph request (a redesign).
 
+---
+
+### 24. Backend logs: quieter, and owned by the OS
+
+**Priority**: Low
+**Status**: ✅ Built 2026-12-03 on `fix/quiet-logs` (for 0.9.1). Log destinations ⏳ later.
+
+The dev host showed about 38,000 journal lines a day. Most came from `LOG_LEVEL=debug` and a development console that printed each entry's fields over several lines (each one a journal entry), but a production install at `info` still logged about 6,800 a day, nearly all routine: every ping sweep twice, every API request, every hourly sync touching each device, Central token requests (with the OAuth client id and the workspace id in the token URL), every AOS-CX login and logout, every inventory read.
+- **Built**: those moved to `debug` (API requests to `http`, below `info`; nginx in front keeps an access log). `info` is now run summaries, state changes, connects and startup, about 300 lines a day on the dev fleet. The Central token line no longer carries the client id or URL. `debug-logger.js` ranked only error/warn/info/debug, so `LOG_LEVEL=http`, `verbose` or `silly` silenced every service logger; it ranks winston's full list now. The development console prints one line per entry.
+- **Built: rotation belongs to the OS.** `LOG_FILES` defaults to `false` everywhere: logs go to stdout, where journald (bare metal, `journalctl -u nethelper-backend`) or Docker keeps and rotates them. `deploy/docker-compose.yml` gives every service the `local` logging driver at 10 MB × 5 (Docker's default `json-file` driver never rotates). The systemd unit's `/var/log/nethelper` is optional (`ReadWritePaths=-…`) and no longer created by the install steps. `LOG_FILES=true` still writes the winston files (10 MB × 5, rotated by winston; no logrotate rule).
+- ⏳ **Later: log destinations.** Decided 2026-12-03 that stdout plus the OS is enough for now. Candidates when someone asks: an admin Logs panel on System Status from an in-memory ring buffer (level/area filters, download; works the same on Docker and bare metal), a runtime log level with automatic revert, a redacted support bundle (logs + version + System Status snapshot) for bug reports, and docs for forwarding (journald `ForwardToSyslog`, Docker's `syslog`/`gelf` drivers) rather than a shipper of our own.
+
 ## ✅ Completed Items
 
 Recently shipped (details in the sections above): Automated Device Discovery (item 4), Configuration Backup Scheduling (item 5), Direct-managed device support / SSH config pull (5a), Central-managed detection core (5b), Multi-Vendor Phases 0–2 (5c).
@@ -855,5 +867,5 @@ The old per-tier backlogs (`backend_todo.txt` / `frontend_todo.txt`, dated March
 
 ---
 
-**Last Updated**: 2026-11-12 (major-feature targets for 0.9.3 to 1.0.0)
+**Last Updated**: 2026-12-03 (item 24: quieter backend logs, OS-owned rotation)
 **Maintained By**: Development Team

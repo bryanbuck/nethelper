@@ -33,9 +33,11 @@ Planned as **0.9.1**: everything from `0.9.1-beta.1` to `0.9.1-beta.4` (their se
 - Test Connection on a device page shows its result in a dialog, including what the device's cloud reports.
 - Devices table: directly managed devices show a grey **N/A** for Cloud Status instead of a red Offline.
 - A scheduled config backup run that fails partway is no longer started over from the first device.
+- **Quieter, OS-managed logs.** At the default `info` level the backend now logs run summaries, state changes and problems, about 300 lines a day on a 40-device test fleet instead of about 6,800. Every ping sweep, device login, cloud token and API request moved to `debug` (API requests to `http`). Logs go to stdout only by default (`LOG_FILES` now defaults to `false`), and the OS rotates them: journald on bare metal, and on Docker Compose each container keeps five 10 MB files (Docker's default driver never rotated them). Bare-metal installs no longer write `/var/log/nethelper`; set `LOG_FILES=true` to keep files. See [`docs/OPERATIONS.md`](docs/OPERATIONS.md#logs).
 - The install guide is [`docs/INSTALL.md`](docs/INSTALL.md), and backup/restore, upgrades and key rotation are [`docs/OPERATIONS.md`](docs/OPERATIONS.md). The README installs from the release tarball, never a `git clone`.
 
 ### Fixed
+- `LOG_LEVEL=http`, `verbose` or `silly` silenced most of the backend's log lines instead of adding detail.
 - Application backup restore into the Docker Compose stack failed with `unrecognized configuration parameter "transaction_timeout"` (the image's `pg_restore` 17 against PostgreSQL 15 or 16). It now leaves out settings the server doesn't know.
 - Juniper Mist: a list too long to read to the end now fails instead of coming back short, which for the device inventory could have released the rest of the organization's devices.
 - Junos: a switch with NETCONF turned off refuses port 830, which NetHelper took for an unreachable switch, so it never fell back to the SSH CLI.
