@@ -7,7 +7,9 @@
 #                EnvironmentFile= overrides Environment=, so its development
 #                values (NODE_ENV, LOG_DIR, paths, BIND_ADDRESS) would win.
 #   data         /var/lib/nethelper         (config backups, Git mirror; the user's HOME)
-#   logs         /var/log/nethelper         (rotated by size; also in the journal)
+#   logs         the journal (journalctl -u nethelper-backend); journald
+#                rotates it. LOG_FILES=true in backend.env also writes files
+#                to /var/log/nethelper (create it, owned by nethelper).
 #   user         nethelper                  (system user, no login shell)
 #   node         /usr/bin/node              (Node 22+; adjust if installed elsewhere)
 #
@@ -55,7 +57,8 @@ CapabilityBoundingSet=CAP_NET_RAW
 NoNewPrivileges=true
 ProtectSystem=strict
 ProtectHome=true
-ReadWritePaths=/var/lib/nethelper /var/log/nethelper
+# "-": the log directory is optional (only LOG_FILES=true writes there).
+ReadWritePaths=/var/lib/nethelper -/var/log/nethelper
 PrivateTmp=true
 PrivateDevices=true
 ProtectKernelTunables=true

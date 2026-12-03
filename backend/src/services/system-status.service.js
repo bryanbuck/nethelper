@@ -327,8 +327,8 @@ class SystemStatusService {
 
   /**
    * Where NetHelper writes files that grow: config backups, application
-   * backups, the Git mirror (when one is set up) and log files (unless
-   * LOG_FILES=false). The page's Storage card and the `system.disk-low`
+   * backups, the Git mirror (when one is set up) and log files (when
+   * LOG_FILES=true). The page's Storage card and the `system.disk-low`
    * alert (health-watch.service.js) read the same list.
    */
   async storageLocations() {
@@ -344,7 +344,7 @@ class SystemStatusService {
     } catch {
       // The mirror's settings can't be read: the other locations still answer.
     }
-    if (process.env.LOG_FILES !== 'false') {
+    if (process.env.LOG_FILES === 'true') {
       locations.push({ label: 'Logs', path: path.resolve(process.env.LOG_DIR || 'logs') });
     }
     return locations;

@@ -97,7 +97,7 @@ Open an issue at [github.com/bryanbuck/nethelper/issues](https://github.com/brya
    - Docker: `docker compose logs --since 30m backend`
    - Bare metal: `journalctl -u nethelper-backend --since "30 min ago"`
 
-   Logs mask values under password, token, secret, and similar keys. Still skim them before sending, and **never send backup contents**: device configs contain secrets.
+   If the problem repeats, `LOG_LEVEL=debug` and a restart before reproducing it gives much more detail ([`OPERATIONS.md`](OPERATIONS.md#logs)). Logs mask values under password, token, secret, and similar keys. Still skim them before sending, and **never send backup contents**: device configs contain secrets.
 5. For device problems, the result of **Test connection** on the device's page.
 
 For a problem with a real device's response format, a copy of the raw response with secrets removed is the fastest way to a fix. Issues are public: remove hostnames, addresses and serials you don't want to share.

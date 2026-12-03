@@ -17,10 +17,20 @@
 
 name: nethelper
 
+# Every container logs to stdout; Docker keeps it (`docker compose logs`).
+# Its default json-file driver never rotates, so each service caps its own:
+# the local driver, 10 MB per file, 5 files.
+x-logging: &logging
+  driver: local
+  options:
+    max-size: 10m
+    max-file: "5"
+
 services:
   postgres:
     image: postgres:15-alpine
     restart: unless-stopped
+    logging: *logging
     environment:
       POSTGRES_DB: ${POSTGRES_DB:-nethelper}
       POSTGRES_USER: ${POSTGRES_USER:-nethelper}
@@ -36,6 +46,7 @@ services:
   redis:
     image: redis:7-alpine
     restart: unless-stopped
+    logging: *logging
     environment:
       REDIS_PASSWORD: ${REDIS_PASSWORD:?set REDIS_PASSWORD in deploy/.env}
       # redis-cli reads this, so the health check needn't put the password on its command line.
@@ -53,6 +64,7 @@ services:
     build: ../backend
     image: ${NETHELPER_REGISTRY:-ghcr.io/bryanbuck}/nethelper-backend:${NETHELPER_VERSION:-0.9.1-beta.4}
     restart: unless-stopped
+    logging: *logging
     environment:
       NODE_ENV: production
       DATABASE_URL: postgresql://${POSTGRES_USER:-nethelper}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB:-nethelper}?schema=public
@@ -96,6 +108,7 @@ services:
         VITE_APP_VERSION: ${NETHELPER_VERSION:-0.9.1-beta.4}
     image: ${NETHELPER_REGISTRY:-ghcr.io/bryanbuck}/nethelper-frontend:${NETHELPER_VERSION:-0.9.1-beta.4}
     restart: unless-stopped
+    logging: *logging
     environment:
       BACKEND_UPSTREAM: backend:3000
     ports:

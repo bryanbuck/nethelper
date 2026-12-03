@@ -68,7 +68,7 @@ class CXSwitchAPI extends BaseDeviceAPI {
       const baseUrl = this.getBaseUrl();
       const loginUrl = `${baseUrl}/rest/v${this.apiVersion}/login`;
 
-      logger.info('Attempting CX switch login', {
+      logger.debug('Attempting CX switch login', {
         device: this.device.name,
         ipAddress: this.device.ipAddress,
         username: this.credentials.username,
@@ -134,7 +134,7 @@ class CXSwitchAPI extends BaseDeviceAPI {
         loginTime: new Date(),
       };
 
-      logger.info('CX switch login successful', {
+      logger.debug('CX switch login successful', {
         device: this.device.name,
         hasCookie: !!this.sessionCookie,
         hasCsrfToken: !!this.csrfToken,
@@ -173,7 +173,7 @@ class CXSwitchAPI extends BaseDeviceAPI {
       const baseUrl = this.getBaseUrl();
       const logoutUrl = `${baseUrl}/rest/v${this.apiVersion}/logout`;
 
-      logger.info('Attempting CX switch logout', {
+      logger.debug('Attempting CX switch logout', {
         device: this.device.name,
       });
 
@@ -189,7 +189,7 @@ class CXSwitchAPI extends BaseDeviceAPI {
 
       this.clearSession();
 
-      logger.info('CX switch logout successful', {
+      logger.debug('CX switch logout successful', {
         device: this.device.name,
       });
     } catch (error) {

@@ -52,8 +52,9 @@ const schema = Joi.object({
   AUTH_RATE_LIMIT_MAX: Joi.number().integer().min(1).default(10),
 
   LOG_LEVEL: Joi.string().valid('error', 'warn', 'info', 'http', 'verbose', 'debug', 'silly').default('info'),
-  // File logging (utils/log-transports.js). Containers turn it off and log to stdout.
-  LOG_FILES: Joi.string().valid('true', 'false').default('true'),
+  // File logging (utils/log-transports.js), off by default: logs go to stdout,
+  // where journald or Docker's logging driver keeps and rotates them.
+  LOG_FILES: Joi.string().valid('true', 'false').default('false'),
   LOG_DIR: Joi.string().optional(),
 
   // Where config backups live. Defaults are under backend/storage/.

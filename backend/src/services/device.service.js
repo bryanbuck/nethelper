@@ -526,7 +526,7 @@ class DeviceService {
         await this.stopPinging([device]);
       }
 
-      logger.success('Device updated', { deviceId, changes: Object.keys(updateData) });
+      logger.debug('Device updated', { deviceId, changes: Object.keys(updateData) });
       // A watched device may have a new IP, platform, or credential.
       require('./live/state-monitor.service').refresh(device).catch((error) => {
         logger.warn('Live monitor refresh failed', { deviceId, error: error.message });

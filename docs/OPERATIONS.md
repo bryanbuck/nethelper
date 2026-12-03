@@ -189,16 +189,22 @@ With no arguments, both open an interactive menu for listing, editing, and delet
 
 ## Logs
 
-In production, logs are JSON on stdout.
+In production, logs are JSON on stdout, one line per entry, and the operating system keeps them:
 
 ```sh
 # Docker Compose
 docker compose logs -f backend
 # Bare metal
 journalctl -u nethelper-backend -f
+# Bare metal, as plain JSON (e.g. for jq)
+journalctl -u nethelper-backend -o cat | jq .
 ```
 
-On bare metal the same entries are also in `/var/log/nethelper/*.log` (rotated at 10 MB, 5 kept).
+**Rotation is the OS's job.** On bare metal journald keeps the journal within its own limits (`SystemMaxUse=` and `MaxRetentionSec=` in `/etc/systemd/journald.conf`; by default up to 10% of the filesystem). Docker Compose caps each container at five 10 MB files (the `local` logging driver, set in `deploy/docker-compose.yml`). To keep logs longer or elsewhere, forward them with the OS's tools: journald's `ForwardToSyslog=`, or a Docker logging driver such as `syslog` or `gelf` in `docker-compose.override.yml`.
+
+**How much is logged**: `LOG_LEVEL` (default `info`: run summaries, state changes and problems). While reproducing a problem, set `LOG_LEVEL=debug` (`deploy/.env` or `/etc/nethelper/backend.env`) and restart; set it back afterwards, since debug logs every ping sweep and device session. On bare metal, `SERVICE_LOG_LEVELS=ARUBA_CENTRAL:debug` raises one area only ([`CONFIGURATION.md`](CONFIGURATION.md#logging)).
+
+**Log files**: `LOG_FILES=true` also writes `error.log`, `combined.log` and `services-*.log` (10 MB each, 5 kept, rotated by NetHelper; don't add a logrotate rule). On bare metal they go to `/var/log/nethelper`: create it first (`install -d -o nethelper -g nethelper -m 0750 /var/log/nethelper`). Installs from before 0.9.1 wrote these files by default; the old ones stay until you delete them.
 
 ## Ping monitor capacity
 

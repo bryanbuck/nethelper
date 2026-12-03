@@ -194,12 +194,10 @@ class ArubaCentralProvider extends BaseCloudProvider {
       const { clientId, clientSecret, workspaceId } = this.integration.credentials;
       const url = this.tokenUrl();
 
-      logger.progress('Requesting new access token', {
-        integration: this.integration.name,
-        url,
-        clientId,
+      // Integration name only: the client id and the token URL (which holds
+      // the workspace id) identify the account.
+      logger.debug(`Requesting a new access token for ${this.label}`, {
         scope: workspaceId ? 'greenlake-workspace' : 'central',
-        grantType: 'client_credentials',
       });
 
       const params = new URLSearchParams();
@@ -214,7 +212,7 @@ class ArubaCentralProvider extends BaseCloudProvider {
 
       const { access_token: accessToken, expires_in: expiresIn } = response.data;
       await getRedis().setEx(this.tokenCacheKey(), Math.max(expiresIn - 60, 30), accessToken);
-      logger.success('Access token cached', { integration: this.integration.name, cacheExpiry: `${expiresIn - 60}s` });
+      logger.debug('Access token cached', { integration: this.integration.name, cacheExpiry: `${expiresIn - 60}s` });
 
       return accessToken;
     } catch (error) {
@@ -301,7 +299,7 @@ class ArubaCentralProvider extends BaseCloudProvider {
       next = page.next;
     } while (next);
 
-    logger.success(`Inventory fetched from ${this.label}`, { count: devices.length });
+    logger.debug(`Inventory fetched from ${this.label}`, { count: devices.length });
     return devices;
   }
 
