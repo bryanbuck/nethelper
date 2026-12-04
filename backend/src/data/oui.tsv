@@ -2,8 +2,8 @@
 # public listings MA-L (oui.csv), MA-M (mam.csv) and MA-S (oui36.csv): https://standards-oui.ieee.org/
 # IEEE does not assert copyright in the public listing or restrict its distribution; it asks users to
 # obtain it from IEEE and update it regularly. Regenerate with `npm run oui:update` (scripts/update-oui.js).
-# downloaded: 2026-12-02
-# entries: 53963 (MA-L 40055, MA-M 6633, MA-S 7278)
+# downloaded: 2026-12-04
+# entries: 53987 (MA-L 40068, MA-M 6635, MA-S 7287)
 000000	Xerox
 000001	Xerox
 000002	Xerox
@@ -9206,7 +9206,7 @@
 00235D	Cisco
 00235E	Cisco
 00235F	Silicon Micro Sensors
-002360	Lookit Technology
+002360	Shenzhen Zheren Technology
 002361	Unigen
 002362	Goldline Controls
 002363	Zhuhai Raysharp Technology
@@ -14634,6 +14634,7 @@
 0C45BA	Huawei
 0C45C60	TDK Sensei
 0C45C61	Tianjin Umore Technology Co.，Ltd
+0C45C62	RADA Technologies
 0C45C63	Zeindia Tech PVT
 0C45C64	Nokia
 0C45C65	Antillion
@@ -14643,6 +14644,7 @@
 0C45C69	Freckle Technologies
 0C45C6A	Astralink Technologies PVT
 0C45C6B	Hefei BOE Vision-electronic Technology
+0C45C6C	LambdaConcept
 0C45C6D	Shenzhen Jingheng Digital Technology
 0C469D	MS Sedco
 0C473D	Hitron Technologies
@@ -14854,6 +14856,7 @@
 0C938F	OPPO
 0C93A5	eero
 0C93FB	BNS Solutions
+0C93FD	Amazon
 0C9505	The Chamberlain Group
 0C9515	Palltronics
 0C9541	Chipsea Technologies (Shenzhen)
@@ -16582,6 +16585,7 @@
 18E29F	vivo Mobile Communication
 18E2C2	Samsung
 18E3BC	TCT mobile
+18E4F3	Cisco Meraki
 18E671	Apple
 18E728	Cisco
 18E777	vivo Mobile Communication
@@ -18969,6 +18973,7 @@
 2C52AF	Huawei
 2C532B	TCT mobile
 2C534A	Shenzhen Winyao Electronic
+2C539D	Amazon
 2C53D7	Sonova
 2C542D	Cisco
 2C5491	Microsoft
@@ -20576,6 +20581,7 @@
 382DD1	Samsung
 382DE8	Samsung
 382FB0	GD Midea Air-Conditioning Equipment
+38300A	Mellanox Technologies
 3830F9	LG
 38315A	Rinnai
 3831AC	WEG
@@ -21595,6 +21601,7 @@
 401175E	Nibble
 4011C3	Samsung
 4011DC	Sonance
+401233	Dahua
 401277	Microsoft
 4012E4	Compass-EOS
 4013D9	Global ES
@@ -21974,6 +21981,7 @@
 40D63C	Equitech Industrial(DongGuan)
 40D95A	AMPAK Technology
 40DA5C	Apple
+40DAF5	Mellanox Technologies
 40DC9D	Hajen
 40DCA5	Huawei
 40DDD1	Beautiful Card
@@ -22839,6 +22847,7 @@
 48836F	EM Microelectronic
 4883B4	OPPO
 4883C7	Sagemcom Broadband
+488412	NEC Platforms
 48849D	Texas Instruments
 4886E8	Microsoft
 48872D	Shen Zhen DA XIA Long QUE Technology
@@ -24556,6 +24565,7 @@
 54A104	Optowl
 54A245	Digisol Systems
 54A274	Cisco
+54A2C2	Mellanox Technologies
 54A31B	Shenzhen Linkworld Technology Co,.LTD
 54A356	Annapurna labs
 54A3FA	BQT Solutions (Australia)
@@ -25312,6 +25322,7 @@
 5C2AEF	r2p Asia-Pacific
 5C2BF5	Vivint Wireless
 5C2D08	Subeca
+5C2D4A	Micro-Star INTL
 5C2E59	Samsung
 5C2ED2	ABC(XiSheng) Electronics
 5C2FAF	HomeWizard
@@ -26814,6 +26825,7 @@
 64FD29	Dahua
 64FD96	Sagemcom Broadband
 64FE15	Flaircomm Microelectronics
+64FF06	Cisco Meraki
 64FF0A	WNC
 680125	Amazon
 680235	Konten Networks
@@ -33858,6 +33870,7 @@
 7C78B2	Wyze Labs
 7C79D4	Network Optix
 7C79E8	PayRange
+7C7A0B	Synaptics
 7C7A3C	New H3C Technologies
 7C7A53	Phytrex Technology
 7C7A91	Intel
@@ -34857,6 +34870,7 @@
 845234	Juniper Networks
 8453CD	China Mobile Group Device
 8454DF	Huawei
+8454FD	Accton Technology Corporation USA
 8455A5	Samsung
 84569C	Coho Data
 845733	Microsoft
@@ -36415,6 +36429,7 @@
 8C1F6431F	STV Electronic
 8C1F64320	VITREA Smart Home Technologies
 8C1F64324	Kinetic Technologies
+8C1F64325	Pneumax
 8C1F64326	Famas System S.p.A. Unipersonale
 8C1F64327	Deutescher Wetterdienst
 8C1F64328	Com Video Security Systems
@@ -36493,6 +36508,7 @@
 8C1F64383	Urbidermis, S.L. (VAT ESB66435017)
 8C1F64384	Tango Tango
 8C1F64385	Multilane
+8C1F64386	BRX Sistemas Indústria e Comércio LTDA
 8C1F64387	Omnivision
 8C1F64388	MB connect line GmbH Fernwartungssysteme
 8C1F6438A	All Points Broadband
@@ -36520,6 +36536,7 @@
 8C1F643A4	QLM Technology
 8C1F643A5	Techmovers Systems India
 8C1F643A7	FormFactor
+8C1F643A8	Hiwin Mikrosystem
 8C1F643AC	Benison Tech
 8C1F643AD	TowerIQ
 8C1F643AF	PSA Technology Ltda
@@ -36586,6 +36603,7 @@
 8C1F643FE	Plum sp. z.o.o
 8C1F643FF	Uisee(Shanghai) Automotive Technologies
 8C1F64402	Integer.pl
+8C1F64403	Wicher Digital Technik Helmut Wicher e.K
 8C1F64405	Digital Way
 8C1F64406	Anda Telecom PVT
 8C1F64407	broadtek
@@ -36732,6 +36750,7 @@
 8C1F644C4	Innovative Industries
 8C1F644C6	Shengli Technologies
 8C1F644C7	SBS
+8C1F644C8	Cailabs
 8C1F644C9	Apantac
 8C1F644CA	North Building Technologies
 8C1F644CB	Haoyu Intelligent Technonlogy
@@ -36792,6 +36811,7 @@
 8C1F64518	Wagner Group
 8C1F64519	Shenzhen GW Technology
 8C1F6451A	TELE Haase Steuergeräte Ges.m.b.H
+8C1F6451B	Seisgadget
 8C1F6451C	JS Tech
 8C1F64521	MP-Sensor
 8C1F64522	CloudRAN.ai
@@ -37692,6 +37712,7 @@
 8C1F649E7	MicroPilot
 8C1F649E8	GHM Messtechnik
 8C1F649EA	MSolutions
+8C1F649EB	Breas Medical
 8C1F649EC	Specialized Communications
 8C1F649ED	Sotech Development Pvt
 8C1F649EE	Möbus Engineering
@@ -38582,6 +38603,7 @@
 8C1F64EA3	Newtouch Electronics (Shanghai)
 8C1F64EA6	Dial Plan
 8C1F64EA8	Zumbach Electronic
+8C1F64EA9	I.S.A. - Altanova group
 8C1F64EAA	"KB "Modul"
 8C1F64EAC	Miracle Healthcare
 8C1F64EAD	Messung Systems Pvt
@@ -38637,6 +38659,7 @@
 8C1F64EEF	AiUnion
 8C1F64EF0	Sonendo
 8C1F64EF1	Biotage GB
+8C1F64EF3	Pneumax
 8C1F64EF4	Mediaport Systems
 8C1F64EF5	Sigma Defense Systems
 8C1F64EF6	Uncommon Group
@@ -42947,6 +42970,7 @@ A8D88A	Wyconn
 A8DA01	Shenzhen NUOLIJIA Digital Technology
 A8DA0C	Servercom (India) Private
 A8DB03	Samsung Electro-Mechanics(Thailand)
+A8DC0F	Mellanox Technologies
 A8DC5A	Digital Watchdog
 A8DD9F	Quectel Wireless Solutions
 A8DDBC	Tuya Smart

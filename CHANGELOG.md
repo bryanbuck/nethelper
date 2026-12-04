@@ -4,7 +4,7 @@ All notable changes to NetHelper. Versions follow [Semantic Versioning](https://
 
 ## [Unreleased]
 
-Planned as **0.9.1**: everything from `0.9.1-beta.1` to `0.9.1-beta.4` (their sections below keep the detail), summed up here for an install coming from 0.9.0. It is still pre-1.0, so behavior may change between minor versions; automations remain experimental and Cisco Meraki is a preview. What has been tested on real equipment: [`docs/SUPPORT.md`](docs/SUPPORT.md).
+Planned as **0.9.1**: everything from `0.9.1-beta.1` to `0.9.1-beta.5` (their sections below keep the detail), summed up here for an install coming from 0.9.0. It is still pre-1.0, so behavior may change between minor versions; automations remain experimental and Cisco Meraki is a preview. What has been tested on real equipment: [`docs/SUPPORT.md`](docs/SUPPORT.md).
 
 ### Added
 - **Port Identity: what is plugged into each switch port.** Switch pages get a **Ports** tab listing each port's connected devices (vendor from the bundled IEEE MAC registry, IP, hostname, the cloud's classification, 802.1X user, PoE draw or fault) and how fresh each sighting is. Read from the switch's own MAC and ARP tables on AOS-CX (REST), Junos (NETCONF, or SSH when NETCONF is off), AOS-S and Cisco IOS (SSH), and from the client lists of Aruba Central, Juniper Mist and Cisco Meraki; DHCP snooping bindings fill in addresses where the router isn't managed. Operators label ports (location, owner, notes, with history); labels also show on the Live and Neighbors tabs. **Where is…** on the Devices page finds a MAC, IP or hostname across every switch. Settings → **Data collection** (admins) turns collection on or off and sets how often it runs. Read-only: nothing is written to switches or clouds.
@@ -53,6 +53,22 @@ Planned as **0.9.1**: everything from `0.9.1-beta.1` to `0.9.1-beta.4` (their se
 - 14 migrations, applied when the backend starts; all add tables, columns or indexes. The index migration (`20261113180000_scale_indexes`) can take a few seconds per million stored device events.
 - New optional settings, all with defaults (see [`docs/CONFIGURATION.md`](docs/CONFIGURATION.md)): `PORT_CLIENTS_ENABLED` and `PORT_CLIENT_*`, `HEALTH_WATCH_ENABLED`, `UPDATE_CHECK_ENABLED`, `SLOW_QUERY_MS`, `BACKUP_FAILED_RETENTION_DAYS`, `DISCOVERY_SCAN_RETENTION_DAYS`, `DEVICE_SESSION_LIMIT`, `DEVICE_SESSION_MAX_WAIT_MS`, `DEVICE_API_STATUS_MIN_INTERVAL_MS`, `CX_REST_TIMEOUT`, `PING_MONITOR_ADAPTIVE`. `PING_MONITOR_TIMEOUT` defaults to 2 s; an `.env` that sets it keeps its value.
 - Port Identity collection starts on its own (every 30 minutes) and signs in to switches that have a device credential, with read-only `show` commands or API reads. Turn it off under Settings → Data collection, or with `PORT_CLIENTS_ENABLED=false`.
+
+## [0.9.1-beta.5] — 2026-12-04
+
+The last beta before 0.9.1: quieter logs, and two Port Identity fixes found on real switches. Everything 0.9.1 brings since 0.9.0 is summed up under [Unreleased] above.
+
+### Changed
+- **Quieter, OS-managed logs.** At the default `info` level the backend now logs run summaries, state changes and problems, about 300 lines a day on a 40-device test fleet instead of about 6,800. Every ping sweep, device login, cloud token and API request moved to `debug` (API requests to `http`). Logs go to stdout only by default (`LOG_FILES` now defaults to `false`), and the OS rotates them: journald on bare metal, and on Docker Compose each container keeps five 10 MB files (Docker's default driver never rotated them). Bare-metal installs no longer write `/var/log/nethelper`; set `LOG_FILES=true` to keep files. See [`docs/OPERATIONS.md`](docs/OPERATIONS.md#logs).
+- The MAC vendor table is refreshed from the IEEE registry.
+
+### Fixed
+- **Ports tab: an access point no longer shows on a switch's uplink.** An AP's MAC is learned on every port on the way to it, so a switch with an AP further down listed that AP on its uplink, and the AP showed up in two places in **Where is…**. A port that LLDP/CDP or the other switch's own MAC shows leads to a switch now stays an uplink; an AP on its own port, trunk or not, is unchanged.
+- **Ports tab: no more `0.0.0.0` addresses.** Aruba Central reports `0.0.0.0` for a client it saw without an address, which hid the address in the switch's own ARP table. Such a value now counts as none, for every cloud.
+- `LOG_LEVEL=http`, `verbose` or `silly` silenced most of the backend's log lines instead of adding detail.
+
+### Upgrading from 0.9.1-beta.4
+- No database migrations and no new required settings. **Docker Compose**: `./install.sh --upgrade` from the `deploy` folder (the containers are recreated with the new log settings). **Bare metal**: `nethelper-admin upgrade`. Old files in `/var/log/nethelper` are no longer written and can be removed, unless you set `LOG_FILES=true`.
 
 ## [0.9.1-beta.4] — 2026-12-02
 
