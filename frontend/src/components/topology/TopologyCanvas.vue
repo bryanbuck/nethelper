@@ -64,7 +64,7 @@ import DeviceNode from './nodes/DeviceNode.vue'
 import GhostNode from './nodes/GhostNode.vue'
 import SubnetGroupNode from './nodes/SubnetGroupNode.vue'
 import { layoutTopology } from '@/utils/topologyLayout'
-import { edgeVlanStatus, edgeMismatch } from '@/models/topology-vlans'
+import { edgeVlanStatus, edgeMismatch, vlanEdgeAt, vlanEdgeKind, isManagementVlan } from '@/models/topology-vlans'
 import { visibleTunnels, tunnelStatusFor, tunnelLabel } from '@/models/topology-vxlan'
 
 const props = defineProps({
@@ -118,7 +118,14 @@ function nodeOverlay(n) {
   }
   if (props.vlan !== null) {
     const role = props.vlanRoles.get(n.id) || 'unknown'
-    return { data: { ...n.data, vlanRole: role }, class: `vlan-role-${role}` }
+    // Past the switch: its edge ports and clients on the VLAN, or 'transit'.
+    const carries = ['routes', 'island', 'carries'].includes(role)
+    const edgeKind = carries ? vlanEdgeKind(n, props.vlan) : null
+    const vlanEdge = edgeKind === 'hosts' ? vlanEdgeAt(n, props.vlan) : null
+    return {
+      data: { ...n.data, vlanRole: role, vlanEdge, vlanEdgeKind: edgeKind, vlanManaged: carries && isManagementVlan(n, props.vlan) },
+      class: `vlan-role-${role}${edgeKind ? ` vlan-edge-${edgeKind}` : ''}`
+    }
   }
   return { data: n.data, class: '' }
 }
@@ -280,6 +287,10 @@ defineExpose({ relayout, focusNode, fit: () => fitView({ padding: 0.15 }) })
   border-color: rgb(var(--v-theme-primary-text));
 }
 
+:deep(.vlan-edge-transit .topo-node) {
+  border-style: dashed;
+}
+
 :deep(.vlan-role-island .topo-node) {
   border: 2px dashed rgb(var(--v-theme-warning));
 }
@@ -307,6 +318,11 @@ defineExpose({ relayout, focusNode, fit: () => fitView({ padding: 0.15 }) })
 :deep(.topo-meta) {
   font-size: 0.75rem;
   color: rgba(var(--v-theme-on-surface), var(--v-medium-emphasis-opacity));
+}
+
+:deep(.topo-edge) {
+  font-size: 0.75rem;
+  line-height: 1.3;
 }
 
 :deep(.topo-handle) {

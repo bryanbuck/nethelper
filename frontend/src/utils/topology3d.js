@@ -20,7 +20,7 @@
  * VLAN tier, `vtep:<id>` its VTEP ring.
  */
 import { NODE_SIZE } from './topologyLayout'
-import { edgeVlanStatus, edgeMismatch, vlanNodeRoles } from '@/models/topology-vlans'
+import { edgeVlanStatus, edgeMismatch, vlanNodeRoles, vlanEdgeAt, vlanEdgeKind, isManagementVlan } from '@/models/topology-vlans'
 import { visibleTunnels, tunnelStatusFor } from '@/models/topology-vxlan'
 
 /** 2D layout pixels per 3D world unit. */
@@ -65,6 +65,15 @@ export function arcControl(a, b) {
 }
 
 /** Point at t (0..1) on the quadratic Bézier a → c → b. */
+/** A pad's halo radius from its edge's size (hosts = ports + clients), or 0. */
+export function reachOf(edge) {
+  if (!edge) return 0
+  const hosts = edge.ports + edge.clients + (edge.watched?.length || 0)
+  return hosts ? Math.min(MAX_REACH, 1.1 + 0.4 * Math.log2(1 + hosts)) : 0
+}
+
+export const MAX_REACH = 3
+
 export function arcPoint(a, c, b, t) {
   const u = 1 - t
   return [0, 1, 2].map((i) => u * u * a[i] + 2 * u * t * c[i] + t * t * b[i])
@@ -193,7 +202,23 @@ export function scenePlan(graph, positions, {
     for (const n of nodes) {
       const role = roles.get(n.id)
       if (!['routes', 'island', 'carries'].includes(role)) continue
-      pads.push({ id: padId(id, n.id), nodeId: n.id, role, at: [n.x, y, n.z] })
+      // Past the device: a halo sized by the hosts it puts on the VLAN, or
+      // 'transit' when it only passes the VLAN between links.
+      const edgeKind = vlanEdgeKind(nodesById.get(n.id), id)
+      const edge = edgeKind === 'hosts' ? vlanEdgeAt(nodesById.get(n.id), id) : null
+      const source = nodesById.get(n.id)
+      pads.push({
+        id: padId(id, n.id),
+        nodeId: n.id,
+        role,
+        at: [n.x, y, n.z],
+        edgeKind,
+        edge,
+        reach: reachOf(edge),
+        // Taken from the switch port (an AP, a host), and its management VLAN.
+        inferred: Boolean(source?.data?.vlans?.inferred),
+        management: isManagementVlan(source, id)
+      })
       topPad.set(n.id, Math.max(topPad.get(n.id) || 0, y))
     }
     const padOf = new Set(pads.map((p) => p.nodeId))

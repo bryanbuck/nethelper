@@ -30,12 +30,25 @@
           <v-icon v-bind="tip" size="16" :color="vlanBadge.color">{{ vlanBadge.icon }}</v-icon>
         </template>
       </v-tooltip>
+      <v-tooltip v-if="data.vlanManaged" location="bottom" :text="`Managed on this VLAN. ${managementText(data.vlans)}; ${inferredFromText(data.vlans).toLowerCase()}.`">
+        <template #activator="{ props: tip }">
+          <v-icon v-bind="tip" size="16" color="primary">mdi-cog-outline</v-icon>
+        </template>
+      </v-tooltip>
       <v-tooltip v-if="vxlanBadge" location="bottom" :text="vxlanBadge.text">
         <template #activator="{ props: tip }">
           <v-icon v-bind="tip" size="16" :color="vxlanBadge.color">{{ vxlanBadge.icon }}</v-icon>
         </template>
       </v-tooltip>
       <v-chip v-if="data.outOfScope" size="x-small" variant="tonal">{{ data.location || 'other site' }}</v-chip>
+    </div>
+    <!-- VLAN overlay: what the VLAN reaches past this device -->
+    <div v-if="data.vlanEdge" class="topo-edge d-flex align-center ga-1 mt-1" :title="edgeTitle">
+      <v-icon size="14" color="primary">mdi-ethernet</v-icon>
+      <span class="text-truncate">{{ edgeCountText(data.vlanEdge) }}</span>
+    </div>
+    <div v-else-if="data.vlanEdgeKind === 'transit'" class="topo-edge topo-meta mt-1" title="Passes this VLAN between links: no access port or client on it">
+      transit only
     </div>
     <Handle type="source" :position="Position.Bottom" class="topo-handle" />
     <!-- VXLAN tunnels attach at the sides, apart from the cabled links. Kept
@@ -51,6 +64,7 @@ import { computed } from 'vue'
 import { Handle, Position } from '@vue-flow/core'
 import { DeviceTypeInfo, DeviceStatusInfo, effectiveStatus } from '@/models/Device'
 import { VendorInfo } from '@/models/vendors'
+import { edgeCountText, managementText, inferredFromText } from '@/models/topology-vlans'
 
 const props = defineProps({
   data: { type: Object, required: true },
@@ -74,6 +88,13 @@ const vlanBadge = computed(() => ({
   island: { icon: 'mdi-lan-disconnect', color: 'warning', text: 'Carries this VLAN with no L2 path to a device that routes it' },
   unknown: { icon: 'mdi-help-circle-outline', color: undefined, text: props.data.vlans?.error ? `No VLAN data: ${props.data.vlans.error}` : 'No VLAN data for this device' }
 }[props.data.vlanRole] || null))
+
+const edgeTitle = computed(() => {
+  const e = props.data.vlanEdge
+  if (!e) return ''
+  const watched = e.watched.length ? `; watched: ${e.watched.map((w) => w.name).join(', ')}` : ''
+  return `${e.accessPorts} access port${e.accessPorts === 1 ? '' : 's'} in this VLAN, ${e.clients} wired client${e.clients === 1 ? '' : 's'} seen on it${watched}`
+})
 
 // Set only while the map's VXLAN overlay is on (TopologyCanvas adds vxlanRole).
 const vxlanBadge = computed(() => {

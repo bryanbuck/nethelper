@@ -25,6 +25,8 @@ const { isNetworkGear } = require('../../utils/device-platform');
 const { normalizeMac } = require('../../utils/device-key');
 const { normalizePortName } = require('./neighbor');
 const { applyVlanOverlay } = require('./vlan-analysis');
+const { applyVlanEdge } = require('./vlan-edge');
+const { inferVlanSnapshots } = require('./vlan-inference');
 const { analyzeVxlan } = require('./vxlan-analysis');
 
 const TIER = { gateway: 0, switch: 1, access_point: 2 };
@@ -410,6 +412,38 @@ function scopeVxlan(graph, vxlan, deviceById, states) {
   };
 }
 
+/**
+ * APs, watched devices and host neighbors that report no VLANs take them from
+ * the switch port they are on (vlan-inference.js). The inferred snapshot joins
+ * `snapshots`, so the overlay judges their links like any other, and the node's
+ * VLAN summary says where it came from (`inferred`). Mutates both.
+ */
+function inferVlans(graph, snapshots, deviceById, input) {
+  const identity = new Map();
+  for (const node of graph.nodes) {
+    if (node.kind === 'device') {
+      const d = deviceById.get(node.data.deviceId);
+      identity.set(node.id, { mac: d?.macAddress, ip: d?.ipAddress });
+    } else if (node.kind === 'ghost') {
+      identity.set(node.id, { mac: node.data.macAddress || node.data.chassisId, ip: node.data.mgmtIp });
+    }
+  }
+  const stateById = new Map((input.states || []).map((st) => [`device:${st.deviceId}`, st]));
+  const inferred = inferVlanSnapshots(graph, snapshots, { identity, sightings: input.edge?.sightings || [] });
+  for (const [id, { snapshot, inferred: how }] of inferred) {
+    snapshots.set(id, snapshot);
+    const node = graph.nodes.find((n) => n.id === id);
+    node.data.vlans = {
+      ids: snapshot.vlans.map((v) => v.id),
+      routed: [],
+      source: 'the switch port it is on',
+      collectedAt: stateById.get(how.from[0].node)?.vlanCollectedAt || null,
+      error: null,
+      inferred: how,
+    };
+  }
+}
+
 function buildGraphJson(input) {
   const graph = buildGraph(input);
   const snapshots = new Map();
@@ -434,7 +468,10 @@ function buildGraphJson(input) {
       vniByVlan.get(vtep.vlan).add(entry.vni);
     }
   }
+  inferVlans(graph, snapshots, deviceById, input);
   const vlans = applyVlanOverlay(graph, snapshots, { bridges, open, vniByVlan });
+  // Past the switches: access ports and wired clients per VLAN (input.edge, optional).
+  applyVlanEdge(graph, vlans, snapshots, input.edge || {});
   return {
     ...graph,
     edges: graph.edges.map(serializeEdge),

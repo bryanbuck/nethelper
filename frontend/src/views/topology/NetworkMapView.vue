@@ -279,7 +279,7 @@
             v-for="layer in layerLegend"
             v-show="!xs || legendOpen"
             :key="layer.vlan"
-            class="text-caption text-truncate"
+            class="text-caption"
             :title="layer.entry ? `${vlanTitle(layer.entry)}: ${vlanSummaryText(layer.entry)}` : ''"
           >
             <span class="layer-swatch" :style="{ background: layer.color }" />
@@ -291,6 +291,10 @@
             <span><v-icon size="12" color="warning">mdi-circle-outline</v-icon> no path to a gateway</span>
             <span><span class="swatch swatch-pruned" /> not allowed one side</span>
             <span><v-icon size="12">mdi-tunnel-outline</v-icon> VXLAN extension</span>
+            <span><v-icon size="12">mdi-circle-double</v-icon> halo: hosts on it (wider = more)</span>
+            <span><v-icon size="12">mdi-circle-outline</v-icon> hollow: transit only</span>
+            <span><v-icon size="12" color="primary">mdi-square-outline</v-icon> managed on it</span>
+            <span><v-icon size="12" color="info">mdi-circle-small</v-icon> watched device</span>
           </div>
           <div v-if="layerVxlan" v-show="!xs || legendOpen" class="text-caption text-truncate mt-1">
             <strong>VXLAN</strong>
@@ -299,7 +303,7 @@
             </span>
           </div>
           <div v-if="layerVlans.length" v-show="!xs || legendOpen" class="text-caption text-medium-emphasis">
-            A device without VLAN data has no pad.
+            A device without VLAN data has no pad; an AP or host takes its VLANs from its switch port (fainter pad).
           </div>
         </div>
         <div v-else-if="!is3d && overlay === 'vlan' && selectedVlan !== null && !showNoLinksHint" class="map-legend">
@@ -320,11 +324,16 @@
           <div v-show="!xs || legendOpen" class="text-caption text-medium-emphasis">
             {{ selectedVlanEntry ? vlanSummaryText(selectedVlanEntry) : 'No device on this map carries it.' }}
           </div>
+          <div v-if="selectedVlanEntry?.edge" v-show="!xs || legendOpen" class="text-caption text-medium-emphasis">
+            <v-icon size="14">mdi-ethernet</v-icon> {{ vlanEdgeSummaryText(selectedVlanEntry) }}
+          </div>
           <div v-show="!xs || legendOpen" class="d-flex flex-wrap ga-3 mt-1 text-caption">
             <span><span class="swatch swatch-carried" /> carried</span>
             <span><span class="swatch swatch-pruned" /> not allowed on one side</span>
             <span><span class="swatch swatch-unknown" /> no VLAN data</span>
             <span><v-icon size="14" color="primary">mdi-router</v-icon> routed here</span>
+            <span><span class="swatch swatch-transit" /> transit only</span>
+            <span><v-icon size="14" color="primary">mdi-cog-outline</v-icon> managed on it</span>
           </div>
           <div v-if="selectedVlanEntry?.vnis?.length" v-show="!xs || legendOpen" class="text-caption mt-1">
             <v-icon size="14">mdi-tunnel-outline</v-icon>
@@ -455,6 +464,23 @@
             </div>
             <div v-if="selected.data.vlans?.error" class="text-caption text-warning">
               Last VLAN read failed: {{ selected.data.vlans.error }}
+            </div>
+            <template v-if="selected.data.vlans?.inferred">
+              <div class="text-caption text-medium-emphasis">{{ inferredFromText(selected.data.vlans) }}: what the port passes, not read from the device.</div>
+              <div v-if="selected.data.vlans.inferred.management" class="text-caption">{{ managementText(selected.data.vlans) }}</div>
+            </template>
+          </v-list-item>
+          <v-list-item v-if="selectedHostEdge.length || selected.data.vlans?.edgeSources" prepend-icon="mdi-ethernet" subtitle="At the edge" class="wrap-title">
+            <template #title>{{ selectedHostEdge.length ? 'Hosts by VLAN' : edgeEmptyText(selected) }}</template>
+            <div v-for="e in selectedHostEdge" :key="e.vlan" class="text-caption">
+              <router-link :to="`/devices/${selected.data.deviceId}?tab=ports&vlan=${e.vlan}`">VLAN {{ e.vlan }}</router-link>
+              <span class="text-medium-emphasis"> · {{ edgeCountText(e) || 'transit only' }}</span>
+              <div v-if="e.watched.length" class="text-medium-emphasis">
+                Watched: {{ e.watched.map((w) => `${w.name} (${w.port})`).join(', ') }}
+              </div>
+            </div>
+            <div v-if="!selected.data.vlans?.edgeSources?.clients" class="text-caption text-medium-emphasis">
+              No wired-client read for this device: port counts only.
             </div>
           </v-list-item>
           <v-list-item v-if="selected.data.vxlan" prepend-icon="mdi-tunnel-outline" subtitle="VXLAN" class="wrap-title">
@@ -760,8 +786,7 @@ import { useWebSocket } from '@/composables/useWebSocket'
 import { DeviceTypeInfo } from '@/models/Device'
 import { VendorInfo, liveStateMode } from '@/models/vendors'
 import {
-  edgeVlanStatus, edgeMismatch, vlanNodeRoles, vlanTitle, vlanSummaryText, vlanRangeText, nativeText
-} from '@/models/topology-vlans'
+  edgeVlanStatus, edgeMismatch, vlanNodeRoles, vlanTitle, vlanSummaryText, vlanRangeText, nativeText, vlanEdgeAt, edgeCountText, vlanEdgeSummaryText, inferredFromText, managementText } from '@/models/topology-vlans'
 import {
   TunnelStatusInfo, vxlanNodeRoles, vniTitle, vniSummaryText, fabricSummaryText, tunnelLabel, nodeVxlanText, vniMapText
 } from '@/models/topology-vxlan'
@@ -824,6 +849,20 @@ const layerVlansModel = computed({
 const layerItemProps = (item) => ({
   disabled: layerVlans.value.length >= MAX_VLAN_LAYERS && !layerVlans.value.includes(item.value)
 })
+// The selected device's edge: for the VLANs shown (2D overlay or 3D tiers),
+// else its busiest VLANs.
+const selectedHostEdge = computed(() => {
+  const node = selected.value
+  if (!node?.data?.vlans?.edgeSources) return []
+  if (panelVlans.value.length) return panelVlans.value.map((v) => vlanEdgeAt(node, v))
+  return (node.data.vlans.edge || [])
+    .filter((e) => e.ports || e.clients || e.watched.length)
+    .sort((a, b) => b.clients - a.clients || b.ports - a.ports)
+    .slice(0, 8)
+})
+const edgeEmptyText = (node) => (node.data.vlans?.edgeSources?.ports || node.data.vlans?.edgeSources?.clients
+  ? 'No access port or client seen'
+  : 'No port data')
 const vxlanShown = computed(() => (is3d.value ? layerVxlan.value : overlay.value === 'vxlan'))
 // The VLANs the link panel reports on: the 2D overlay's, or every 3D tier.
 const panelVlans = computed(() => {
@@ -943,6 +982,8 @@ function layerLine(entry) {
   const cut = entry.islands.reduce((n, group) => n + group.length, 0)
   if (cut) parts.push(`${cut} with no path to a gateway`)
   if (entry.vnis?.length) parts.push(`VNI ${entry.vnis.join(', ')}`)
+  if (entry.edge?.devices) parts.push(edgeCountText(entry.edge))
+  if (entry.edge?.managed) parts.push(`managed on ${entry.edge.managed}`)
   return parts.join(' · ')
 }
 
@@ -1060,6 +1101,7 @@ const nodeName = (id) => nodesById.value.get(id)?.data.name || id
 function nodeVlanText(v) {
   if (!v) return 'Not read (AOS-CX REST, Mist, and switches read through Central)'
   if (!v.source) return 'No VLAN data'
+  if (v.inferred) return `${vlanRangeText(v.ids) || 'None'} · inferred from the switch port it is on`
   return `${vlanRangeText(v.ids) || 'None'} · via ${v.source}${v.collectedAt ? `, ${formatTime(v.collectedAt)}` : ''}`
 }
 
@@ -1344,6 +1386,13 @@ onMounted(load)
 .map-field-layers {
   max-width: 360px;
   min-width: 200px;
+}
+
+.swatch-transit {
+  width: 14px;
+  height: 9px;
+  border: 1.5px dashed rgb(var(--v-theme-primary-text));
+  border-radius: 2px;
 }
 
 .layer-pick {

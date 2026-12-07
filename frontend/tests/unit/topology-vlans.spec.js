@@ -81,3 +81,19 @@ describe('VLAN summary', () => {
     expect(vlanRangeText([])).toBe('')
   })
 })
+
+describe('VLAN edge and inferred texts', () => {
+  test('counts name trunks; management names its evidence', async () => {
+    const { edgeCountText, managementText, inferredFromText } = await import('@/models/topology-vlans')
+    expect(edgeCountText({ ports: 3, trunkPorts: 1, clients: 4, watched: [] })).toBe('3 ports (1 trunk) · 4 clients')
+    const vlans = { inferred: { from: [{ name: 'Sw-CoreA', port: '1/1/20' }], management: { vlan: 9, by: ['mac-table', 'subnet'] } } }
+    expect(inferredFromText(vlans)).toBe('From Sw-CoreA 1/1/20')
+    expect(managementText(vlans)).toBe('Management VLAN 9 (MAC learned there, IP in its subnet)')
+    expect(managementText({})).toBe('')
+    const { vlanEdgeSummaryText } = await import('@/models/topology-vlans')
+    expect(vlanEdgeSummaryText({ edge: { devices: 0, ports: 0, clients: 0, watched: 0, inferred: 4, managed: 4 } }))
+      .toBe('4 APs or hosts on a switch port that passes it, 4 managed on it')
+    expect(vlanEdgeSummaryText({ edge: { devices: 1, ports: 2, clients: 3, watched: 0, inferred: 1, managed: 0 } }))
+      .toBe('Reaches hosts on 1 device: 2 edge ports, 3 clients; 1 AP or host on a switch port that passes it')
+  })
+})

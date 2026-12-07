@@ -1,7 +1,8 @@
 // The 3D map's scene plan: the floor is the 2D layout, VTEPs and tunnels go
 // on the overlay plane, and styles come from the same overlay models as 2D.
 import { createRequire } from 'node:module'
-import { scenePlan, hopPoints, UNIT, OVERLAY_Y, FLOOR_TOP, MAX_VLAN_LAYERS, LAYER_COLORS } from '@/utils/topology3d'
+import { scenePlan, hopPoints, reachOf, UNIT, OVERLAY_Y, FLOOR_TOP, MAX_VLAN_LAYERS, MAX_REACH, LAYER_COLORS } from '@/utils/topology3d'
+import { edgeCountText, vlanEdgeSummaryText } from '@/models/topology-vlans'
 import { layoutTopology, NODE_SIZE } from '@/utils/topologyLayout'
 import { vxlanNodeRoles } from '@/models/topology-vxlan'
 import { tracePath } from '@/models/topology-path'
@@ -194,6 +195,31 @@ describe('VLAN tiers', () => {
     expect(stacked.joins.every((j) => j.a[1] === layer(stacked, 110).y && j.b[1] === stacked.bounds.overlayY)).toBe(true)
     // VLAN 10 has no VNI: no joins from its tier.
     expect(scenePlan(g, pos, { vlans: [10], vxlan: true, vxlanRoles: vxlanNodeRoles(null, g.nodes) }).joins).toEqual([])
+  })
+
+  test('edge: a halo where hosts are on the VLAN, a hollow pad where it only passes through', () => {
+    // e0's only port with VLAN 10 is its link to sw: transit. Port Identity
+    // saw 5 clients in VLAN 110 on e1's 1/1/7, and a watched camera.
+    const withEdge = buildGraph({
+      devices: tierDevices,
+      links: tierLinks,
+      states: tierStates,
+      edge: {
+        clients: [{ deviceId: 'e1', port: '1/1/7', vlan: 110, count: 5 }],
+        clientReads: new Set(['e1']),
+        watched: [{ id: 'cam', name: 'Camera', switchId: 'e1', port: '1/1/8', vlan: 110 }]
+      }
+    })
+    const plan = scenePlan(withEdge, pos, { vlans: [10, 110] })
+    const pad = (vlan, id) => layer(plan, vlan).pads.find((p) => p.nodeId === `device:${id}`)
+    expect(pad(10, 'e0')).toMatchObject({ edgeKind: 'transit', edge: null, reach: 0 })
+    expect(pad(110, 'e1')).toMatchObject({ edgeKind: 'hosts', edge: { ports: 1, clients: 5, watched: [{ name: 'Camera' }] } })
+    expect(pad(110, 'e1').reach).toBeGreaterThan(1)
+    expect(pad(110, 'e1').reach).toBeLessThanOrEqual(MAX_REACH)
+    expect(reachOf({ ports: 500, clients: 5000, watched: [] })).toBe(MAX_REACH)
+    expect(edgeCountText(pad(110, 'e1').edge)).toBe('1 port · 5 clients · 1 watched')
+    expect(vlanEdgeSummaryText(withEdge.vlans.find((v) => v.id === 110))).toBe('Reaches hosts on 1 device: 1 edge port, 5 clients, 1 watched')
+    expect(vlanEdgeSummaryText(withEdge.vlans.find((v) => v.id === 10))).toBe('No access port or client seen on it')
   })
 
   test('at most MAX_VLAN_LAYERS tiers; distinct colors', () => {

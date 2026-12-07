@@ -43,6 +43,7 @@ import { layoutTopology } from '@/utils/topologyLayout'
 import { scenePlan, hopPoints, arcPoint, FLOOR_TOP } from '@/utils/topology3d'
 import { DeviceStatusInfo, effectiveStatus } from '@/models/Device'
 import { TunnelStatusInfo } from '@/models/topology-vxlan'
+import { edgeCountText } from '@/models/topology-vlans'
 
 const props = defineProps({
   graph: { type: Object, required: true },
@@ -433,12 +434,56 @@ function buildVlanLayers(p) {
     }
 
     const padMaterial = new THREE.MeshStandardMaterial({ color, emissive: color, emissiveIntensity: 0.35 })
+    const inferredMaterial = new THREE.MeshStandardMaterial({ color, emissive: color, emissiveIntensity: 0.2, transparent: true, opacity: 0.55 })
+    const haloMaterial = new THREE.MeshBasicMaterial({ color, transparent: true, opacity: dark.value ? 0.3 : 0.35, side: THREE.DoubleSide, depthWrite: false })
     for (const pad of layer.pads) {
-      const disc = new THREE.Mesh(new THREE.CylinderGeometry(0.8, 0.8, 0.14, 24), padMaterial)
-      disc.position.copy(v3(pad.at))
-      disc.userData.pick = { type: 'node', id: pad.nodeId }
-      pickables.push(disc)
-      content.add(disc)
+      if (pad.edgeKind === 'transit') {
+        // Passes the VLAN between links only: a hollow pad.
+        const hollow = new THREE.Mesh(new THREE.TorusGeometry(0.75, 0.12, 10, 32), padMaterial)
+        hollow.rotation.x = Math.PI / 2
+        hollow.position.copy(v3(pad.at))
+        hollow.userData.pick = { type: 'node', id: pad.nodeId }
+        pickables.push(hollow)
+        content.add(hollow)
+      } else {
+        const disc = new THREE.Mesh(new THREE.CylinderGeometry(0.8, 0.8, 0.14, 24), pad.inferred ? inferredMaterial : padMaterial)
+        disc.position.copy(v3(pad.at))
+        disc.userData.pick = { type: 'node', id: pad.nodeId }
+        pickables.push(disc)
+        content.add(disc)
+      }
+      if (pad.management) {
+        // Managed on this VLAN: a square frame around the pad.
+        const frame = new THREE.Mesh(new THREE.TorusGeometry(1.25, 0.07, 6, 4), new THREE.MeshBasicMaterial({ color: lineColor('primary') }))
+        frame.rotation.set(Math.PI / 2, 0, Math.PI / 4)
+        frame.position.copy(v3(pad.at))
+        content.add(frame)
+      }
+      if (pad.reach) {
+        // Hosts on the VLAN here: a halo, wider with more ports and clients,
+        // its rim in the tier's color; a dot on the rim per watched device.
+        const halo = new THREE.Mesh(new THREE.RingGeometry(0.85, pad.reach, 40), haloMaterial)
+        halo.rotation.x = -Math.PI / 2
+        halo.position.copy(v3(pad.at)).add(new THREE.Vector3(0, -0.02, 0))
+        halo.userData.pick = { type: 'node', id: pad.nodeId }
+        pickables.push(halo)
+        const rim = new THREE.Mesh(new THREE.TorusGeometry(pad.reach, 0.05, 6, 48), new THREE.MeshBasicMaterial({ color }))
+        rim.rotation.x = Math.PI / 2
+        rim.position.copy(halo.position)
+        content.add(halo, rim)
+        pad.edge.watched.slice(0, 12).forEach((w, i, all) => {
+          const angle = (i / all.length) * Math.PI * 2 + Math.PI / 4
+          const dot = new THREE.Mesh(new THREE.SphereGeometry(0.22, 12, 8), new THREE.MeshStandardMaterial({ color: lineColor('info'), emissive: lineColor('info'), emissiveIntensity: 0.4 }))
+          dot.position.copy(halo.position).add(new THREE.Vector3(Math.cos(angle) * pad.reach, 0.22, Math.sin(angle) * pad.reach))
+          content.add(dot)
+        })
+        if (pad.nodeId === props.selectedId) {
+          const tag = label(`VLAN ${layer.vlan}: ${edgeCountText(pad.edge)}`, null, 'map3d-label-vni')
+          tag.position.copy(v3(pad.at)).add(new THREE.Vector3(pad.reach, 0, 0))
+          tag.center.set(0, 0.5)
+          content.add(tag)
+        }
+      }
       if (pad.role === 'routes') {
         const gateway = new THREE.Mesh(new THREE.OctahedronGeometry(0.45), new THREE.MeshStandardMaterial({ color: lineColor('primary'), emissive: lineColor('primary'), emissiveIntensity: 0.4 }))
         gateway.position.copy(v3(pad.at)).add(new THREE.Vector3(0, 0.6, 0))
