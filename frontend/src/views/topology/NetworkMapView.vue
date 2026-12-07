@@ -73,6 +73,24 @@
           :aria-expanded="optionsOpen"
           @click="optionsOpen = !optionsOpen"
         />
+        <div v-show="showOptions" class="map-view-toggle">
+          <v-btn-toggle
+            v-model="mapViewModel"
+            density="compact"
+            variant="outlined"
+            divided
+            mandatory
+            aria-label="Map view"
+          >
+            <v-btn value="2d" size="small">2D</v-btn>
+            <v-btn value="3d" size="small">3D</v-btn>
+          </v-btn-toggle>
+          <v-tooltip location="bottom" text="The 3D view is experimental: it shows the same map with the VXLAN overlay on a plane above, and can trace a path hop by hop">
+            <template #activator="{ props: tip }">
+              <v-chip v-bind="tip" size="x-small" color="warning" variant="tonal" label>Experimental</v-chip>
+            </template>
+          </v-tooltip>
+        </div>
         <v-select
           v-show="showOptions"
           v-model="overlayModel"
@@ -138,7 +156,16 @@
           @click="openChanges"
         />
         <ActionButton
-          v-if="canEdit"
+          v-if="is3d"
+          v-show="showOptions"
+          variant="text"
+          :disabled="!graph.nodes.length"
+          icon="mdi-map-marker-path"
+          label="Trace path"
+          @click="openRide(selected?.id)"
+        />
+        <ActionButton
+          v-if="canEdit && !is3d"
           v-show="showOptions"
           variant="text"
           :disabled="!graph.nodes.length"
@@ -147,7 +174,7 @@
           @click="canvas?.relayout()"
         />
         <ActionButton
-          v-if="canEdit"
+          v-if="canEdit && !is3d"
           v-show="showOptions"
           variant="tonal"
           :disabled="!topologyStore.layoutDirty"
@@ -263,7 +290,29 @@
             {{ mismatchCount ? `${mismatchCount} link${mismatchCount === 1 ? '' : 's'} marked. Click one for details.` : 'No mismatches on links with VLAN data at both ends.' }}
           </div>
         </div>
+        <TopologyCanvas3D
+          v-if="is3d"
+          ref="canvas"
+          :graph="graph"
+          :saved-positions="topologyStore.layout.positions"
+          :selected-id="selected?.id || null"
+          :vlan="overlay === 'vlan' ? selectedVlan : null"
+          :vlan-roles="vlanRoles"
+          :show-mismatches="showMismatches"
+          :vxlan="overlay === 'vxlan'"
+          :vni="selectedVni"
+          :vxlan-roles="vxlanRoles"
+          :ride="rideOpen ? ridePath : null"
+          :ride-index="rideIndex"
+          :ride-speed="rideSpeed"
+          @node-click="selectNode"
+          @edge-click="selectEdge"
+          @pane-click="selected = null"
+          @ride-arrived="onRideArrived"
+          @leave="mapView = '2d'"
+        />
         <TopologyCanvas
+          v-else
           ref="canvas"
           :graph="graph"
           :saved-positions="topologyStore.layout.positions"
@@ -279,6 +328,19 @@
           @edge-click="selectEdge"
           @pane-click="selected = null"
           @moved="onMoved"
+        />
+        <MapRideBar
+          v-if="is3d && rideOpen"
+          v-model:from="rideFrom"
+          v-model:to="rideTo"
+          v-model:index="rideIndex"
+          v-model:playing="ridePlaying"
+          v-model:speed="rideSpeed"
+          :items="rideItems"
+          :path="ridePath"
+          :hint="rideHint"
+          :from-name="rideFrom ? nodeName(rideFrom) : ''"
+          @close="closeRide"
         />
       </template>
     </v-card>
@@ -389,6 +451,9 @@
             :to="`/devices/${selected.data.deviceId}?tab=live`"
           >
             Live
+          </v-btn>
+          <v-btn v-if="is3d" variant="text" prepend-icon="mdi-map-marker-path" @click="openRide(selected.id)">
+            Trace path from here
           </v-btn>
         </div>
       </template>
@@ -609,7 +674,7 @@
 </template>
 
 <script setup>
-import { ref, computed, watch, onMounted } from 'vue'
+import { ref, computed, watch, onMounted, onBeforeUnmount, defineAsyncComponent } from 'vue'
 import { useDisplay } from 'vuetify'
 import { useTopologyStore } from '@/stores/topology'
 import topologyService from '@/services/topology.service'
@@ -626,6 +691,8 @@ import {
 } from '@/models/topology-vxlan'
 import { useRoute, useRouter } from 'vue-router'
 import TopologyCanvas from '@/components/topology/TopologyCanvas.vue'
+import MapRideBar from '@/components/topology/MapRideBar.vue'
+import { tracePath } from '@/models/topology-path'
 import ImportDiscoveredDialog from '@/components/discovery/ImportDiscoveredDialog.vue'
 import ActionButton from '@/components/common/ActionButton.vue'
 
@@ -636,6 +703,9 @@ const authStore = useAuthStore()
 const notifications = useNotificationsStore()
 // Holds the shared socket open: topology progress and ping status arrive on it.
 useWebSocket()
+
+// The experimental 3D view (three.js) is its own chunk, fetched only when picked.
+const TopologyCanvas3D = defineAsyncComponent(() => import('@/components/topology/TopologyCanvas3D.vue'))
 
 const canvas = ref(null)
 const selected = ref(null)
@@ -656,6 +726,13 @@ const selectedVni = ref(initialVni >= 1 && initialVni <= 16777215 ? initialVni :
 // The overlay (vlan | vxlan) is in the URL with its value; ?vlan= alone, as
 // older links have it, means the VLAN overlay.
 const overlay = ref(route.query.overlay === 'vxlan' ? 'vxlan' : 'vlan')
+// 2D (the map) or the experimental 3D view, also in the URL (?view=3d).
+const mapView = ref(route.query.view === '3d' ? '3d' : '2d')
+const is3d = computed(() => mapView.value === '3d')
+const mapViewModel = computed({
+  get: () => mapView.value,
+  set: (value) => { mapView.value = value === '3d' ? '3d' : '2d' }
+})
 
 const showImport = ref(false)
 const importTarget = ref(null)
@@ -728,6 +805,73 @@ function showVni(vni) {
   overlay.value = 'vxlan'
   selectedVni.value = vni
 }
+
+// --- path trace (3D only; models/topology-path.js) ---
+
+const rideOpen = ref(false)
+const rideFrom = ref(null)
+const rideTo = ref(null)
+const rideIndex = ref(0)
+const ridePlaying = ref(false)
+const rideSpeed = ref(1)
+let rideTimer = null
+
+const rideItems = computed(() => searchItems.value.filter((i) => nodesById.value.get(i.value)?.kind !== 'subnet'))
+const rideVlan = computed(() => (overlay.value === 'vlan' ? selectedVlan.value : null))
+const rideVni = computed(() => (overlay.value === 'vxlan' ? selectedVni.value : null))
+const ridePath = computed(() => (rideFrom.value && rideTo.value
+  ? tracePath(graph.value, rideFrom.value, rideTo.value, { vlan: rideVlan.value, vni: rideVni.value })
+  : null))
+const rideHint = computed(() => {
+  if (rideVlan.value !== null) return `Only links that carry VLAN ${rideVlan.value}.`
+  if (overlay.value === 'vxlan' && rideVni.value === null) return 'Pick a VNI to follow VXLAN tunnels.'
+  if (rideVni.value !== null) return `Can cross tunnels that carry VNI ${rideVni.value}.`
+  return ''
+})
+
+function openRide(fromId) {
+  const node = fromId && nodesById.value.get(fromId)
+  if (node && node.kind !== 'subnet') rideFrom.value = fromId
+  closePanel()
+  rideOpen.value = true
+}
+
+function closeRide() {
+  rideOpen.value = false
+  ridePlaying.value = false
+}
+
+function stopRideTimer() {
+  clearTimeout(rideTimer)
+  rideTimer = null
+}
+
+// Playing: each arrival waits a moment, then moves on to the next stop.
+function onRideArrived(index) {
+  stopRideTimer()
+  if (!ridePlaying.value || index !== rideIndex.value) return
+  if (index >= (ridePath.value?.hops.length || 0)) {
+    ridePlaying.value = false
+    return
+  }
+  rideTimer = setTimeout(() => { rideIndex.value = index + 1 }, 700 / rideSpeed.value)
+}
+
+watch(ridePlaying, (playing) => {
+  stopRideTimer()
+  if (playing) onRideArrived(rideIndex.value)
+})
+
+watch(ridePath, () => {
+  ridePlaying.value = false
+  rideIndex.value = 0
+})
+
+watch(is3d, (on) => {
+  if (!on) closeRide()
+})
+
+onBeforeUnmount(stopRideTimer)
 
 const progressText = computed(() => {
   const p = topologyStore.progress
@@ -999,11 +1143,12 @@ watch(() => [topologyStore.site, topologyStore.includeDiscovered], () => {
 watch(changesWindow, (hours) => topologyStore.fetchChanges({ sinceHours: hours }).catch(() => {}))
 
 // The overlay and its value live in the URL, so a view can be linked.
-watch([overlay, selectedVlan, selectedVni], ([mode, vlan, vni]) => {
+watch([overlay, selectedVlan, selectedVni, mapView], ([mode, vlan, vni, view]) => {
   if (vlan !== null || mode === 'vxlan') showMismatches.value = false
   router.replace({
     query: {
       ...route.query,
+      view: view === '3d' ? '3d' : undefined,
       overlay: mode === 'vxlan' ? 'vxlan' : undefined,
       vlan: mode === 'vlan' ? vlan ?? undefined : undefined,
       vni: mode === 'vxlan' ? vni ?? undefined : undefined
@@ -1068,6 +1213,13 @@ onMounted(load)
 
 .legend-toggle {
   cursor: pointer;
+}
+
+/* Not d-flex: its !important display would beat v-show on phones. */
+.map-view-toggle {
+  display: flex;
+  align-items: center;
+  gap: 4px;
 }
 
 @media (max-width: 599.98px) {
