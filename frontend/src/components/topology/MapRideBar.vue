@@ -27,6 +27,17 @@
         class="ride-field"
         @update:model-value="(v) => emit('update:to', v)"
       />
+      <v-select
+        v-if="layers.length"
+        :model-value="within"
+        :items="withinItems"
+        label="Within"
+        density="compact"
+        variant="outlined"
+        hide-details
+        class="ride-field ride-field-within"
+        @update:model-value="(v) => emit('update:within', v)"
+      />
       <v-spacer />
       <v-btn icon="mdi-close" size="small" variant="text" title="Close path trace" aria-label="Close path trace" @click="emit('close')" />
     </div>
@@ -86,10 +97,18 @@ const props = defineProps({
   playing: { type: Boolean, default: false },
   speed: { type: Number, default: 1 },
   hint: { type: String, default: '' },
-  fromName: { type: String, default: '' }
+  fromName: { type: String, default: '' },
+  // The VLAN tiers shown, and the one the ride stays on (null: any link)
+  layers: { type: Array, default: () => [] },
+  within: { type: Number, default: null }
 })
 
-const emit = defineEmits(['update:from', 'update:to', 'update:index', 'update:playing', 'update:speed', 'close'])
+const emit = defineEmits(['update:from', 'update:to', 'update:index', 'update:playing', 'update:speed', 'update:within', 'close'])
+
+const withinItems = computed(() => [
+  { title: 'Any link', value: null },
+  ...props.layers.map((v) => ({ title: `VLAN ${v} layer`, value: v }))
+])
 
 const hops = computed(() => props.path?.hops || [])
 const startText = computed(() => `${props.fromName || 'the first device'}, ${hops.value.length} hop${hops.value.length === 1 ? '' : 's'} to go`)
@@ -134,6 +153,11 @@ function swap() {
 .ride-field {
   min-width: 180px;
   max-width: 280px;
+}
+
+.ride-field-within {
+  min-width: 150px;
+  max-width: 180px;
 }
 
 .hop-text {

@@ -6,13 +6,21 @@
  *
  * Layout is "stacked planes": the floor is the 2D map's own layout (saved
  * positions first, then dagre; utils/topologyLayout.js), so the two views
- * agree and nothing new is stored. With the VXLAN overlay on, each VTEP gets
- * a ring on a plane above its switch, tied to it by a tether, and tunnels are
- * arcs between rings on that plane. Styles come from the same models the 2D
- * canvas uses (models/topology-vlans.js, models/topology-vxlan.js).
+ * agree and nothing new is stored. Above it, any number of VLAN tiers (up to
+ * MAX_VLAN_LAYERS), one plane per VLAN: a pad over each device that carries
+ * it, spans along the links that carry it (or don't pass it on one side), a
+ * marker where it is routed. Above those, with the VXLAN layer on, each
+ * VTEP's ring and the tunnels as arcs; a VLAN pad joins its VTEP's ring when
+ * the VTEP maps a VNI to that VLAN. Without the VXLAN layer, a tunnel that
+ * extends a VLAN shows as an arc on that VLAN's own plane. 2D has to pick
+ * one overlay; here they show together. Styles come from the same models the
+ * 2D canvas uses (models/topology-vlans.js, models/topology-vxlan.js).
+ *
+ * Scene ids: a floor node is its graph id, `vlan:<vlan>:<id>` its pad on a
+ * VLAN tier, `vtep:<id>` its VTEP ring.
  */
 import { NODE_SIZE } from './topologyLayout'
-import { edgeVlanStatus, edgeMismatch } from '@/models/topology-vlans'
+import { edgeVlanStatus, edgeMismatch, vlanNodeRoles } from '@/models/topology-vlans'
 import { visibleTunnels, tunnelStatusFor } from '@/models/topology-vxlan'
 
 /** 2D layout pixels per 3D world unit. */
@@ -23,15 +31,29 @@ export const FLOOR_TOP = 0.8
 export const OVERLAY_Y = 9
 /** Gap between parallel links of one pair of nodes. */
 const PARALLEL_GAP = 0.35
+/** VLAN tiers shown at once. */
+export const MAX_VLAN_LAYERS = 6
+/**
+ * One color per VLAN tier, by position. Kept clear of the status colors
+ * (green online, red offline/down, amber warning) so a tier never reads as a
+ * state; tested for distinctness, not tied to a theme.
+ */
+export const LAYER_COLORS = ['#4e79a7', '#b07aa1', '#17a2b8', '#9c755f', '#e377c2', '#7f7fff']
 
 const centerOf = (node, pos) => {
   const size = NODE_SIZE[node.kind] || NODE_SIZE.device
   return { x: pos.x + size.width / 2, y: pos.y + size.height / 2 }
 }
 
-/** Where a scene id sits: a floor node's top, or its VTEP ring (`vtep:<id>`). */
 export const vtepId = (nodeId) => `vtep:${nodeId}`
-export const floorIdOf = (sceneId) => (sceneId.startsWith('vtep:') ? sceneId.slice(5) : sceneId)
+export const padId = (vlan, nodeId) => `vlan:${vlan}:${nodeId}`
+/** The graph node a scene id stands for, and on which tier. */
+export function parseSceneId(sceneId) {
+  if (sceneId.startsWith('vtep:')) return { nodeId: sceneId.slice(5), tier: 'vtep', vlan: null }
+  const pad = /^vlan:(\d+):(.+)$/.exec(sceneId)
+  if (pad) return { nodeId: pad[2], tier: 'vlan', vlan: Number(pad[1]) }
+  return { nodeId: sceneId, tier: 'floor', vlan: null }
+}
 
 /**
  * Raised arc between two overlay points: a quadratic Bézier whose control
@@ -52,18 +74,20 @@ export function arcPoint(a, c, b, t) {
  * @param {Object} graph - the Network Map graph (GET /topology/graph)
  * @param {Object} positions - { nodeId: { x, y } } from layoutTopology()
  * @param {Object} [options]
- * @param {number|null} [options.vlan] - VLAN overlay value
+ * @param {number|null} [options.vlan] - VLAN overlay value (2D-style floor coloring)
+ * @param {number[]} [options.vlans] - VLAN tiers, bottom to top
  * @param {boolean} [options.showMismatches]
  * @param {boolean} [options.vxlan] - VXLAN overlay on
  * @param {number|null} [options.vni]
  * @param {Map} [options.vlanRoles] - from vlanNodeRoles()
  * @param {Map} [options.vxlanRoles] - from vxlanNodeRoles()
- * @returns {{ nodes, links, vteps, tunnels, bounds }} bounds: the floor's
- *   extent, `radius`, `overlayY` (the overlay plane's height) and `top`
+ * @returns {{ nodes, links, vlanLayers, risers, vteps, joins, tunnels, bounds }} bounds:
+ *   the floor's extent, `radius`, `overlayY` (the VXLAN plane's height) and `top`
  */
 export function scenePlan(graph, positions, {
-  vlan = null, showMismatches = false, vxlan = false, vni = null, vlanRoles = new Map(), vxlanRoles = new Map()
+  vlan = null, vlans = [], showMismatches = false, vxlan = false, vni = null, vlanRoles = new Map(), vxlanRoles = new Map()
 } = {}) {
+  const layerIds = [...new Set(vlans)].slice(0, MAX_VLAN_LAYERS)
   const shown = (graph?.nodes || []).filter((n) => vxlan || !n.data?.tunnelOnly)
   const pts = shown.map((n) => centerOf(n, positions?.[n.id] || { x: 0, y: 0 }))
   const cx = pts.length ? (Math.min(...pts.map((p) => p.x)) + Math.max(...pts.map((p) => p.x))) / 2 : 0
@@ -89,7 +113,10 @@ export function scenePlan(graph, positions, {
     ? { minX: Math.min(...xs), maxX: Math.max(...xs), minZ: Math.min(...zs), maxZ: Math.max(...zs) }
     : { minX: 0, maxX: 0, minZ: 0, maxZ: 0 }
   bounds.radius = Math.max(6, Math.hypot(bounds.maxX - bounds.minX, bounds.maxZ - bounds.minZ) / 2)
-  const overlayY = Math.max(OVERLAY_Y, Math.round(bounds.radius * 0.45))
+  // Tiers spread with the map's size so they stay apart from an overview.
+  const tierGap = Math.max(3.5, Math.round(bounds.radius * 0.16))
+  const layerY = (i) => FLOOR_TOP + tierGap * (i + 1)
+  const overlayY = Math.max(OVERLAY_Y, Math.round(bounds.radius * 0.45), layerIds.length ? layerY(layerIds.length - 1) + tierGap : 0)
   bounds.overlayY = overlayY
   const top = (n) => [n.x, n.kind === 'device' ? FLOOR_TOP : FLOOR_TOP * 0.6, n.z]
   const nodesById = new Map((graph?.nodes || []).map((n) => [n.id, n]))
@@ -125,7 +152,7 @@ export function scenePlan(graph, positions, {
         mismatch,
         ghost,
         oneway: !e.bidirectional && !ghost && !status,
-        faded: vxlan || (vlan === null && showMismatches && !mismatch)
+        faded: vxlan || layerIds.length > 0 || (vlan === null && showMismatches && !mismatch)
       })
     })
   }
@@ -149,20 +176,117 @@ export function scenePlan(graph, positions, {
     }
   }
 
-  bounds.top = vxlan && vteps.length ? overlayY : FLOOR_TOP
-  return { nodes, links, vteps, tunnels, bounds }
+  // --- VLAN tiers ---
+  const edgesById = new Map((graph?.edges || []).map((e) => [e.id, e]))
+  const vxlanVnis = graph?.vxlan?.vnis || []
+  // VNI → { nodeId → local VLAN } from the VTEPs' own maps.
+  const vniVlans = new Map(vxlanVnis.map((entry) => [entry.vni, new Map(entry.vteps.map((v) => [v.node, v.vlan]))]))
+  const ringAt = new Map(vteps.map((v) => [v.nodeId, v.at]))
+  const vlanLayers = []
+  const joins = []
+  const topPad = new Map() // nodeId -> highest pad y
+  layerIds.forEach((id, i) => {
+    const y = layerY(i)
+    const entry = (graph?.vlans || []).find((v) => v.id === id) || null
+    const roles = vlanNodeRoles(entry, graph?.nodes || [])
+    const pads = []
+    for (const n of nodes) {
+      const role = roles.get(n.id)
+      if (!['routes', 'island', 'carries'].includes(role)) continue
+      pads.push({ id: padId(id, n.id), nodeId: n.id, role, at: [n.x, y, n.z] })
+      topPad.set(n.id, Math.max(topPad.get(n.id) || 0, y))
+    }
+    const padOf = new Set(pads.map((p) => p.nodeId))
+    const spans = []
+    for (const link of links) {
+      if (!padOf.has(link.source) || !padOf.has(link.target)) continue
+      const status = edgeVlanStatus(edgesById.get(link.id), id, nodesById)
+      if (status !== 'carried' && status !== 'pruned') continue
+      spans.push({ id: `${id}:${link.id}`, edgeId: link.id, status, a: [link.a[0], y, link.a[2]], b: [link.b[0], y, link.b[2]] })
+    }
+    // Tunnels that carry a VNI both ends map to this VLAN: the VLAN's own L2
+    // extension, as an arc on this tier (or, with the VXLAN layer, a join
+    // from each pad up to its ring).
+    const bridges = []
+    for (const t of graph?.vxlan?.tunnels || []) {
+      for (const tv of t.vnis || []) {
+        if (vxlan && vni !== null && tv !== vni) continue
+        const map = vniVlans.get(tv)
+        if (map?.get(t.source) !== id || map?.get(t.target) !== id) continue
+        if (!padOf.has(t.source) || !padOf.has(t.target)) continue
+        const status = tunnelStatusFor(t, tv)
+        if (vxlan) {
+          for (const end of [t.source, t.target]) {
+            const ring = ringAt.get(end)
+            const pad = pads.find((p) => p.nodeId === end)
+            if (ring && !joins.some((j) => j.vlan === id && j.nodeId === end && j.vni === tv)) {
+              joins.push({ id: `${padId(id, end)}>${tv}`, vlan: id, vni: tv, nodeId: end, a: pad.at, b: ring })
+            }
+          }
+        } else {
+          const a = pads.find((p) => p.nodeId === t.source).at
+          const b = pads.find((p) => p.nodeId === t.target).at
+          bridges.push({ id: `${id}:${t.id}:${tv}`, tunnelId: t.id, vni: tv, status, a, control: arcControl(a, b), b })
+        }
+      }
+    }
+    const px = pads.map((p) => p.at[0])
+    const pz = pads.map((p) => p.at[2])
+    vlanLayers.push({
+      vlan: id,
+      y,
+      color: LAYER_COLORS[i % LAYER_COLORS.length],
+      entry,
+      pads,
+      spans,
+      bridges,
+      extent: pads.length
+        ? { minX: Math.min(...px), maxX: Math.max(...px), minZ: Math.min(...pz), maxZ: Math.max(...pz) }
+        : null
+    })
+  })
+  // One riser per device, from the floor to its highest pad, drawn as a beam
+  // in segments: each one rises into a tier and takes that tier's color, so a
+  // device's column shows which VLANs it carries without a line per VLAN.
+  const risers = [...topPad].map(([nodeId, y]) => {
+    const n = byId.get(nodeId)
+    const stops = vlanLayers
+      .filter((l) => l.pads.some((p) => p.nodeId === nodeId))
+      .map((l) => ({ vlan: l.vlan, y: l.y, color: l.color }))
+    let from = top(n)
+    const segments = stops.map((stop) => {
+      const segment = { vlan: stop.vlan, color: stop.color, from, to: [n.x, stop.y, n.z] }
+      from = segment.to
+      return segment
+    })
+    return { nodeId, from: top(n), to: [n.x, y, n.z], segments }
+  })
+  // A VTEP's tether starts where its riser ends, so the two never overlap.
+  for (const vtep of vteps) {
+    const y = topPad.get(vtep.nodeId)
+    if (y !== undefined) vtep.from = [vtep.from[0], y, vtep.from[2]]
+  }
+
+  bounds.top = vxlan && vteps.length ? overlayY : layerIds.length ? layerY(layerIds.length - 1) : FLOOR_TOP
+  return { nodes, links, vlanLayers, risers, vteps, joins, tunnels, bounds }
 }
 
 /**
  * The 3D points a path hop travels through, for the ride: a straight line
- * between floor tops, straight up/down a tether, or along a tunnel's arc.
+ * between floor tops or pads, straight up/down between tiers, or along a
+ * tunnel's arc.
  * `plan` is scenePlan()'s result; returns [] when an end isn't in the scene.
  */
 export function hopPoints(plan, hop, steps = 24) {
   const at = (sceneId) => {
-    const node = plan.nodes.find((n) => n.id === floorIdOf(sceneId))
+    const { nodeId, tier, vlan } = parseSceneId(sceneId)
+    const node = plan.nodes.find((n) => n.id === nodeId)
     if (!node) return null
-    if (sceneId.startsWith('vtep:')) return [node.x, plan.bounds.overlayY, node.z]
+    if (tier === 'vtep') return [node.x, plan.bounds.overlayY, node.z]
+    if (tier === 'vlan') {
+      const layer = plan.vlanLayers?.find((l) => l.vlan === vlan)
+      return layer ? [node.x, layer.y + 0.4, node.z] : null
+    }
     return [node.x, (node.kind === 'device' ? FLOOR_TOP : FLOOR_TOP * 0.6) + 0.5, node.z]
   }
   const a = at(hop.from)

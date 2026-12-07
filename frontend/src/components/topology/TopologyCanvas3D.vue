@@ -21,8 +21,9 @@
 /**
  * Experimental 3D view of the Network Map (three.js, loaded only when the 3D
  * toggle is on). It draws the plain-data plan from utils/topology3d.js:
- * devices on a floor laid out like the 2D map, and with the VXLAN overlay a
- * plane above it with each VTEP's ring and the tunnels as arcs. It takes the
+ * devices on a floor laid out like the 2D map, a plane per VLAN layer above it
+ * (pads, spans, routed markers, VXLAN extensions), and with the VXLAN layer a
+ * plane on top with each VTEP's ring and the tunnels as arcs. It takes the
  * same props and emits the same events as TopologyCanvas.vue, so the view's
  * details panel works unchanged; positions are never saved from here.
  *
@@ -39,7 +40,7 @@ import * as THREE from 'three'
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js'
 import { CSS2DRenderer, CSS2DObject } from 'three/addons/renderers/CSS2DRenderer.js'
 import { layoutTopology } from '@/utils/topologyLayout'
-import { scenePlan, hopPoints, FLOOR_TOP } from '@/utils/topology3d'
+import { scenePlan, hopPoints, arcPoint, FLOOR_TOP } from '@/utils/topology3d'
 import { DeviceStatusInfo, effectiveStatus } from '@/models/Device'
 import { TunnelStatusInfo } from '@/models/topology-vxlan'
 
@@ -48,6 +49,7 @@ const props = defineProps({
   savedPositions: { type: Object, default: () => ({}) },
   selectedId: { type: String, default: null },
   vlan: { type: Number, default: null },
+  vlans: { type: Array, default: () => [] },
   vlanRoles: { type: Map, default: () => new Map() },
   showMismatches: { type: Boolean, default: false },
   vxlan: { type: Boolean, default: false },
@@ -87,6 +89,7 @@ let cameraAnim = null
 const positions = computed(() => layoutTopology(props.graph.nodes, props.graph.edges, props.savedPositions))
 const plan = computed(() => scenePlan(props.graph, positions.value, {
   vlan: props.vlan,
+  vlans: props.vlans,
   showMismatches: props.showMismatches,
   vxlan: props.vxlan,
   vni: props.vni,
@@ -235,7 +238,7 @@ function rod(a, b, radius, material) {
   const from = v3(a)
   const dir = v3(b).sub(from)
   const length = dir.length() || 0.001
-  const mesh = new THREE.Mesh(new THREE.CylinderGeometry(radius, radius, length, 8, 1, true), material)
+  const mesh = new THREE.Mesh(new THREE.CylinderGeometry(radius, radius, length, radius > 0.2 ? 16 : 8, 1, true), material)
   mesh.position.copy(from).addScaledVector(dir, 0.5)
   mesh.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), dir.normalize())
   return mesh
@@ -342,6 +345,8 @@ function build() {
     content.add(mesh)
   }
 
+  buildVlanLayers(p)
+
   if (props.vxlan) {
     // The overlay plane spans the VTEPs, not the whole floor, so it reads as its own layer.
     const rings = p.vteps.length ? p.vteps.map((v) => v.at) : [[centerX, 0, centerZ]]
@@ -362,16 +367,15 @@ function build() {
       ring.position.copy(v3(vtep.at))
       ring.userData.pick = { type: 'node', id: vtep.nodeId }
       pickables.push(ring)
-      const tether = new THREE.Line(
-        new THREE.BufferGeometry().setFromPoints([v3(vtep.from), v3(vtep.at)]),
-        new THREE.LineDashedMaterial({ color, dashSize: 0.4, gapSize: 0.3, transparent: true, opacity: 0.6 })
-      )
-      tether.computeLineDistances()
+      // Where a VLAN tier joins this VTEP, the join's beam (in the tier's color) replaces the tether.
+      const joined = p.joins.some((j) => j.nodeId === vtep.nodeId)
+      const tether = joined ? null : beam(vtep.from, vtep.at, color, 0.32, { type: 'node', id: vtep.nodeId })
       const ips = nodesById.value.get(vtep.nodeId)?.data?.vxlan?.sourceIps || []
       const tag = label(`VTEP ${ips.join(', ') || '?'}`, null, 'map3d-label-vtep')
       tag.position.copy(v3(vtep.at)).add(new THREE.Vector3(0, 0.3, 0))
       tag.center.set(0.5, 1.4)
-      content.add(ring, tether, tag)
+      content.add(ring, tag)
+      if (tether) content.add(tether)
     }
 
     for (const tunnel of p.tunnels) {
@@ -394,6 +398,121 @@ function build() {
   }
   buildRide()
   requestRender()
+}
+
+/**
+ * VLAN tiers: a translucent plane per VLAN over the devices that carry it,
+ * pads, spans along the links, a marker where it is routed, a ring where a
+ * device carrying it has no L2 path to a gateway, and its VXLAN extension.
+ */
+function buildVlanLayers(p) {
+  for (const layer of p.vlanLayers) {
+    const color = layer.color
+    if (layer.extent) {
+      const margin = 3
+      const w = layer.extent.maxX - layer.extent.minX + margin * 2
+      const d = layer.extent.maxZ - layer.extent.minZ + margin * 2
+      const cx = (layer.extent.minX + layer.extent.maxX) / 2
+      const cz = (layer.extent.minZ + layer.extent.maxZ) / 2
+      const sheet = new THREE.Mesh(
+        new THREE.PlaneGeometry(w, d),
+        new THREE.MeshBasicMaterial({ color, transparent: true, opacity: dark.value ? 0.07 : 0.09, side: THREE.DoubleSide, depthWrite: false })
+      )
+      sheet.rotation.x = -Math.PI / 2
+      sheet.position.set(cx, layer.y - 0.05, cz)
+      const edge = new THREE.LineSegments(new THREE.EdgesGeometry(sheet.geometry), new THREE.LineBasicMaterial({ color, transparent: true, opacity: 0.55 }))
+      edge.rotation.copy(sheet.rotation)
+      edge.position.copy(sheet.position)
+      const names = layer.entry?.names?.length ? ` · ${layer.entry.names.join(' / ')}` : ''
+      const tag = label(`VLAN ${layer.vlan}${names}`, null, 'map3d-label-layer')
+      tag.element.style.borderLeftColor = color
+      // The front-right corner: tiers are furthest apart on screen at the front.
+      tag.position.set(cx + w / 2, layer.y, cz + d / 2)
+      tag.center.set(1, 1)
+      content.add(sheet, edge, tag)
+    }
+
+    const padMaterial = new THREE.MeshStandardMaterial({ color, emissive: color, emissiveIntensity: 0.35 })
+    for (const pad of layer.pads) {
+      const disc = new THREE.Mesh(new THREE.CylinderGeometry(0.8, 0.8, 0.14, 24), padMaterial)
+      disc.position.copy(v3(pad.at))
+      disc.userData.pick = { type: 'node', id: pad.nodeId }
+      pickables.push(disc)
+      content.add(disc)
+      if (pad.role === 'routes') {
+        const gateway = new THREE.Mesh(new THREE.OctahedronGeometry(0.45), new THREE.MeshStandardMaterial({ color: lineColor('primary'), emissive: lineColor('primary'), emissiveIntensity: 0.4 }))
+        gateway.position.copy(v3(pad.at)).add(new THREE.Vector3(0, 0.6, 0))
+        gateway.userData.pick = { type: 'node', id: pad.nodeId }
+        pickables.push(gateway)
+        content.add(gateway)
+      } else if (pad.role === 'island') {
+        const ring = new THREE.Mesh(new THREE.TorusGeometry(1.15, 0.08, 10, 40), new THREE.MeshBasicMaterial({ color: lineColor('warning') }))
+        ring.rotation.x = Math.PI / 2
+        ring.position.copy(v3(pad.at))
+        content.add(ring)
+      }
+    }
+
+    for (const span of layer.spans) {
+      const carried = span.status === 'carried'
+      const mesh = rod(span.a, span.b, carried ? 0.1 : 0.06, new THREE.MeshBasicMaterial({
+        color: carried ? color : lineColor('warning'), transparent: true, opacity: carried ? 0.9 : 0.7, depthWrite: false
+      }))
+      mesh.userData.pick = { type: 'edge', data: props.graph.edges.find((e) => e.id === span.edgeId) }
+      pickables.push(mesh)
+      content.add(mesh)
+    }
+
+    for (const bridge of layer.bridges) {
+      const curve = new THREE.QuadraticBezierCurve3(v3(bridge.a), v3(bridge.control), v3(bridge.b))
+      const mesh = new THREE.Mesh(
+        new THREE.TubeGeometry(curve, 40, 0.08, 8, false),
+        new THREE.MeshBasicMaterial({ color: bridge.status === 'carried' ? color : lineColor(TunnelStatusInfo[bridge.status]?.color), transparent: true, opacity: 0.6, depthWrite: false })
+      )
+      const t = props.graph.vxlan?.tunnels?.find((x) => x.id === bridge.tunnelId)
+      mesh.userData.pick = { type: 'edge', data: t ? { ...t, tunnel: true } : null }
+      pickables.push(mesh)
+      const tag = label(`VNI ${bridge.vni}`, null, 'map3d-label-vni')
+      tag.position.copy(v3(arcPoint(bridge.a, bridge.control, bridge.b, 0.5)))
+      tag.center.set(0.5, 1.3)
+      content.add(mesh, tag)
+    }
+  }
+
+  // Each device's column: a beam per segment, in the color of the tier it rises into.
+  for (const riser of p.risers) {
+    for (const segment of riser.segments) {
+      content.add(beam(segment.from, segment.to, segment.color, 0.3, { type: 'node', id: riser.nodeId }))
+    }
+  }
+
+  // A VLAN carried over VXLAN: a beam from the pad up to the VTEP's ring.
+  for (const join of p.joins) {
+    const layer = p.vlanLayers.find((l) => l.vlan === join.vlan)
+    content.add(beam(join.a, join.b, layer?.color || GREY, 0.36))
+  }
+}
+
+/**
+ * A beam of light between two points: a translucent sleeve around a brighter
+ * core. Additive in the dark theme so it glows; plain blending in light ones,
+ * where additive washes out to white. `pick` makes the sleeve clickable.
+ */
+function beam(a, b, color, radius, pick = null) {
+  const blending = dark.value ? THREE.AdditiveBlending : THREE.NormalBlending
+  const group = new THREE.Group()
+  const sleeve = rod(a, b, radius, new THREE.MeshBasicMaterial({
+    color, transparent: true, opacity: dark.value ? 0.22 : 0.3, depthWrite: false, blending
+  }))
+  const core = rod(a, b, radius * 0.3, new THREE.MeshBasicMaterial({
+    color, transparent: true, opacity: 0.9, depthWrite: false, blending
+  }))
+  group.add(sleeve, core)
+  if (pick) {
+    sleeve.userData.pick = pick
+    pickables.push(sleeve)
+  }
+  return group
 }
 
 /** Status changes only recolor; they never rebuild or move the camera. */
@@ -609,7 +728,7 @@ watch(() => props.rideIndex, (index, previous) => {
 const structureKey = computed(() => [
   props.graph.nodes.map((n) => n.id).join('|'),
   props.graph.edges.map((e) => e.id).join('|'),
-  props.vlan, props.vni, props.vxlan, props.showMismatches, props.selectedId,
+  props.vlan, props.vlans.join(','), props.vni, props.vxlan, props.showMismatches, props.selectedId,
   JSON.stringify(props.savedPositions || {})
 ].join('#'))
 const statusKey = computed(() => props.graph.nodes.map((n) => statusColor(n.data)).join('|'))
@@ -686,6 +805,18 @@ defineExpose({ focusNode, fit: () => fit(), relayout: () => fit() })
 
 .map3d-host :deep(.map3d-label-dim) {
   opacity: 0.6;
+}
+
+.map3d-host :deep(.map3d-label-layer) {
+  font-size: 12px;
+  font-weight: 500;
+  text-align: left;
+  border-left-width: 4px;
+}
+
+.map3d-host :deep(.map3d-label-vni) {
+  font-size: 10px;
+  color: rgba(var(--v-theme-on-surface), var(--v-medium-emphasis-opacity));
 }
 
 .map3d-host :deep(.map3d-label-vtep) {
