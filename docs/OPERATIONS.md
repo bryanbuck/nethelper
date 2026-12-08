@@ -121,8 +121,9 @@ Both do the same things, in this order, and change nothing until the swap:
 
 Notes:
 
-- If the new version doesn't come up, nothing is rolled back for you. The command prints where the old tree and the backup are, and whether the new release has database migrations: without any, swapping the trees back is enough; with them, restore the backup first ([Backup and restore](#backup-and-restore)).
-- A release older than the installed one is refused.
+- If the new version doesn't come up, nothing is rolled back for you. The command prints where the old tree and the backup are, and whether the new release has database migrations: without any, swapping the trees back is enough; with them, restore the backup first ([Backup and restore](#backup-and-restore)). Until you go back, the next upgrade is refused, so `<tree>.previous` (the last version that worked) is never replaced by it; if the new version turns out to work, delete `<tree>/.nethelper-upgrade-unhealthy` first.
+- If the trees can't be swapped (a full disk, say), the old tree stays in place and bare metal starts `nethelper-backend` again.
+- A release that lacks database migrations the install already has (an older release) is refused. An older release with the same migrations is not: check the version you name with `--version`.
 - Bare metal: the command lists the unit, nginx site and security-headers files when the release changed them, since your install has its own copies. It never overwrites those.
 - Docker: a `NETHELPER_VERSION` line in `deploy/.env` would keep the old images, so the command refuses to run until it is deleted.
 - A host without internet access can point the command at a mirror: `NETHELPER_RELEASE_BASE` (a URL holding `v<version>/nethelper-<version>.tar.gz` and its `.sha256`) together with `--version`.

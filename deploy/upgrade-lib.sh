@@ -18,7 +18,8 @@ NETHELPER_RELEASE_BASE=${NETHELPER_RELEASE_BASE:-https://github.com/bryanbuck/ne
 # up_download URL FILE
 up_download() {
   if command -v curl >/dev/null 2>&1; then
-    curl -fsSL --max-time 600 -o "$2" "$1"
+    # No redirect may downgrade to plain http (a mirror named as http:// stays allowed).
+    curl -fsSL --proto-redir =https --max-time 600 -o "$2" "$1"
   elif command -v wget >/dev/null 2>&1; then
     wget -q -T 60 -O "$2" "$1"
   else
@@ -72,11 +73,18 @@ up_fetch_release() {
   else
     die "sha256sum is needed to check the download"
   fi
-  # Everything must unpack under nethelper-<version>/.
-  if tar tzf "$2/$up_name.tar.gz" | grep -v "^$up_name/" | grep -q .; then
+  # Everything must unpack under nethelper-<version>/, with no way back out of it.
+  tar tzf "$2/$up_name.tar.gz" >"$2/$up_name.list" 2>/dev/null \
+    || die "$up_name.tar.gz can't be read (is gzip installed?); nothing was changed"
+  up_prefix=$(printf '%s' "$up_name" | sed 's/\./\\./g')
+  if grep -v "^$up_prefix/" "$2/$up_name.list" | grep -q . \
+    || grep -Eq '(^|/)\.\.(/|$)' "$2/$up_name.list"; then
     die "$up_name.tar.gz holds files outside $up_name/; not unpacking it"
   fi
+  rm -f "$2/$up_name.list"
   tar xzf "$2/$up_name.tar.gz" -C "$2" --no-same-owner
+  # Nobody but the owner may change the code the service runs.
+  chmod -R go-w "$2/$up_name"
   [ "$(cat "$2/$up_name/VERSION" 2>/dev/null)" = "$1" ] \
     || die "$up_name.tar.gz doesn't hold NetHelper $1"
   [ -f "$2/$up_name/deploy/install.sh" ] || die "$up_name.tar.gz isn't a NetHelper release"
@@ -99,34 +107,57 @@ up_refuse_downgrade() {
   fi
 }
 
+# Left in the new tree when it didn't come up healthy: CURRENT.previous is then
+# the last tree that worked, and the next upgrade must not remove it.
+UP_UNHEALTHY=.nethelper-upgrade-unhealthy
+
+# up_mark_unhealthy TREE OLD_VERSION NEW_VERSION
+up_mark_unhealthy() {
+  printf '%s -> %s did not come up healthy; %s.previous holds %s\n' "$2" "$3" "$1" "$2" >"$1/$UP_UNHEALTHY" 2>/dev/null || true
+}
+
 # up_check_previous CURRENT: CURRENT.previous, if there is one, must be a tree an
-# earlier upgrade left (it is about to be removed). Call before changing anything.
+# earlier upgrade left (it is about to be removed), and the last upgrade must
+# have come up. Call before changing anything.
 up_check_previous() {
+  if [ -e "$1/$UP_UNHEALTHY" ]; then
+    die "the last upgrade of this install didn't come up healthy, and $1.previous is the last version that worked, so it isn't removed. Go back to it first (docs/OPERATIONS.md, \"Upgrading\"), or if this version works now, delete $1/$UP_UNHEALTHY and run this again."
+  fi
   [ ! -e "$1.previous" ] && return 0
   { [ -f "$1.previous/VERSION" ] && [ -f "$1.previous/deploy/install.sh" ]; } \
     || die "$1.previous exists and isn't a NetHelper tree an earlier upgrade left; move it away first"
 }
 
 # up_swap_trees CURRENT NEW: CURRENT becomes CURRENT.previous, NEW becomes CURRENT.
-# One previous tree is kept; an older one is removed first.
+# One previous tree is kept; an older one is removed first. Returns non-zero with
+# the reason in $up_swap_error, so the caller can restart what it stopped first.
 up_swap_trees() {
   up_previous="$1.previous"
+  up_swap_error=
   up_check_previous "$1"
   if [ -e "$up_previous" ]; then
     printf 'Removing the tree kept by the upgrade before this one (%s, %s)\n' \
       "$up_previous" "$(cat "$up_previous/VERSION")"
     rm -rf "$up_previous"
   fi
-  mv "$1" "$up_previous"
+  if ! mv "$1" "$up_previous"; then
+    up_swap_error="couldn't move $1 aside; the install is unchanged"
+    return 1
+  fi
   if ! mv "$2" "$1"; then
-    mv "$up_previous" "$1"
-    die "couldn't move the new release into place; the install is unchanged"
+    if mv "$up_previous" "$1"; then
+      up_swap_error="couldn't move the new release into place; the install is unchanged"
+    else
+      up_swap_error="couldn't move the new release into place, nor the running tree back: move $up_previous back to $1"
+    fi
+    return 1
   fi
 }
 
 # up_rollback_help TREE OLD_VERSION NEW_VERSION ARCHIVE MIGRATIONS RESTART_COMMAND [STOP_COMMAND]
 # What to do when the new version didn't come up.
 up_rollback_help() {
+  up_mark_unhealthy "$1" "$2" "$3"
   printf '\n'
   printf 'NetHelper %s did not come up healthy. Nothing was rolled back automatically.\n' "$3"
   printf '  The %s tree is kept at: %s.previous\n' "$2" "$1"
@@ -138,7 +169,7 @@ up_rollback_help() {
   printf '\n'
   printf 'To go back to %s:\n' "$2"
   [ -z "${7:-}" ] || printf '  %s\n' "$7"
-  printf '  mv %s %s.failed && mv %s.previous %s\n' "$1" "$1" "$1" "$1"
+  printf '  mv "%s" "%s.failed.%s" && mv "%s.previous" "%s"\n' "$1" "$1" "$3" "$1" "$1"
   if [ -n "$5" ]; then
     printf '  %s has database migrations that %s lacks, and they may have run:\n' "$3" "$2"
     printf '%s\n' "$5" | sed 's/^/    /'
@@ -147,4 +178,7 @@ up_rollback_help() {
   else
     printf '  %s changes nothing in the database, so that is all; then: %s\n' "$3" "$6"
   fi
+  printf '\n'
+  printf 'Until then, another upgrade is refused so that %s.previous is kept.\n' "$1"
+  printf 'If %s turns out to work after all, delete %s/%s first.\n' "$3" "$1" "$UP_UNHEALTHY"
 }
