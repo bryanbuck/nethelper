@@ -7,6 +7,7 @@ const gitBackupService = require('./git-backup.service');
 
 // What maskCredential() returns in place of a stored secret.
 const SECRET_MASK = '***';
+const { sameDestination } = require('../utils/url-destination');
 
 /**
  * An integration's last sync and status refresh from its CloudStatusCheck
@@ -420,7 +421,7 @@ class SettingsService {
    * provider's credentialFields definition in constants/vendors.js.
    * Fields left blank on update keep their existing stored value.
    */
-  encryptCredentials(provider, credentials = {}, existing = {}) {
+  encryptCredentials(provider, credentials = {}, existing = {}, { keepSecrets = true } = {}) {
     const spec = CLOUD_PROVIDERS[provider];
     if (!spec) throw new Error(`Unknown cloud provider "${provider}"`);
 
@@ -433,6 +434,11 @@ class SettingsService {
         // Preserve the existing value (secrets are never echoed back to the
         // client, so a blank secret on update means "unchanged").
         if (existing[field.key] !== undefined) {
+          if (field.secret && !keepSecrets) {
+            const error = new Error(`The base URL points to another server, so enter ${field.label || field.key} again`);
+            error.statusCode = 400;
+            throw error;
+          }
           stored[field.key] = existing[field.key];
           continue;
         }
@@ -561,13 +567,17 @@ class SettingsService {
       throw error;
     }
 
+    // Stored secrets belong to the stored server: a base URL on another host gets only typed ones.
+    const baseUrl = data.baseUrl ? this.normalizeBaseUrl(data.baseUrl) : undefined;
+    const moved = Boolean(baseUrl && existing.baseUrl && !sameDestination(existing.baseUrl, baseUrl));
+    const credentials = data.credentials || (moved ? {} : null);
     const integration = await prisma.cloudIntegration.update({
       where: { id: integrationId },
       data: {
         name: data.name ?? undefined,
-        baseUrl: data.baseUrl ? this.normalizeBaseUrl(data.baseUrl) : undefined,
-        credentials: data.credentials
-          ? this.encryptCredentials(existing.provider, data.credentials, existing.credentials)
+        baseUrl,
+        credentials: credentials
+          ? this.encryptCredentials(existing.provider, credentials, existing.credentials || {}, { keepSecrets: !moved })
           : undefined,
         isActive: data.isActive ?? undefined,
         notes: data.notes ?? undefined,

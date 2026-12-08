@@ -174,9 +174,26 @@ describe('SFTP settings', () => {
       ...base, remoteType: 'sftp', sftpHost: 'nas', sftpPort: 22, sftpUsername: 'u', sftpPassword: enc('p'), sftpHostKey: 'SHA256:x',
     };
     expect(appBackup.validateSettings({ sftpHost: 'nas' }, stored).sftpHostKey).toBeUndefined();
-    expect(appBackup.validateSettings({ sftpHost: 'nas2' }, stored).sftpHostKey).toBeNull();
+    expect(appBackup.validateSettings({ sftpHost: 'nas2', sftpPassword: 'p2' }, stored).sftpHostKey).toBeNull();
     expect(appBackup.validateSettings({ sftpPort: 2222 }, stored).sftpHostKey).toBeNull();
     expect(appBackup.validateSettings({ forgetHostKey: true }, stored).sftpHostKey).toBeNull();
+  });
+
+  test('stored secrets stay with their server: a new host needs them typed again', () => {
+    const stored = {
+      ...base, remoteType: 'sftp', sftpHost: 'nas', sftpPort: 22, sftpUsername: 'u',
+      sftpPassword: enc('p'), sftpPrivateKey: null, sftpKeyPassphrase: null, sftpHostKey: 'SHA256:x',
+    };
+    for (const sftpPassword of [undefined, '', '***']) {
+      expect(() => appBackup.validateSettings({ sftpHost: 'evil.example', sftpPassword }, stored)).toThrow(/host changed/);
+    }
+    // Same host in other letters keeps it; a typed password goes with the new host.
+    expect(appBackup.validateSettings({ sftpHost: 'NAS', sftpPassword: '***' }, stored).sftpPassword).toBeUndefined();
+    const moved = appBackup.validateSettings({ sftpHost: 'nas2', sftpPassword: 'p2' }, stored);
+    expect(encryption.decrypt(moved.sftpPassword)).toBe('p2');
+    // A destination turned off can change its host without a secret; the old one is dropped.
+    const off = appBackup.validateSettings({ remoteType: 'none', sftpHost: 'other' }, stored);
+    expect(off.sftpPassword).toBeNull();
   });
 
   test('a private key is checked, with its passphrase; choosing key auth drops the password', () => {

@@ -222,7 +222,7 @@
               :label="field.label"
               :type="field.secret && !revealed[field.key] ? 'password' : 'text'"
               :append-inner-icon="field.secret ? (revealed[field.key] ? 'mdi-eye-off' : 'mdi-eye') : undefined"
-              :hint="field.secret && editing ? 'Leave blank to keep the stored value' : field.hint"
+              :hint="field.secret && editing ? 'Leave blank to keep the stored value (same server only)' : field.hint"
               :persistent-hint="(field.secret && editing) || !!field.hint"
               :rules="(field.secret && editing) || field.optional ? [] : [v => !!v || `${field.label} is required`]"
               class="mb-3"

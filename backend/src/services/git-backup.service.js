@@ -71,6 +71,10 @@ function validateMirrorSettings({ repoPath, remoteUrl, branch, sshKeyPath }) {
   };
 
   if (repoPath && !path.isAbsolute(repoPath)) fail('Repository path must be absolute');
+  // Application backups hand the folder's name to tar, which would read "-x" as an option.
+  if (repoPath && (/[\0\n\r]/.test(repoPath) || repoPath.split(/[\\/]/).some((part) => part.startsWith('-')))) {
+    fail('Repository path must not contain a folder name starting with "-"');
+  }
 
   // Simplified git check-ref-format: no leading "-" or "/", no "..", "@{", "//",
   // control characters, spaces, or ~^:?*[\ characters, and no ".lock" / "/" / "." ending.

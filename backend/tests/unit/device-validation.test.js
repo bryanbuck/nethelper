@@ -44,3 +44,29 @@ describe('device update validation: optional fields', () => {
     expect((await put({ location })).status).toBe(200);
   });
 });
+
+describe('length and character limits added for 0.9.1', () => {
+  const { validateDiscovery, validateApiCredential } = require('../../src/middleware/validation.middleware');
+  const limits = express();
+  limits.use(express.json());
+  limits.post('/discovery/watch', validateDiscovery.watch, (req, res) => res.json({ ok: true }));
+  limits.post('/credentials', validateApiCredential.create, (req, res) => res.json({ ok: true }));
+
+  it('a location is at most 255 characters, on devices and on discovery Watch', async () => {
+    expect((await put({ location: 'x'.repeat(255) })).status).toBe(200);
+    expect((await put({ location: 'x'.repeat(256) })).body.error).toMatch(/Location is at most 255/);
+    const watch = (location) => request(limits).post('/discovery/watch').send({ ids: [ID], category: 'printer', location });
+    expect((await watch('Floor 2')).status).toBe(200);
+    expect((await watch('x'.repeat(5000))).status).toBe(400);
+  });
+
+  it('an enable secret cannot carry a line break into the CLI session', async () => {
+    const create = (enableSecret) => request(limits).post('/credentials').send({ name: 'c', type: 'switch', enableSecret });
+    expect((await create('en4ble!')).status).toBe(200);
+    for (const bad of ['en4ble\nreload', 'a\rb', 'a\u0000b']) {
+      const res = await create(bad);
+      expect(res.status).toBe(400);
+      expect(res.body.error).toMatch(/enable secret cannot contain/);
+    }
+  });
+});

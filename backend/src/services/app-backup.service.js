@@ -278,6 +278,12 @@ class AppBackupService {
     }
     if (input.sftpAuth === 'password') out.sftpPrivateKey = null;
     if (input.sftpAuth === 'key') out.sftpPassword = null;
+    // Stored secrets belong to the stored server: a new host gets only what was typed with it.
+    const hostChanged = out.sftpHost !== undefined && existing?.sftpHost
+      && String(out.sftpHost || '').toLowerCase() !== String(existing.sftpHost).toLowerCase();
+    if (hostChanged) {
+      for (const key of REMOTE_SECRETS) if (!(key in out)) out[key] = null;
+    }
 
     const merged = { ...DEFAULTS, ...(existing || {}), ...out };
     const plain = (key) => (key in out ? out[key] : (existing?.[key] ? encryption.decrypt(existing[key]) : null));
@@ -291,7 +297,11 @@ class AppBackupService {
     if (merged.remoteType === 'sftp') {
       if (!merged.sftpHost) throw httpError('Enter the SFTP host');
       if (!merged.sftpUsername) throw httpError('Enter the SFTP user name');
-      if (!merged.sftpPassword && !merged.sftpPrivateKey) throw httpError('Enter the SFTP password or a private key');
+      if (!merged.sftpPassword && !merged.sftpPrivateKey) {
+        throw httpError(hostChanged
+          ? 'The SFTP host changed, so enter its password or private key again'
+          : 'Enter the SFTP password or a private key');
+      }
       if (!merged.encrypt) throw httpError('Turn on encryption to copy backups to another server: the archive holds every device config and the whole database');
     }
     // A new host or port gets its key learned again; so does an explicit forget.
@@ -809,6 +819,10 @@ class AppBackupService {
     const seen = new Set(RESERVED_MEMBERS);
     for (const d of dirs) {
       d.member = path.basename(d.source);
+      // tar reads a name starting with "-" as an option.
+      if (d.member.startsWith('-')) {
+        throw new Error(`Can't archive ${d.source}: a folder name starting with "-" is not allowed; rename the folder`);
+      }
       if (!d.member || d.member === '.' || seen.has(d.member)) {
         throw new Error(`Can't archive ${d.source}: its folder name "${d.member}" clashes with another member; rename the folder`);
       }

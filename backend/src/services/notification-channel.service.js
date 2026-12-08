@@ -44,6 +44,7 @@ const cloudAlarmService = require('./cloud-alarm.service');
 const notifier = require('./notification.service');
 const { formatAlert, formatCloudAlarm, formatDigest, ruleLabel } = require('./notification.service');
 const encryption = require('../utils/encryption');
+const { sameDestination } = require('../utils/url-destination');
 const { ALERT_RULES, SEVERITIES, DIRECT_DELIVERY_RULES } = require('../constants/alert-rules');
 const logger = require('../utils/logger');
 
@@ -474,12 +475,13 @@ class NotificationChannelService {
         .map((r) => String(r).trim().toLowerCase()).filter(Boolean))];
       if (!recipients.length) throw badRequest('Add at least one email recipient');
       if (recipients.length > MAX_RECIPIENTS) throw badRequest(`At most ${MAX_RECIPIENTS} recipients per channel`);
-      const invalid = recipients.find((r) => !EMAIL_RE.test(r));
-      if (invalid) throw badRequest(`"${invalid}" is not an email address`);
+      const invalid = recipients.find((r) => r.length > 320 || !EMAIL_RE.test(r));
+      if (invalid) throw badRequest(`"${invalid.slice(0, 80)}" is not an email address`);
       return { recipients };
     }
 
     const stored = {};
+    let moved = false;
     const url = typeof config.url === 'string' ? config.url.trim() : '';
     if (!url || url === SECRET_MASK) {
       if (!existing.url) throw badRequest('The webhook URL is required');
@@ -495,6 +497,14 @@ class NotificationChannelService {
       if (!['http:', 'https:'].includes(parsed.protocol)) throw badRequest('The webhook URL must start with https:// (or http://)');
       stored.url = encryption.encrypt(url);
       stored.urlHint = urlHint(url);
+      // Stored header values belong to the stored URL's server: a new one gets only typed values.
+      let before = null;
+      try {
+        before = existing.url ? encryption.decrypt(existing.url) : null;
+      } catch {
+        before = null;
+      }
+      moved = !sameDestination(before, url);
     }
 
     const headers = config.headers && typeof config.headers === 'object' && !Array.isArray(config.headers) ? config.headers : {};
@@ -506,6 +516,7 @@ class NotificationChannelService {
       const value = headers[name] == null ? '' : String(headers[name]);
       if (value === '' || value === SECRET_MASK) {
         if (existing.headers?.[name] === undefined) throw badRequest(`Header "${name}" needs a value`);
+        if (moved) throw badRequest(`The webhook URL points to another server, so enter header "${name}" again`);
         stored.headers[name] = existing.headers[name];
       } else {
         stored.headers[name] = encryption.encrypt(value);
