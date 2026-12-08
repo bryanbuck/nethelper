@@ -58,6 +58,11 @@ Deferred past 0.9.0 (decided 2026-11-09):
 - Accepted: a moderate `uuid` advisory inside `bull` (the fix is a breaking bull major, and bull doesn't pass the affected argument).
 - Considered and not done: a browser first-run setup (a one-time token from the log), which would add new auth surface. Revisit if the installer isn't enough.
 
+Deferred past 0.9.1 (release review, 2026-12-07; the fixes it found are in `CHANGELOG.md` `[Unreleased]`, "Found after `0.9.1-beta.5`" and Security):
+- ⏳ **Device trust**: pin each device's SSH host key and AOS-CX/NETCONF certificate on first contact (like the SFTP destination's host key), refuse a change until an operator accepts it. Today an operator can point a device at another address and link any stored credential, which then goes there (with a Cisco enable secret); `SECURITY.md` "Device trust" says so. Covers the CodeQL request-forgery and certificate-validation alerts on `cx-switch-api.js`.
+- ⏳ Device merge leftovers: `PortClient.goneDetail.deviceId` (the "moved to" link), device ids in automation trigger configs and Network Map layout keys still name a merged-away device.
+- ⏳ Upgrade commands (item 18): bare metal runs `npm ci` as root in the downloaded tree; no signal traps (an interrupt between the two moves leaves no tree at the path); relative bind mounts in `docker-compose.override.yml` aren't carried to the new tree; `nethelper-admin restore` wants the archive before `--dry-run`.
+
 **Major-feature targets** (decided 2026-11-12; the version is the earliest, not a promise):
 | Version | Feature | Where |
 |---|---|---|
@@ -692,6 +697,8 @@ The primary/secondary partitions, the default image and the booted image used to
 - `update-check.service.js`: one anonymous GET of the public GitHub release list a minute after start and daily (`UPDATE_CHECK_ENABLED`), kept in memory; a pre-release is offered only to an install running one. Admin-only `GET /system/update` and `POST /system/update/check` (at most one request a minute).
 - UI: a marker on the status bar's version indicator and an Updates card on System Status (`stores/updateCheck.js`, `components/system/UpdateStatusCard.vue`) with the release link and the commands. Release notes are linked, never rendered.
 - `deploy/install.sh --upgrade` and `nethelper-admin upgrade`, sharing `deploy/upgrade-lib.sh`: fetch + checksum next to the tree, application backup (`backend/scripts/app-backup.js`, trigger `upgrade`), swap (old tree kept as `<tree>.previous`), start, wait for healthy; on failure, the way back, including whether the release added migrations. Run by the release being replaced, so the part before the swap is kept small and the new tree's scripts do the rest.
+
+Safeguards added in the 0.9.1 release review (2026-12-07): a swap that fails restarts the bare-metal service; a release that didn't come up healthy leaves `<tree>/.nethelper-upgrade-unhealthy`, and the next upgrade is refused until it is gone, so `<tree>.previous` (the last version that worked) is never replaced by a broken one; the unpacked tree loses group/other write; a redirect can't downgrade the download to http; a tarball path with `..` is refused; the bare-metal health check reads quoted, `::` and IPv6 `BIND_ADDRESS` values. A release older than the install is refused only when it lacks migrations the install has (`docs/OPERATIONS.md` said "always" until then).
 
 **Deferred**:
 - Automatic rollback (needs a restore when migrations ran; today it is printed, not done).
