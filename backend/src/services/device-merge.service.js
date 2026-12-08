@@ -61,6 +61,9 @@ const FILL_FIELDS = [
   'firmwareImages', 'apiCredentialId', 'location', 'lastSeen', 'pingLastSeen',
 ];
 
+// A watched device's own settings, filled from another watched row.
+const WATCHED_FILL_FIELDS = ['alertDelaySeconds', 'category'];
+
 // Owned by the cloud plane; copied from the cloud row when one is merged in.
 const CLOUD_FIELDS = [
   'cloudIntegrationId', 'cloudStatus', 'cloudManaged', 'cloudConnectionStatus',
@@ -182,6 +185,20 @@ function mergedFields(target, sources, identity = null) {
 
   if (!target.liveMonitoring && sources.some((s) => s.liveMonitoring)) data.liveMonitoring = true;
 
+  // Per-device settings of the target's class (validate() keeps a mixed merge on network gear,
+  // so a watched device's settings never land on a switch, and the other way round).
+  const sameClass = sources.filter((s) => isNetworkGear(s) === isNetworkGear(target));
+  if (isNetworkGear(target)) {
+    if (!target.sshClientReads && sameClass.some((s) => s.sshClientReads)) data.sshClientReads = true;
+  } else {
+    if (!target.alertWhenOffline && sameClass.some((s) => s.alertWhenOffline)) data.alertWhenOffline = true;
+    for (const field of WATCHED_FILL_FIELDS) {
+      if (!isBlank(target[field])) continue;
+      const donor = sameClass.find((s) => !isBlank(s[field]));
+      if (donor) data[field] = donor[field];
+    }
+  }
+
   const metadata = Object.assign({}, ...[...sources].reverse().map((s) => s.metadata || {}), target.metadata || {});
   if (Object.keys(metadata).length) data.metadata = metadata;
 
@@ -207,6 +224,10 @@ class DeviceMergeService {
 
   /** Why these devices can't be merged, or null. Pure, for testing. */
   validate(target, sources, identity = null) {
+    // A watched device is ping-only: keeping it would turn a switch, AP or gateway into one.
+    if (!isNetworkGear(target) && sources.some((s) => isNetworkGear(s))) {
+      return 'Keep the network device: a watched device cannot take the place of a switch, access point or gateway';
+    }
     if (serialsOf([target, ...sources]).length > 1 && !identity?.serial) {
       return 'These devices have different serial numbers, and neither the cloud nor the device could confirm the real one; choose it';
     }

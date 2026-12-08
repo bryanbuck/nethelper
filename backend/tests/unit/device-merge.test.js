@@ -98,6 +98,35 @@ describe('mergedFields', () => {
   });
 });
 
+describe('watched devices and network gear', () => {
+  const watched = (over = {}) => ({
+    id: 'w1', name: 'ap-lobby', type: 'endpoint', serial: null, ipAddress: '10.0.0.9', macAddress: 'AA-BB-CC-00-11-22',
+    managementMode: 'direct', cloudIntegrationId: null, apiCredentialId: null, liveMonitoring: false,
+    category: 'other', alertWhenOffline: true, alertDelaySeconds: 900, metadata: {}, deviceGroups: [], createdAt: new Date(3), ...over,
+  });
+
+  it('refuses to keep a watched device in place of network gear, but absorbs one into it', () => {
+    expect(deviceMerge.validate(watched(), [cloud()])).toMatch(/Keep the network device/);
+    expect(deviceMerge.validate(cloud(), [watched()])).toBeNull();
+    expect(deviceMerge.validate(watched(), [watched({ id: 'w2' })])).toBeNull();
+  });
+
+  it('a network target takes no watched settings; a watched target takes another watched row\'s', () => {
+    const onGear = mergedFields(cloud(), [watched()]);
+    expect(onGear).not.toHaveProperty('alertWhenOffline');
+    expect(onGear).not.toHaveProperty('category');
+
+    const kept = watched({ alertWhenOffline: false, alertDelaySeconds: null, category: null });
+    const data = mergedFields(kept, [watched({ id: 'w2', category: 'printer' })]);
+    expect(data).toMatchObject({ alertWhenOffline: true, alertDelaySeconds: 900, category: 'printer' });
+  });
+
+  it('carries the SSH client-reads opt-in between network rows', () => {
+    expect(mergedFields(cloud(), [direct({ sshClientReads: true })])).toMatchObject({ sshClientReads: true });
+    expect(mergedFields(cloud({ sshClientReads: true }), [direct()])).not.toHaveProperty('sshClientReads');
+  });
+});
+
 describe('mergedFields with a chosen identity', () => {
   it("replaces a placeholder serial and MAC with the identity row's", () => {
     const handAdded = direct({ serial: 'STUDIO', macAddress: 'cc:Cc:cc:Cc:Cc:Cc', model: '6200F' });

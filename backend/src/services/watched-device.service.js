@@ -153,12 +153,17 @@ async function followAddresses(addresses, source) {
       if (!ips || ips.size !== 1) continue;
       const [address] = ips;
       if (!address || address === device.ipAddress) continue;
-      const holder = await prisma.device.findFirst({ where: { ipAddress: address, id: { not: device.id } }, select: { id: true } });
-      if (holder) continue;
-      await prisma.device.update({ where: { id: device.id }, data: { ipAddress: address } });
-      await deviceEvents.record(device, { type: 'address.changed', data: { previous: device.ipAddress, address, via: source } }, source);
-      logger.info(`Watched device ${device.name}: address ${device.ipAddress || 'none'} -> ${address} (${source})`);
-      changed += 1;
+      try {
+        const holder = await prisma.device.findFirst({ where: { ipAddress: address, id: { not: device.id } }, select: { id: true } });
+        if (holder) continue;
+        await prisma.device.update({ where: { id: device.id }, data: { ipAddress: address } });
+        await deviceEvents.record(device, { type: 'address.changed', data: { previous: device.ipAddress, address, via: source } }, source);
+        logger.info(`Watched device ${device.name}: address ${device.ipAddress || 'none'} -> ${address} (${source})`);
+        changed += 1;
+      } catch (error) {
+        // One device (deleted meanwhile, say) must not stop the others.
+        logger.warn(`Could not move watched device ${device.name} to ${address}: ${error.message}`);
+      }
     }
   } catch (error) {
     logger.warn(`Could not follow watched-device addresses (${source}): ${error.message}`);
@@ -242,14 +247,18 @@ async function learnMacs(deviceIds = null) {
     for (const device of devices) {
       const mac = byIp.get(device.ipAddress);
       if (!mac) continue;
-      const holder = await prisma.device.findFirst({
-        where: { id: { not: device.id }, macAddress: { in: macVariants(mac), mode: 'insensitive' } },
-        select: { id: true },
-      });
-      if (holder) continue;
-      await prisma.device.update({ where: { id: device.id }, data: { macAddress: mac } });
-      logger.info(`Watched device ${device.name}: MAC ${mac} from Port Identity (seen on ${device.ipAddress})`);
-      learned += 1;
+      try {
+        const holder = await prisma.device.findFirst({
+          where: { id: { not: device.id }, macAddress: { in: macVariants(mac), mode: 'insensitive' } },
+          select: { id: true },
+        });
+        if (holder) continue;
+        await prisma.device.update({ where: { id: device.id }, data: { macAddress: mac } });
+        logger.info(`Watched device ${device.name}: MAC ${mac} from Port Identity (seen on ${device.ipAddress})`);
+        learned += 1;
+      } catch (error) {
+        logger.warn(`Could not give watched device ${device.name} the MAC ${mac}: ${error.message}`);
+      }
     }
   } catch (error) {
     logger.warn(`Could not learn watched-device MACs: ${error.message}`);

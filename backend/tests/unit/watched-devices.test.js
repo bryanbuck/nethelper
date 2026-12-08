@@ -294,6 +294,20 @@ describe('the address follows the MAC', () => {
     expect(mockPrisma.device.update).not.toHaveBeenCalled();
   });
 
+  test('one device that fails does not stop the others', async () => {
+    const other = 'aa:bb:cc:00:00:02';
+    mockPrisma.device.findMany.mockResolvedValue([
+      { id: 'gone', name: 'Deleted', macAddress: mac, ipAddress: '10.0.0.50' },
+      { id: 'p2', name: 'Camera', macAddress: other, ipAddress: '10.0.0.60' },
+    ]);
+    mockPrisma.device.update
+      .mockRejectedValueOnce(new Error('Record to update not found'))
+      .mockResolvedValueOnce({});
+    const moved = await watched.followAddresses(new Map([[mac, new Set(['10.0.0.77'])], [other, new Set(['10.0.0.88'])]]), 'port-identity');
+    expect(moved).toBe(1);
+    expect(mockPrisma.device.update).toHaveBeenLastCalledWith({ where: { id: 'p2' }, data: { ipAddress: '10.0.0.88' } });
+  });
+
   test('an IP another device holds is not taken', async () => {
     mockPrisma.device.findFirst.mockResolvedValue({ id: 's1' });
     expect(await follow(['10.0.0.77'])).toBe(0);
