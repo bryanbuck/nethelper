@@ -100,6 +100,21 @@ describe('save', () => {
     }
   });
 
+  test('the stored password stays with its server: a new host needs it typed again', async () => {
+    mockPrisma.emailServerConfig.findFirst.mockResolvedValue(storedRow());
+    emailServer.invalidate();
+    for (const password of ['***', '', undefined]) {
+      await expect(emailServer.save({ host: 'mail.attacker.example', username: 'me@gmail.com', password }))
+        .rejects.toThrow(/enter its password again/);
+    }
+    // The same host in other letters is the same server.
+    await emailServer.save({ host: 'SMTP.gmail.com', username: 'me@gmail.com', password: '***' });
+    expect(encryption.decrypt(mockPrisma.emailServerConfig.update.mock.calls.at(-1)[0].data.password)).toBe('app-pass');
+    // A new host with a typed password is fine.
+    await emailServer.save({ host: 'smtp.office365.com', username: 'me@example.com', password: 'other' });
+    expect(encryption.decrypt(mockPrisma.emailServerConfig.update.mock.calls.at(-1)[0].data.password)).toBe('other');
+  });
+
   test('no username means no password', async () => {
     await emailServer.save({ host: 'relay.local', port: 25, security: 'auto', password: 'ignored' });
     expect(mockPrisma.emailServerConfig.create.mock.calls[0][0].data).toMatchObject({ username: null, password: null });
@@ -127,6 +142,23 @@ describe('verify and send a test', () => {
     await expect(emailServer.verify({ host: 'smtp.gmail.com', port: 587, security: 'starttls', username: 'me@gmail.com', password: '***' }))
       .resolves.toEqual({ ok: true, sendsFrom: 'me@gmail.com' });
     expect(nodemailer.createTransport.mock.calls[0][0].auth).toEqual({ user: 'me@gmail.com', pass: 'app-pass' });
+  });
+
+  test("an unsaved new host never gets the stored password", async () => {
+    mockPrisma.emailServerConfig.findFirst.mockResolvedValue(storedRow());
+    await expect(emailServer.verify({ host: 'mail.attacker.example', port: 25, security: 'auto', username: 'me@gmail.com', password: '***' }))
+      .rejects.toThrow(/enter its password again/);
+    await expect(emailServer.sendTest('me@example.com', { host: 'mail.attacker.example', username: 'me@gmail.com' }))
+      .rejects.toThrow(/enter its password again/);
+    expect(nodemailer.createTransport).not.toHaveBeenCalled();
+  });
+
+  test('long addresses are refused quickly (no slow regex on a huge value)', async () => {
+    const huge = `!@!.${'!.'.repeat(30000)} `;
+    const started = Date.now();
+    await expect(emailServer.sendTest(huge)).rejects.toThrow(/Enter the address/);
+    await expect(emailServer.save({ host: 'h', from: `<${'<a'.repeat(30000)}` })).rejects.toThrow(/not an email address/);
+    expect(Date.now() - started).toBeLessThan(200);
   });
 
   test('nothing saved and no fields: says so', async () => {

@@ -5,6 +5,9 @@ const { ACTIVITY_CATEGORIES } = require('../constants/activity');
 
 const { WATCHED_TYPE, WATCHED_CATEGORIES, DEVICE_CLASSES, ALERT_DELAYS } = require('../constants/watched-devices');
 
+/** True when a value has no control characters (line breaks, NUL, DEL). */
+const noControlChars = (value) => ![...String(value ?? '')].some((c) => c.charCodeAt(0) < 32 || c.charCodeAt(0) === 127);
+
 const DEVICE_TYPES = ['access_point', 'switch', 'gateway', 'controller', 'other', WATCHED_TYPE];
 // A watched device's alert delay: one of ALERT_DELAYS, or null for the rule's settle time.
 function alertDelayField() {
@@ -65,7 +68,7 @@ const validateDevice = {
     body('serial').optional({ values: 'null' }).trim(),
     body('model').optional().trim(),
     body('macAddress').optional({ values: 'falsy' }).custom(isMac).withMessage('Invalid MAC address'),
-    body('location').optional().trim(),
+    body('location').optional().trim().isLength({ max: 255 }).withMessage('Location is at most 255 characters'),
     body('managementMode').optional().isIn(['cloud', 'direct']).withMessage('Invalid management mode'),
     body('cloudIntegrationId').optional({ nullable: true }).isUUID().withMessage('Invalid cloud integration ID'),
     body('apiCredentialId').optional({ nullable: true }).isUUID().withMessage('Invalid credential ID'),
@@ -86,7 +89,7 @@ const validateDevice = {
     body('ipAddress').optional({ values: 'falsy' }).trim().isIP().withMessage('Invalid IP address'),
     body('serial').optional({ values: 'null' }).trim(),
     body('macAddress').optional({ values: 'falsy' }).custom(isMac).withMessage('Invalid MAC address'),
-    body('location').optional({ values: 'null' }).trim(),
+    body('location').optional({ values: 'null' }).trim().isLength({ max: 255 }).withMessage('Location is at most 255 characters'),
     body('managementMode').optional().isIn(['cloud', 'direct']).withMessage('Invalid management mode'),
     body('cloudIntegrationId').optional({ nullable: true }).isUUID().withMessage('Invalid cloud integration ID'),
     body('apiCredentialId').optional({ nullable: true }).isUUID().withMessage('Invalid credential ID'),
@@ -284,7 +287,9 @@ const validateApiCredential = {
     body('password').optional().trim(),
     body('apiKey').optional().trim(),
     body('apiSecret').optional().trim(),
-    body('enableSecret').optional().trim(),
+    body('enableSecret').optional().trim()
+      // Typed into the device's CLI after "enable": a line break would type another command.
+      .custom(noControlChars).withMessage('The enable secret cannot contain line breaks or control characters'),
     body('notes').optional().trim(),
     body('metadata').optional().isObject().withMessage('Metadata must be an object'),
     handleValidationErrors,
@@ -299,7 +304,9 @@ const validateApiCredential = {
     body('password').optional().trim(),
     body('apiKey').optional().trim(),
     body('apiSecret').optional().trim(),
-    body('enableSecret').optional().trim(),
+    body('enableSecret').optional().trim()
+      // Typed into the device's CLI after "enable": a line break would type another command.
+      .custom(noControlChars).withMessage('The enable secret cannot contain line breaks or control characters'),
     body('notes').optional().trim(),
     body('metadata').optional().isObject(),
     handleValidationErrors,
@@ -331,7 +338,7 @@ const validateDiscovery = {
     ...watchedFields,
     body('serial').optional().trim().isLength({ min: 1 }),
     body('model').optional().trim(),
-    body('location').optional().trim(),
+    body('location').optional().trim().isLength({ max: 255 }).withMessage('Location is at most 255 characters'),
     body('apiCredentialId').optional({ nullable: true }).isUUID().withMessage('Invalid credential ID'),
     body('updateExisting').optional().isBoolean(),
     handleValidationErrors,
@@ -343,7 +350,7 @@ const validateDiscovery = {
     body('category').isIn(WATCHED_CATEGORIES).withMessage('Invalid category'),
     body('alertWhenOffline').optional().isBoolean().withMessage('alertWhenOffline must be true or false').toBoolean(),
     alertDelayField(),
-    body('location').optional().trim(),
+    body('location').optional().trim().isLength({ max: 255 }).withMessage('Location is at most 255 characters'),
     handleValidationErrors,
   ],
 };

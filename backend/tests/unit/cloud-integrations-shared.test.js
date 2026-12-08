@@ -88,3 +88,31 @@ describe('normalizeBaseUrl', () => {
     expect(Date.now() - started).toBeLessThan(1000);
   });
 });
+
+describe('stored secrets stay with their server', () => {
+  const encryption = require('../../src/utils/encryption');
+  let saved;
+  beforeEach(() => {
+    saved = rows[0].credentials;
+    rows[0].credentials = { apiToken: encryption.encrypt('tok'), orgId: 'org-1' };
+    mockPrisma.cloudIntegration.update.mockClear();
+  });
+  afterEach(() => { rows[0].credentials = saved; });
+
+  test('a base URL on another host needs the secret typed again', async () => {
+    await expect(settingsService.updateCloudIntegration('mist-1', { baseUrl: 'https://attacker.example' }))
+      .rejects.toMatchObject({ statusCode: 400, message: expect.stringMatching(/another server, so enter API Token again/i) });
+    await expect(settingsService.updateCloudIntegration('mist-1', { baseUrl: 'https://api.eu.mist.com', credentials: { apiToken: '' } }))
+      .rejects.toThrow(/another server/);
+    expect(mockPrisma.cloudIntegration.update).not.toHaveBeenCalled();
+  });
+
+  test('the same host keeps it; a typed secret goes with a new host', async () => {
+    await settingsService.updateCloudIntegration('mist-1', { baseUrl: 'https://API.ac2.mist.com/', credentials: { apiToken: '' } });
+    expect(mockPrisma.cloudIntegration.update.mock.calls.at(-1)[0].data.credentials.apiToken).toBe(rows[0].credentials.apiToken);
+    await settingsService.updateCloudIntegration('mist-1', { baseUrl: 'https://api.eu.mist.com', credentials: { apiToken: 'new' } });
+    const data = mockPrisma.cloudIntegration.update.mock.calls.at(-1)[0].data;
+    expect(encryption.decrypt(data.credentials.apiToken)).toBe('new');
+    expect(data.credentials.orgId).toBe('org-1');
+  });
+});

@@ -44,6 +44,13 @@ describe('git-backup validateMirrorSettings', () => {
     bad({ sshKeyPath: '/tmp/key\n-oProxyCommand=x' }, /SSH key path/);
   });
 
+  test('no folder name in the repository path may start with "-" (tar would read it as an option)', () => {
+    ok({ repoPath: '/srv/my-repo/config-backups' });
+    bad({ repoPath: '/srv/data/--remove-files' }, /starting with "-"/);
+    bad({ repoPath: '/srv/-x/repo' }, /starting with "-"/);
+    bad({ repoPath: '/srv/repo\n' }, /starting with "-"/);
+  });
+
   test('empty settings are fine (mirror disabled)', () => ok({}));
 });
 

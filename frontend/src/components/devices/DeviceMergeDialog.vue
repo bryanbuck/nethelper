@@ -100,6 +100,7 @@ import { format } from 'date-fns'
 import { useDevicesStore } from '@/stores/devices'
 import { useNotificationsStore } from '@/stores/notifications'
 import { cloudProviderLabel } from '@/models/vendors'
+import { isNetworkGear } from '@/models/Device'
 import deviceService from '@/services/device.service'
 
 const props = defineProps({
@@ -156,9 +157,11 @@ function defaultIdentity() {
 }
 
 // Default: the requested row, else the cloud row (it's what sync matches on),
-// else the oldest.
+// else the oldest. A group mixing network gear and watched devices keeps
+// network gear (the server refuses a watched device as the one kept).
 function defaultTarget() {
-  const list = props.devices
+  const gear = props.devices.filter((d) => isNetworkGear(d))
+  const list = gear.length && gear.length < props.devices.length ? gear : props.devices
   if (props.preferredId && list.some((d) => d.id === props.preferredId)) return props.preferredId
   const cloudRow = list.find((d) => d.managementMode === 'cloud')
   if (cloudRow) return cloudRow.id

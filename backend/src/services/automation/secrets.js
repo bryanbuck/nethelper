@@ -4,9 +4,12 @@
  * Today that is one thing: the header values of HTTP Request steps (an
  * Authorization token, an API key). They are field-encrypted at rest, the API
  * returns them as '***', and a '***' sent back on a write keeps the stored
- * value of the same header on the same node. A masked value with nothing
- * stored behind it (a duplicated automation, a renamed header) is saved
- * empty, and the step then refuses to run until the value is entered again.
+ * value of the same header on the same node, as long as the step still sends
+ * to the same destination (scheme, host and port of its URL): changing where
+ * a step sends must not carry someone else's token along. A masked value with
+ * nothing kept behind it (a duplicated automation, a renamed header, a new
+ * host) is saved empty, and the step then refuses to run until the value is
+ * entered again.
  *
  * Everything that returns elements to a client goes through maskElements;
  * every write goes through protectElements. scripts/rotate-encryption-key.js
@@ -14,6 +17,7 @@
  */
 
 const encryption = require('../../utils/encryption');
+const { sameDestination } = require('../../utils/url-destination');
 
 const SECRET_MASK = '***';
 const PREFIX = 'enc:'; // marks a stored (encrypted) header value
@@ -33,19 +37,24 @@ function mapHeaders(elements, fn) {
 
 /** Elements as stored: header values encrypted, masked ones taken from `previous` (the stored graph). */
 function protectElements(elements, previous = []) {
-  const stored = new Map((Array.isArray(previous) ? previous : []).filter(isHttpNode).map((n) => [n.id, headerList(n)]));
-  return mapHeaders(elements, (headers, node) => headers
-    .filter((h) => h && String(h.name || '').trim())
-    .map((h) => {
-      const name = String(h.name).trim();
-      const value = h.value == null ? '' : String(h.value);
-      if (value === SECRET_MASK || isStored(value)) {
-        // Never trust a ciphertext from the client: only the stored one counts.
-        const kept = (stored.get(node.id) || []).find((p) => p.name.toLowerCase() === name.toLowerCase());
-        return { name, value: kept && isStored(kept.value) ? kept.value : '' };
-      }
-      return { name, value: value ? PREFIX + encryption.encrypt(value) : '' };
-    }));
+  const stored = new Map((Array.isArray(previous) ? previous : []).filter(isHttpNode).map((n) => [n.id, n]));
+  return mapHeaders(elements, (headers, node) => {
+    const before = stored.get(node.id);
+    // Stored values follow their destination: a step pointed elsewhere keeps none.
+    const keep = before && sameDestination(before.data?.config?.url, node.data?.config?.url) ? headerList(before) : [];
+    return headers
+      .filter((h) => h && String(h.name || '').trim())
+      .map((h) => {
+        const name = String(h.name).trim();
+        const value = h.value == null ? '' : String(h.value);
+        if (value === SECRET_MASK || isStored(value)) {
+          // Never trust a ciphertext from the client: only the stored one counts.
+          const kept = keep.find((p) => p.name.toLowerCase() === name.toLowerCase());
+          return { name, value: kept && isStored(kept.value) ? kept.value : '' };
+        }
+        return { name, value: value ? PREFIX + encryption.encrypt(value) : '' };
+      });
+  });
 }
 
 /** Elements as the API returns them: stored header values shown as '***'. */

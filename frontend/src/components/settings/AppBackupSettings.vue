@@ -203,7 +203,7 @@
                 v-model="form.sftpPassword"
                 label="SFTP password"
                 type="password"
-                :hint="config?.sftpAuth === 'password' ? 'Stored. Leave blank to keep it.' : ''"
+                :hint="config?.sftpAuth === 'password' ? 'Stored. Leave blank to keep it (same host only).' : ''"
                 persistent-hint
                 autocomplete="new-password"
                 density="comfortable"
@@ -214,7 +214,7 @@
                 <v-textarea
                   v-model="form.sftpPrivateKey"
                   label="Private key (OpenSSH or PEM)"
-                  :placeholder="config?.sftpAuth === 'key' ? 'Stored. Leave blank to keep it.' : '-----BEGIN OPENSSH PRIVATE KEY-----'"
+                  :placeholder="config?.sftpAuth === 'key' ? 'Stored. Leave blank to keep it (same host only).' : '-----BEGIN OPENSSH PRIVATE KEY-----'"
                   rows="3"
                   auto-grow
                   class="key-input"

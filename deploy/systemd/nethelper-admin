@@ -226,7 +226,13 @@ upgrade() {
     systemctl stop nethelper-backend
     was_active=1
   fi
-  up_swap_trees "$tree" "$new"
+  if ! up_swap_trees "$tree" "$new"; then
+    if [ -n "$was_active" ]; then
+      echo "Starting nethelper-backend again ($current)"
+      systemctl start nethelper-backend || true
+    fi
+    die "$up_swap_error"
+  fi
   echo "$tree is now $target; $current is kept at $tree.previous."
 
   # Files the install copied out of the tree: say which ones this release changed.
@@ -240,12 +246,18 @@ upgrade() {
     echo "Starting nethelper-backend (it applies database migrations first)"
     systemctl start nethelper-backend || healthy=
     if [ -n "$healthy" ]; then
-      port=$(sed -n 's/^PORT=//p' "$NETHELPER_ENV" 2>/dev/null | tail -n 1)
-      bind=$(sed -n 's/^BIND_ADDRESS=//p' "$NETHELPER_ENV" 2>/dev/null | tail -n 1)
-      case "$bind" in ''|0.0.0.0) bind=127.0.0.1 ;; esac
-      url="http://$bind:${port:-3000}/health/ready"
-      echo "Waiting for $url (up to ${NETHELPER_HEALTH_TIMEOUT:-180} seconds)..."
-      deadline=$(( $(date +%s) + ${NETHELPER_HEALTH_TIMEOUT:-180} ))
+      port=$(sed -n 's/^PORT=//p' "$NETHELPER_ENV" 2>/dev/null | tail -n 1 | tr -d "\"' \r")
+      bind=$(sed -n 's/^BIND_ADDRESS=//p' "$NETHELPER_ENV" 2>/dev/null | tail -n 1 | tr -d "\"' \r[]")
+      case "$port" in ''|*[!0-9]*) port=3000 ;; esac
+      case "$bind" in
+        ''|0.0.0.0|::) bind=127.0.0.1 ;;
+        *:*) bind="[$bind]" ;;
+      esac
+      wait_for=${NETHELPER_HEALTH_TIMEOUT:-180}
+      case "$wait_for" in ''|*[!0-9]*) wait_for=180 ;; esac
+      url="http://$bind:$port/health/ready"
+      echo "Waiting for $url (up to $wait_for seconds)..."
+      deadline=$(( $(date +%s) + wait_for ))
       until up_http_ok "$url"; do
         if [ "$(date +%s)" -ge "$deadline" ]; then healthy=; break; fi
         sleep 3

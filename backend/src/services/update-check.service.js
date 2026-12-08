@@ -88,6 +88,7 @@ class UpdateCheckService {
       const response = await axios.get(RELEASES_URL, {
         timeout: REQUEST_TIMEOUT_MS,
         maxRedirects: 2,
+        maxContentLength: 2 * 1024 * 1024, // the release list is tens of KB
         headers: { Accept: 'application/vnd.github+json', 'User-Agent': 'NetHelper' },
       });
       this.latest = pickLatest(response.data, this.current);

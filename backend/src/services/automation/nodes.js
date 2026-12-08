@@ -442,7 +442,7 @@ const NODES = {
       const recipients = Array.isArray(config.recipients) ? config.recipients.map((r) => String(r).trim()).filter(Boolean) : [];
       if (!recipients.length) return ['add at least one recipient'];
       if (recipients.length > MAX_RECIPIENTS) return [`at most ${MAX_RECIPIENTS} recipients`];
-      const invalid = recipients.find((r) => !EMAIL_RE.test(r));
+      const invalid = recipients.find((r) => r.length > 320 || !EMAIL_RE.test(r));
       return invalid ? [`"${invalid}" is not an email address`] : [];
     },
     async run(ctx, config) {

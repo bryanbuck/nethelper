@@ -7,7 +7,8 @@
  * and the card shows them read-only (existing installs and Compose files keep
  * working). Otherwise the single EmailServerConfig row, saved from the UI and
  * applied without a restart. The password is field-encrypted and returned as
- * '***'; a blank or '***' value on save keeps the stored one.
+ * '***'; a blank or '***' value on save keeps the stored one, for the same
+ * host only (a new host needs the password typed again).
  *
  * `explainSmtpError()` turns nodemailer's errors into what to change (a 535
  * from Gmail means an app password, a TLS mismatch means the other port),
@@ -20,6 +21,9 @@ const encryption = require('../utils/encryption');
 const { SECURITY } = require('../constants/email-server');
 const SECRET_MASK = '***';
 const EMAIL_RE = /^[^\s@<>]+@[^\s@<>]+\.[^\s@<>]+$/;
+const MAX_ADDRESS = 320; // RFC 5321's limit; also keeps the regex's work small
+const MAX_FROM = 400; // an address plus a display name
+const isEmail = (value) => typeof value === 'string' && value.length <= MAX_ADDRESS && EMAIL_RE.test(value);
 const HOST_RE = /^[A-Za-z0-9.-]+$|^\[?[0-9A-Fa-f:.]+\]?$/;
 // nodemailer waits two minutes by default; a test click should not.
 const TIMEOUTS = { connectionTimeout: 15000, greetingTimeout: 15000, socketTimeout: 30000 };
@@ -37,7 +41,7 @@ const isMicrosoft = (host) => /(^|\.)(office365|outlook)\.com$|(^|\.)office\.com
 /** The From address: the configured one, else the login when it is an address. */
 function fromAddress(config) {
   if (config.from) return config.from;
-  if (config.username && EMAIL_RE.test(config.username)) return config.username;
+  if (config.username && isEmail(config.username)) return config.username;
   return 'nethelper@localhost';
 }
 
@@ -218,10 +222,16 @@ class EmailServerService {
     if (username && username.length > 320) throw new EmailServerError('The username is too long');
     const typed = typeof fields.password === 'string' ? fields.password : '';
     const keep = typed === '' || typed === SECRET_MASK;
+    // The stored password belongs to the stored server: never send it to another host.
+    if (username && keep && stored?.password && String(stored.host || '').toLowerCase() !== host.toLowerCase()) {
+      throw new EmailServerError('The mail server changed, so enter its password again');
+    }
     const password = username ? (keep ? stored?.password || null : typed) : null;
     if (password && password.length > 1024) throw new EmailServerError('The password is too long');
     const from = String(fields.from || '').trim() || null;
-    if (from && !EMAIL_RE.test(from.replace(/^.*<(.+)>\s*$/, '$1'))) throw new EmailServerError(`"${from}" is not an email address`);
+    if (from && (from.length > MAX_FROM || !isEmail(from.replace(/^[^<]*<([^<>]+)>\s*$/, '$1')))) {
+      throw new EmailServerError(`"${from.slice(0, 80)}" is not an email address`);
+    }
     return { source: 'settings', host, port, security, username, password, from };
   }
 
@@ -285,7 +295,7 @@ class EmailServerService {
   /** Send one test message to `to`. @returns {{ ok, error? }} */
   async sendTest(to, fields) {
     const address = String(to || '').trim();
-    if (!EMAIL_RE.test(address)) throw new EmailServerError('Enter the address to send the test to');
+    if (!isEmail(address)) throw new EmailServerError('Enter the address to send the test to');
     const config = await this.candidate(fields);
     const transport = this.transport(config);
     try {

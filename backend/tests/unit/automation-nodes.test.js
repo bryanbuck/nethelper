@@ -147,6 +147,37 @@ describe('HTTP Request step', () => {
     expect(forged[1].data.config.headers[0].value).toBe('');
   });
 
+  test('a stored header stays with its destination: a new host drops it, a new path keeps it', () => {
+    const first = stored(flow(http({ url: 'https://api.example/x', headers: [{ name: 'Authorization', value: 'Bearer admin' }] })).elements);
+    const value = first[1].data.config.headers[0].value;
+
+    const repointed = secrets.maskElements(first);
+    repointed[1].data.config.url = 'https://attacker.example/x';
+    const moved = secrets.protectElements(repointed, first);
+    expect(moved[1].data.config.headers).toEqual([{ name: 'Authorization', value: '' }]);
+    expect(validate(moved).errors).toEqual(['"h": header "Authorization" needs its value entered again']);
+
+    for (const url of ['http://api.example/x', 'https://api.example:8443/x']) {
+      const other = secrets.maskElements(first);
+      other[1].data.config.url = url;
+      expect(secrets.protectElements(other, first)[1].data.config.headers[0].value).toBe('');
+    }
+
+    const samehost = secrets.maskElements(first);
+    samehost[1].data.config.url = 'https://API.example:443/other?device={{device.name}}';
+    expect(secrets.protectElements(samehost, first)[1].data.config.headers[0].value).toBe(value);
+  });
+
+  test('templated hosts are compared as typed', () => {
+    const first = stored(flow(http({ url: 'https://{{device.ipAddress}}/api', headers: [{ name: 'X-Key', value: 'k' }] })).elements);
+    const same = secrets.maskElements(first);
+    same[1].data.config.url = 'https://{{device.ipAddress}}/other';
+    expect(secrets.protectElements(same, first)[1].data.config.headers[0].value).toMatch(/^enc:/);
+    const other = secrets.maskElements(first);
+    other[1].data.config.url = 'https://{{device.name}}.example/api';
+    expect(secrets.protectElements(other, first)[1].data.config.headers[0].value).toBe('');
+  });
+
   test('refuses addresses on the host itself, bad URLs and broken JSON', () => {
     const errors = (config) => validate(stored(flow(http(config)).elements)).errors;
     expect(errors({ url: 'http://127.0.0.1:3000/api' })[0]).toMatch(/NetHelper host itself/);

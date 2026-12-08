@@ -273,7 +273,7 @@ dest=; url=
 while [ $# -gt 0 ]; do
   case "$1" in
     -o) dest=$2; shift ;;
-    --max-time) shift ;;
+    --max-time|--proto-redir) shift ;;
     -*) ;;
     *) url=$1 ;;
   esac
@@ -501,6 +501,54 @@ describe('upgrade commands', () => {
       expect(version(tree)).toBe('1.2.3');
     });
 
+    test('after an upgrade that did not come up, the next one keeps .previous until told otherwise', () => {
+      let r = upgrade([], { FAKE_UP_FAIL: '1' });
+      expect(r.status).toBe(1);
+      expect(r.stdout).toContain('another upgrade is refused');
+      expect(fs.existsSync(path.join(tree, '.nethelper-upgrade-unhealthy'))).toBe(true);
+
+      publish(releases, '1.5.0', ['001_init', '002_more']);
+      r = upgrade(['--version', '1.5.0']);
+      expect(r.status).not.toBe(0);
+      expect(r.stderr).toContain("didn't come up healthy");
+      expect(version(`${tree}.previous`)).toBe('1.2.3');
+      expect(version(tree)).toBe('1.3.0');
+
+      // It works after all: the admin deletes the marker and goes on.
+      fs.rmSync(path.join(tree, '.nethelper-upgrade-unhealthy'));
+      r = upgrade(['--version', '1.5.0']);
+      expect(r.status).toBe(0);
+      expect(version(tree)).toBe('1.5.0');
+    });
+
+    test('refuses a tarball with a path that climbs out of its folder', () => {
+      const build = fs.mkdtempSync(path.join(releases, 'build-'));
+      makeTree(path.join(build, 'nethelper-1.6.0'), '1.6.0', ['001_init']);
+      fs.writeFileSync(path.join(build, 'evil'), 'x\n');
+      const name = 'nethelper-1.6.0.tar.gz';
+      execFileSync('tar', ['czf', path.join(releases, name), '-C', build, 'nethelper-1.6.0', 'evil',
+        '--transform', 's,^evil$,nethelper-1.6.0/../evil,']);
+      fs.writeFileSync(path.join(releases, `${name}.sha256`), execFileSync('sha256sum', [name], { cwd: releases, encoding: 'utf8' }));
+      const r = upgrade(['--version', '1.6.0']);
+      expect(r.status).not.toBe(0);
+      expect(r.stderr).toContain('holds files outside');
+      expect(version(tree)).toBe('1.2.3');
+      expect(fs.existsSync(path.join(site, 'evil'))).toBe(false);
+    });
+
+    test('the unpacked tree is writable by its owner only', () => {
+      const build = fs.mkdtempSync(path.join(releases, 'build-'));
+      makeTree(path.join(build, 'nethelper-1.7.0'), '1.7.0', ['001_init']);
+      execFileSync('chmod', ['-R', 'g+w,o+w', path.join(build, 'nethelper-1.7.0')]);
+      const name = 'nethelper-1.7.0.tar.gz';
+      execFileSync('tar', ['czf', path.join(releases, name), '-C', build, 'nethelper-1.7.0']);
+      fs.writeFileSync(path.join(releases, `${name}.sha256`), execFileSync('sha256sum', [name], { cwd: releases, encoding: 'utf8' }));
+      expect(upgrade(['--version', '1.7.0']).status).toBe(0);
+      for (const file of ['VERSION', 'deploy/install.sh', 'backend']) {
+        expect(fs.statSync(path.join(tree, file)).mode & 0o022).toBe(0);
+      }
+    });
+
     test('--version and --no-backup need --upgrade', () => {
       const r = spawnSync('sh', [path.join(tree, 'deploy/install.sh'), '--no-backup'], { input: '', encoding: 'utf8', env });
       expect(r.status).not.toBe(0);
@@ -561,6 +609,31 @@ describe('upgrade commands', () => {
       expect(r.stdout).toContain('systemctl stop nethelper-backend');
       expect(r.stdout).toContain('002_more');
       expect(r.stdout).toContain('journalctl -u nethelper-backend');
+    });
+
+    test('a swap that fails starts the old version again', () => {
+      // mv refuses to move the new tree into place
+      fs.writeFileSync(path.join(tmp, 'bin/mv'), `#!/bin/sh
+case "$1" in *.nethelper-upgrade.*) echo "mv: refused" >&2; exit 1 ;; esac
+exec /bin/mv "$@"
+`, { mode: 0o755 });
+      const r = upgrade();
+      expect(r.status).not.toBe(0);
+      expect(r.stderr).toContain('the install is unchanged');
+      expect(version(tree)).toBe('1.2.3');
+      expect(fs.existsSync(`${tree}.previous`)).toBe(false);
+      expect(lines(toolLog).slice(-2)).toEqual(['systemctl stop nethelper-backend', 'systemctl start nethelper-backend']);
+    });
+
+    test.each([
+      ['PORT="3055"\nBIND_ADDRESS="::"\n', 'http://127.0.0.1:3055/health/ready'],
+      ['PORT=3055\nBIND_ADDRESS=fd00::5\n', 'http://[fd00::5]:3055/health/ready'],
+      ["PORT='x'\nBIND_ADDRESS='10.0.0.5'\n", 'http://10.0.0.5:3000/health/ready'],
+    ])('the health check address from %j', (settings, url) => {
+      fs.writeFileSync(path.join(tmp, 'backend.env'), settings);
+      const r = upgrade([], { NETHELPER_HEALTH_TIMEOUT: 'soon' });
+      expect(r.status).toBe(0);
+      expect(lines(path.join(tmp, 'curl.log')).pop()).toBe(url);
     });
 
     test('refuses a git checkout and needs root', () => {

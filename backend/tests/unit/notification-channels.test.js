@@ -133,6 +133,20 @@ describe('secrets', () => {
     expect(data.name).toBe('Renamed');
   });
 
+  test('stored headers stay with their server: a new URL host needs them typed again', async () => {
+    const existing = channel({ config: { url: encryption.encrypt('https://h.io/x/SECRET'), urlHint: 'https://h.io/…', headers: { 'X-Token': encryption.encrypt('abc') } } });
+    mockPrisma.notificationChannel.findUnique.mockResolvedValue(existing);
+    await expect(channels.update('c1', { config: { url: 'https://attacker.example/hook', headers: { 'X-Token': SECRET_MASK } } }))
+      .rejects.toThrow(/another server, so enter header "X-Token" again/);
+    expect(mockPrisma.notificationChannel.update).not.toHaveBeenCalled();
+
+    // A new path on the same server keeps it; a typed value goes with a new server.
+    await channels.update('c1', { config: { url: 'https://H.io/y/NEW', headers: { 'X-Token': SECRET_MASK } } });
+    expect(mockPrisma.notificationChannel.update.mock.calls.at(-1)[0].data.config.headers['X-Token']).toBe(existing.config.headers['X-Token']);
+    await channels.update('c1', { config: { url: 'https://other.example/hook', headers: { 'X-Token': 'typed' } } });
+    expect(encryption.decrypt(mockPrisma.notificationChannel.update.mock.calls.at(-1)[0].data.config.headers['X-Token'])).toBe('typed');
+  });
+
   test('an update that leaves config out keeps it as is', async () => {
     mockPrisma.notificationChannel.findUnique.mockResolvedValue(channel());
     await channels.update('c1', { enabled: false });
