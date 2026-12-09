@@ -47,6 +47,7 @@ Planned as **0.9.1**: everything from `0.9.1-beta.1` to `0.9.1-beta.5` (their se
   - Merging duplicate devices could keep a watched device in place of a switch, access point or gateway, which the next cloud sync then turned back into network gear. A mixed merge now keeps the network device, and a merge keeps the settings added in this release (offline alerts and their delay, category, SSH client reads).
   - A watched device whose address or MAC couldn't be updated stopped the rest of that run's updates.
   - The upgrade commands (new in this release, and the ones that will upgrade 0.9.1 itself): bare metal starts the old version again when the trees can't be swapped; after an upgrade that didn't come up healthy, the next one is refused instead of deleting `<tree>.previous`, the last version that worked; the health check reads a quoted, `::` or IPv6 `BIND_ADDRESS`. See [`docs/OPERATIONS.md`](docs/OPERATIONS.md#upgrading).
+  - On an install running a beta, `./install.sh --upgrade` and `nethelper-admin upgrade` without `--version` picked GitHub's latest full release (0.9.0), older than the install, and stopped. A pre-release install now moves to the newest release of any kind, as the update notice already offers.
 - The automation builder opened a saved workflow as an empty canvas, and **Save** could send a stale copy.
 
 ### Security

@@ -191,7 +191,7 @@ upgrade() {
     target=${VERSION_OPT#v}
     up_check_version "$target"
   else
-    target=$(up_latest_version "$work")
+    target=$(up_latest_version "$work" "$current")
   fi
   if [ "$target" = "$current" ]; then
     say "This install is already NetHelper $current; nothing to do."
