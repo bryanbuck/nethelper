@@ -140,9 +140,9 @@ const CLOUD_PROVIDERS = {
   },
   cisco_meraki: {
     id: 'cisco_meraki',
-    // Preview: built from Cisco's API spec and not yet run against a live
-    // organization (docs/MERAKI.md). `implemented` is the one switch that
-    // offers it in Settings; `preview` marks it there.
+    // Preview: built from Cisco's API spec, first run against one real
+    // organization on 2026-12-01 (docs/MERAKI.md). `implemented` is the one
+    // switch that offers it in Settings; `preview` marks it there.
     label: 'Cisco Meraki',
     vendor: 'cisco',
     defaultBaseUrl: 'https://api.meraki.com/api/v1',
