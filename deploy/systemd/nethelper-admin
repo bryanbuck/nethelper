@@ -231,6 +231,7 @@ upgrade() {
       echo "Starting nethelper-backend again ($current)"
       systemctl start nethelper-backend || true
     fi
+    # shellcheck disable=SC2154 # set by up_swap_trees (upgrade-lib.sh)
     die "$up_swap_error"
   fi
   echo "$tree is now $target; $current is kept at $tree.previous."

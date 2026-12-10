@@ -161,6 +161,7 @@ up_check_previous() {
 # up_swap_trees CURRENT NEW: CURRENT becomes CURRENT.previous, NEW becomes CURRENT.
 # One previous tree is kept; an older one is removed first. Returns non-zero with
 # the reason in $up_swap_error, so the caller can restart what it stopped first.
+# shellcheck disable=SC2034 # up_swap_error is read by the callers
 up_swap_trees() {
   up_previous="$1.previous"
   up_swap_error=

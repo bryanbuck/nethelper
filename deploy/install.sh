@@ -228,6 +228,7 @@ upgrade() {
   if [ -f docker-compose.override.yml ]; then
     cp -p docker-compose.override.yml "$new/deploy/docker-compose.override.yml"
   fi
+  # shellcheck disable=SC2154 # set by up_swap_trees (upgrade-lib.sh)
   up_swap_trees "$tree" "$new" || die "$up_swap_error"
   say "$tree is now $target; $current is kept at $tree.previous."
   cd "$tree/deploy"
