@@ -21,7 +21,7 @@ Checks that need real equipment, a real host or a browser. Each names the item t
 - [ ] **SSH opt-in on Lab-Core** (item 21): a watched laptop moved behind the Central-managed AOS-S router gets its new address after a Read now.
 - [ ] **Watched devices on a real network** (item 21; unverified since `v0.9.1-beta.3`): a watched device's address following its MAC after a real DHCP change; bulk Watch from a Discovery scan in the UI; "Watched device offline" opening and resolving on a real outage; a pin from the Overview (**Alert when it leaves its port**) raising "Expected device missing from its port" after the device is moved and resolving when it is back.
 - [ ] **MCP server with a real assistant** (item 25; Claude Code connected to the dev stack and answered, 2026-12-10): add a token to Claude Desktop from the dialog's snippets, ask about the lab (offline devices, where a MAC is, blast radius of an uplink, the last config change with a `config` token); check the audit rows and a scoped token.
-- [ ] **Meraki beyond the first organization**: what [`MERAKI.md`](MERAKI.md) "Still open" lists (MX, stacks, templates, `alerting`, resolved alerts). Captures from testers arrive privately and are scrubbed against identifiers from the raw capture before any become fixtures.
+- [ ] **Meraki beyond the first organization**: what [`MERAKI.md`](MERAKI.md) "Still open" lists (MX, stacks, templates, `alerting`, a blocked STP port). Captures from testers arrive privately and are scrubbed against identifiers from the raw capture before any become fixtures.
 
 ## 🚀 Releases
 
@@ -88,7 +88,7 @@ Checks that need real equipment, a real host or a browser. Each names the item t
 ### 3a. Network Map
 ✅ In `v0.9.0-beta.1`; cloud neighbors (Mist, Central) since 2026-10-19; VLAN overlay in `v0.9.0-beta.4`; VXLAN overlay in `v0.9.0-beta.8`; Cisco IOS VLANs and AOS-CX STP state in `v0.9.1-beta.4`. Design: `MULTI_VENDOR_ROADMAP.md` §8d.
 - ✅ **0.9.2: spanning-tree state on every switch platform** (on master 2026-12-10, in `0.9.2-beta.1`): the shared shape (`ports/stp.js`), keep-last on a failed STP read, readers built from lab captures on 2026-12-10 (a loop cable per switch, then a guard holding a port) for Cisco IOS, AOS-S, Junos (NETCONF and SSH), AOS-CX (REST and pushed on the notification socket for the Live tab), Mist and Central; the alert rule `port.stp-inconsistent` (guard-held ports only), checked opening on three switches at once and resolving after the loops were removed.
-  - ⏳ Cisco Meraki: waits on a volunteer's loop test.
+  - ⏳ Cisco Meraki: waits on a volunteer's loop test. `spanningTree.statuses` per port from the org-wide `/switch/ports/statuses/bySwitch` (one read per organization, beside the wired clients), with role changes in the switch event log ([`MERAKI.md`](MERAKI.md)); only forwarding ports captured so far (2026-12-09 and 2026-12-15). Meraki raises its own BPDU/root/loop guard alarms; the alert rule already leaves a port such an alarm names (`data.ports`) to it.
   - ⏳ IOS-XE, PVST/RPVST (one instance per VLAN) and Junos MSTP/VSTP: parsers handle several instances, not seen on hardware.
 - ⏳ VLANs over Junos (`get-ethernet-switching-interface-information`, may avoid the ACCESS-DENIED config reads) and a direct AOS-S (`show vlans ports … detail`); both need first contact.
 - ⏳ VLAN overlay: an SSID's VLAN missing from its AP's switch port, Central gateway VLANs, config-backup parsing as a fallback, VLAN changes in Activity.
