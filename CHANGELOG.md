@@ -2,9 +2,9 @@
 
 All notable changes to NetHelper. Versions follow [Semantic Versioning](https://semver.org/); pre-1.0 releases may change behavior between minor versions.
 
-## [Unreleased]
+## [0.9.1] — 2026-12-09
 
-Planned as **0.9.1**: everything from `0.9.1-beta.1` to `0.9.1-beta.5` (their sections below keep the detail), summed up here for an install coming from 0.9.0. It is still pre-1.0, so behavior may change between minor versions; automations remain experimental and Cisco Meraki is a preview. What has been tested on real equipment: [`docs/SUPPORT.md`](docs/SUPPORT.md).
+Everything from `0.9.1-beta.1` to `0.9.1-beta.5`, summed up for an install coming from 0.9.0; the beta sections in [`CHANGELOG.md`](https://github.com/bryanbuck/nethelper/blob/master/CHANGELOG.md) keep the detail. It is still pre-1.0, so behavior may change between minor versions; automations remain experimental and Cisco Meraki is a preview. What has been tested on real equipment: [`docs/SUPPORT.md`](docs/SUPPORT.md).
 
 ### Added
 - **Port Identity: what is plugged into each switch port.** Switch pages get a **Ports** tab listing each port's connected devices (vendor from the bundled IEEE MAC registry, IP, hostname, the cloud's classification, 802.1X user, PoE draw or fault) and how fresh each sighting is. Read from the switch's own MAC and ARP tables on AOS-CX (REST), Junos (NETCONF, or SSH when NETCONF is off), AOS-S and Cisco IOS (SSH), and from the client lists of Aruba Central, Juniper Mist and Cisco Meraki; DHCP snooping bindings fill in addresses where the router isn't managed. Operators label ports (location, owner, notes, with history); labels also show on the Live and Neighbors tabs. **Where is…** on the Devices page finds a MAC, IP or hostname across every switch. Settings → **Data collection** (admins) turns collection on or off and sets how often it runs. A switch its cloud manages is read through the cloud; its own tables can also be read over SSH, per switch (**Also read its own tables over SSH** on its Ports tab, off by default). Read-only: nothing is written to switches or clouds.
@@ -35,6 +35,7 @@ Planned as **0.9.1**: everything from `0.9.1-beta.1` to `0.9.1-beta.5` (their se
 - Devices table: directly managed devices show a grey **N/A** for Cloud Status instead of a red Offline.
 - A scheduled config backup run that fails partway is no longer started over from the first device.
 - **Quieter, OS-managed logs.** At the default `info` level the backend now logs run summaries, state changes and problems, about 300 lines a day on a 40-device test fleet instead of about 6,800. Every ping sweep, device login, cloud token and API request moved to `debug` (API requests to `http`). Logs go to stdout only by default (`LOG_FILES` now defaults to `false`), and the OS rotates them: journald on bare metal, and on Docker Compose each container keeps five 10 MB files (Docker's default driver never rotated them). Bare-metal installs no longer write `/var/log/nethelper`; set `LOG_FILES=true` to keep files. See [`docs/OPERATIONS.md`](docs/OPERATIONS.md#logs).
+- The MAC vendor table is refreshed from the IEEE registry.
 - The install guide is [`docs/INSTALL.md`](docs/INSTALL.md), and backup/restore, upgrades and key rotation are [`docs/OPERATIONS.md`](docs/OPERATIONS.md). The README installs from the release tarball, never a `git clone`.
 
 ### Fixed
@@ -66,7 +67,7 @@ Planned as **0.9.1**: everything from `0.9.1-beta.1` to `0.9.1-beta.5` (their se
 
 ## [0.9.1-beta.5] — 2026-12-04
 
-The last beta before 0.9.1: quieter logs, and two Port Identity fixes found on real switches. Everything 0.9.1 brings since 0.9.0 is summed up under [Unreleased] above.
+The last beta before 0.9.1: quieter logs, and two Port Identity fixes found on real switches. Everything 0.9.1 brings since 0.9.0 is summed up under [0.9.1] above.
 
 ### Changed
 - **Quieter, OS-managed logs.** At the default `info` level the backend now logs run summaries, state changes and problems, about 300 lines a day on a 40-device test fleet instead of about 6,800. Every ping sweep, device login, cloud token and API request moved to `debug` (API requests to `http`). Logs go to stdout only by default (`LOG_FILES` now defaults to `false`), and the OS rotates them: journald on bare metal, and on Docker Compose each container keeps five 10 MB files (Docker's default driver never rotated them). Bare-metal installs no longer write `/var/log/nethelper`; set `LOG_FILES=true` to keep files. See [`docs/OPERATIONS.md`](docs/OPERATIONS.md#logs).

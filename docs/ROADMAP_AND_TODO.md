@@ -6,27 +6,25 @@ Item numbers are stable identifiers, not priorities. Status lines use absolute d
 
 ## 🧑‍🔧 Waiting on the maintainer
 
-Checks that need real equipment, a real host or a browser. Each names the item that holds its details; when one is done, delete it here and update [`SUPPORT.md`](SUPPORT.md). **First** = gates stable 0.9.1.
+Checks that need real equipment, a real host or a browser. Each names the item that holds its details; when one is done, delete it here and update [`SUPPORT.md`](SUPPORT.md).
 
-- [ ] **First. 0.9.1 release click-through** (added 2026-12-02): what 0.9.1 added, as admin, operator and viewer, on desktop and at phone width, from the maintainer's private checklist page (it includes the beta.4 sprint list: Last Seen staying current, the History range, dashboard status cards, the credential test dialog, Groups, Firmware Status, the Settings tabs, the Vite 8 / vue-router 5 redirects). Includes restoring an application backup into a fresh Compose stack (below).
-- [ ] **First. Application backup on a real Docker host** (item 16): build the backend image and check `pg_dump --version` (client 17 from PGDG); Run now against the Compose `postgres:15`; restore that archive into a fresh stack with `docker compose run --rm backend node scripts/app-restore.js`. Only bare metal (pg_dump 15) has been tested.
+- [ ] **Application backup on a real Docker host** (item 16): build the backend image and check `pg_dump --version` (client 17 from PGDG); Run now against the Compose `postgres:15`; restore that archive into a fresh stack with `docker compose run --rm backend node scripts/app-restore.js`. Only bare metal (pg_dump 15) has been tested.
 - [ ] **`deploy/install.sh` on a real Docker host**: a bridge install with the published images, a `--host-network` install, and a re-run; check that `docker compose exec -e NAME` passes the variable through. Optionally `nethelper-admin` on bare metal.
 - [ ] **Upgrade commands on real hosts** (item 18; needs two published releases that both have the command): `./install.sh --upgrade` on Docker and `nethelper-admin upgrade` on bare metal; check the backup, `<tree>.previous`, and that the Updates card and status-bar marker clear afterwards.
 - [ ] **App backup to a real SFTP server** (item 16): NAS or OpenSSH `internal-sftp`; Save and test, Run now, archives byte-identical, pruning after lowering "Archives to keep", a private-key login.
-- [ ] **Alert notifications, live** (item 2): Test send to a real mailbox and a Slack or Teams webhook; unplug a ping-monitored device and check one message on open and one on resolve.
 - [ ] **VLAN overlay on hardware** (item 3a): view `/map` with the VLAN overlay and check ports against `show vlan`; check the Mist EX's ports and whether a Mist trunk lists every allowed VLAN; remove a VLAN from a CX trunk and check the link turns dashed with the right port. The overlay flags Lab-Core 4 ↔ Lab-Edge1 1/1/2 (untagged 110 vs 1): intended?
 - [ ] **VXLAN overlay in the browser** (item 3a): Overlay → VXLAN on `/map` (tunnel, panel, VNI picker, desktop and phone); remove a `vtep-peer` and check the tunnel turns "one side only". With EVPN gear: capture `tunnel_endpoints` with `origin: evpn` and an L3 VNI.
 - [ ] **Junos SSH CLI fallback** (item 5c): connection test, polls and a backup with NETCONF disabled (Port Identity over the fallback already ran).
 - [ ] **Ping monitor under a real outage** (item 22): make a few hundred devices silent at once and check System Status → Ping monitor shows the rules tightening, sweeps stay under the interval, and the silent ones go offline after 3 sweeps.
-- [ ] **Port Identity in the UI** (item 19): Settings → Data collection off/on/interval and **Delete collected devices**; the PoE chip in the browser; over a few days, a quiet client going unconfirmed and back, and a device moved by hand showing as moved; notes as operator (save, edit, clear, history) and as viewer (read-only, no Read now); **Where is…** with a MAC fragment, an IP prefix and a hostname.
+- [ ] **Port Identity aging** (item 19): over a few days, a quiet client going unconfirmed and back, and a device moved by hand showing as moved (settings, notes, roles and **Where is…** passed 2026-11-30).
 - [ ] **SSH opt-in on Lab-Core** (item 21): a watched laptop moved behind the Central-managed AOS-S router gets its new address after a Read now.
 - [ ] **Meraki beyond the first organization**: what [`MERAKI.md`](MERAKI.md) "Still open" lists (MX, stacks, templates, `alerting`, resolved alerts). Captures from testers arrive privately and are scrubbed against identifiers from the raw capture before any become fixtures.
 
 ## 🚀 Releases
 
-**Released**: `0.9.0` (2026-11-10), the first without a pre-release suffix; the 0.9.0 betas ran from 2026-10-20 (the repository went public with beta.6, 2026-10-29). Then `v0.9.1-beta.1` (2026-11-11) to `v0.9.1-beta.5` (2026-12-04).
+**Released**: `0.9.0` (2026-11-10), the first without a pre-release suffix; the 0.9.0 betas ran from 2026-10-20 (the repository went public with beta.6, 2026-10-29). Then `v0.9.1-beta.1` (2026-11-11) to `v0.9.1-beta.5` (2026-12-04), and `0.9.1` (2026-12-09); after beta.5 the maintainer dropped the click-through and the Docker checks as release gates (few users, pre-1.0: reports from users instead).
 
-**Next: stable `0.9.1`** (planned 2026-12-02). Feature freeze on `master` until the tag. Gating: CI green, the `[Unreleased]` section of `CHANGELOG.md` (written for an install coming from 0.9.0; it becomes the release notes, and the 0.9.1 beta sections are folded into it at the tag), and the two **First** checks above. Not gating (the maintainer's call, 2026-12-02): the upgrade commands on real hosts, `install.sh` host-network and re-run, a mass ping outage, Meraki beyond one organization, the VXLAN/EVPN UI, the Junos SSH fallback, SFTP to a real server.
+**Next: `0.9.2`**: spanning-tree state per port on every switch platform, plus an STP alert rule (item 3a).
 
 **Major-feature targets** (decided 2026-11-12; the version is the earliest, not a promise):
 
@@ -38,7 +36,7 @@ Checks that need real equipment, a real host or a browser. Each names the item t
 | 1.0.0 or later | Scale-out (several backend instances) | 12 |
 | 1.0.0 | Automation engine GA | 3b |
 
-**Branches in flight**: `feat/map-3d` (experimental 3D Network Map: stacked VLAN/VXLAN planes, a path ride, VLAN edge and inference; not merged, waits for the 0.9.1 tag).
+**Branches in flight**: `feat/map-3d` (experimental 3D Network Map: stacked VLAN/VXLAN planes, a path ride, VLAN edge and inference; not merged).
 
 **Deferred past 0.9.0** (decided 2026-11-09):
 - ⏳ Tokens are kept in `localStorage`, so an XSS would expose them (the CSP is the guard). Consider an httpOnly, SameSite refresh-token cookie; logout still revokes only the refresh token.
