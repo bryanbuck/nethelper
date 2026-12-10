@@ -26,15 +26,13 @@ Check with `show https-server`. The reference switch used a read-write
 account; NetHelper only reads, but `read-only` hasn't been tried. Central's connection is
 independent of `access-mode`: changing it doesn't affect Central, and local
 REST reads keep working on a Central-managed switch.
+
 ## REST
 
 - `GET /rest` (no auth) lists v10.04 through v10.16. The shapes used here are
   identical at v10.10 and v10.16; NetHelper pins **v10.10** for every call.
-- **HTTP Basic auth is refused (401).** Only cookie sessions work. The CX
-  pollers in `device-poller.service.js` sent Basic auth, so firmware/system
-  polls and **config backups over local REST failed on this hardware**; they
-  now use `CXSwitchAPI` sessions (`withCxSession`). Login credentials moved
-  from the query string to a form body.
+- **HTTP Basic auth is refused (401).** Only cookie sessions work (login with
+  a form body, then the session cookie).
 - Session limits (`show https-server`): **6 sessions per user, 20-minute idle
   timeout, 480-minute absolute timeout.**
 - Physical ports have `type: "system"`; `lag`, `vlan`, `ubt` are excluded.
@@ -175,7 +173,8 @@ Captured while Root Guard held port 1/1/25 against a Cisco 3560E advertising bri
 
 GET-only reads of Sw-CoreA (6300F), Sw-Studio (6200F) and Lab-Edge0/1 (6300F).
 Scrubbed captures: `tests/fixtures/aos-cx-live/port-clients/`. The reader is
-`CXSwitchAPI.getClientTables()` (three GETs on one session), parsed by
+`CXSwitchAPI.getClientTables()` (interfaces, MACs, ARP and PoE, then the STP
+port tables, on one session), parsed by
 `services/ports/parsers/aos-cx-clients.js`.
 
 - `GET system/vlans/*/macs?depth=2` returns

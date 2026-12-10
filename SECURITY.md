@@ -26,6 +26,6 @@ What NetHelper protects, so you can judge a report or a deployment:
 - **Read-only toward devices and clouds**: NetHelper never writes configuration to a device or a cloud. Use device accounts with only the rights listed in [`docs/GETTING_STARTED.md`](docs/GETTING_STARTED.md).
 - **Transport**: the Docker install serves plain HTTP; put TLS in front of it anywhere but a trusted management network ([`docs/INSTALL.md`](docs/INSTALL.md#tls)). The bare-metal nginx site is TLS-only.
 - **Logs** mask values under secret-looking keys. Still review logs before sharing them.
-- **One instance per database**: the live monitor and alert settle timers are in memory.
+- **One instance per database**: the live monitor, alert settle timers, cloud event streams, notification digests and job overlap guards are in memory.
 
 Out of scope: attacks that need an admin account, or shell access to the NetHelper host.

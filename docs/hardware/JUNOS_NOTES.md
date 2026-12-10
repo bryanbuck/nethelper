@@ -1,6 +1,14 @@
 # Junos: facts from real hardware
 
-Observed on an EX4000-12MP, Junos 24.4R2.25, managed by Mist, reached over NETCONF with a read-only login class (no `view-configuration`). Captures are in `backend/tests/fixtures/junos-live/`. Earlier findings from the same switch (NETCONF framing, LLDP, the base MAC element, `/* ACCESS-DENIED */` config placeholders) are in `docs/MULTI_VENDOR_ROADMAP.md` Phase 2 and `backend/tests/fixtures/README.md`.
+Observed on an EX4000-12MP, Junos 24.4R2.25, managed by Mist, reached over NETCONF with a read-only login class (no `view-configuration`). Captures are in `backend/tests/fixtures/junos-live/`.
+
+## First contact: NETCONF, identity, configuration (2026-10-19)
+
+- NETCONF on port 830 worked as built: the `<hello>` is always `]]>]]>`-terminated, then chunked framing once both sides advertise `base:1.1`. `<get-software-information/>` and the LLDP RPCs parsed unchanged.
+- The chassis MAC is `fpc-mac-base` per FPC, not `public-base-address`.
+- A login class without `view-configuration` gets a committed config made of `/* ACCESS-DENIED */` placeholders, not an RPC error, so a "successful" read held nothing. `assertJunosConfigReadable` refuses such a read; a Mist-managed switch then falls back to Mist's copy with a warning.
+- With `view-configuration`, the full read worked (5.5 KB `set` config, byte-stable on a repeat). Junos still withholds `scripts`, `event-options`, `secret` and `extension-service` from such an account; a partly withheld read is kept and the backup's warning names them.
+- Config is read from the `committed` database (the default `candidate` would capture uncommitted edits).
 
 ## MAC, ARP and port tables (Port Identity, 2026-11-12)
 

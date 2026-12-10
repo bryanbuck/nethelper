@@ -1,22 +1,18 @@
 # Configuration reference
 
-Most of NetHelper is configured in the app:
+Most of NetHelper is configured in the app, under **Settings**:
 
-- **Cloud integrations**: Settings → Cloud Integrations
-- **Device credentials**: Settings → Credentials
-- **Backup schedules**: Config Backups → Schedules
-- **The Git mirror**: Settings, admin only
-- **Users**: the Users page
+- **API Credentials** tab: cloud integrations, device credentials, and (admins) the config-backup Git mirror
+- **Alerts**, **Notifications** (email server and channels), **App Backup**, **Data collection** (Port Identity) tabs
+- Backup schedules are under **Config Backups → Schedules**; users on the **Users** page
 
-The backend's environment covers only what has to be known at startup: secrets, connections, and limits.
+The environment covers only what has to be known at startup: secrets, connections, and limits. Where it lives:
 
-Where environment settings live:
-
-- **Docker Compose**: `deploy/.env`, passed through `deploy/docker-compose.yml`. Compose sets the connection settings itself.
-- **Bare metal**: `/etc/nethelper/backend.env`. Start from `backend/.env.example`; the systemd unit sets the paths and bind address.
+- **Docker Compose**: `deploy/.env`. Compose builds the connection settings itself and passes only the variables listed under [Docker Compose](#docker-compose-deployenv) to the backend; anything else in `deploy/.env` is ignored. To set another backend variable, see [Setting other variables in Docker](#setting-other-variables-in-docker).
+- **Bare metal**: `/etc/nethelper/backend.env`. Start from `deploy/systemd/backend.env.example` (or `nethelper-admin init-env`), never `backend/.env.example`, which is for development. The systemd unit sets the paths and bind address.
 - **Development**: `backend/.env` and `frontend/.env`.
 
-`backend/src/config/env.js` validates the environment at startup. A missing required value always stops the server. A weak or placeholder secret stops it in production and prints a warning in development.
+`backend/src/config/env.js` validates most of these at startup: a missing required value always stops the server, and a weak or placeholder secret stops it in production (a warning in development). The ping monitor, SSH/NETCONF, discovery, `BACKUP_GIT_TIMEOUT_MS`, the per-area log settings and the legacy `ARUBA_CENTRAL_*` variables are not validated: a value that isn't a number falls back to the default.
 
 ## Backend
 
@@ -59,7 +55,7 @@ Generate secrets with `openssl rand -hex 32`.
 | `JWT_EXPIRES_IN` | `1h` | Access token lifetime. |
 | `JWT_REFRESH_EXPIRES_IN` | `7d` | Refresh token lifetime. Logout and password changes revoke it earlier. |
 | `RATE_LIMIT_WINDOW` | `15` | Minutes. |
-| `RATE_LIMIT_MAX_REQUESTS` | `1000` | Requests per window across `/api`, counted per signed-in user (per client IP for requests without a valid token). It catches a runaway client, not attackers (failed logins have their own limit below): one person's busiest 15 minutes measured about 150 requests, and every tab a user has open counts toward the same total. A limited request gets a JSON 429 with `Retry-After`. |
+| `RATE_LIMIT_MAX_REQUESTS` | `1000` | Requests per window across `/api`, per signed-in user (per client IP without a valid token); all of a user's tabs share it. Catches a runaway client; failed logins have their own limit below. Over it: a JSON 429 with `Retry-After`. |
 | `AUTH_RATE_LIMIT_MAX` | `10` | **Failed** login, refresh, and change-password attempts per IP per window. |
 
 ### Logging
@@ -83,7 +79,7 @@ Production writes JSON logs to stdout. Values under secret-looking keys (passwor
 | `PING_MONITOR_TIMEOUT` | `2` | Seconds to wait for each ping reply. A device that misses one is pinged up to twice more in the same sweep; a device already offline is pinged once. |
 | `PING_MONITOR_BATCH_SIZE` | `20` | Devices pinged at the same time. |
 | `PING_MONITOR_FAILURE_THRESHOLD` | `3` | Consecutive failures before a device is marked offline. |
-| `PING_MONITOR_ADAPTIVE` | `true` | When a sweep would not finish inside its interval (many devices stopped answering at once, or many never answer), it loosens its own rules for the devices still to ping: two attempts instead of three, then one attempt with a 1 s timeout, then more devices at once. The offline rule does not change (still `PING_MONITOR_FAILURE_THRESHOLD` missed sweeps), and the next sweep starts from the normal rules again. `false` keeps the rules fixed and lets sweeps run long. See [Ping monitor capacity](OPERATIONS.md#ping-monitor-capacity). |
+| `PING_MONITOR_ADAPTIVE` | `true` | A sweep that would overrun its interval loosens its own retry rules for the devices left; the offline rule never changes. `false` keeps the rules fixed and lets sweeps run long. See [Ping monitor capacity](OPERATIONS.md#ping-monitor-capacity). |
 | `PING_MONITOR_MAX_CONCURRENCY` | twice the batch size | The most devices pinged at once on the loosest rules. One `ping` process each. |
 | `DISCOVERY_SCAN_TIMEOUT` | `300000` | Milliseconds allowed per nmap run. |
 | `SSH_PORT` | `22` | SSH CLI transport (AOS-S, Junos fallback, Cisco IOS/IOS-XE). |
@@ -91,9 +87,9 @@ Production writes JSON logs to stdout. Values under secret-looking keys (passwor
 | `SSH_CONNECT_TIMEOUT` | `15000` | Milliseconds; SSH and NETCONF. |
 | `SSH_COMMAND_TIMEOUT` | `45000` | Milliseconds; SSH and NETCONF. |
 | `CX_REST_TIMEOUT` | `30000` | Milliseconds an AOS-CX REST request may take before it fails (login and logout at most 15000). |
-| `DEVICE_SESSION_LIMIT` | `2` | Short-lived sessions (AOS-CX REST, NETCONF, SSH) NetHelper holds on one device at the same time, across config backups, topology, port clients and polls (1–16). A further read waits its turn, so a switch with few login slots is not filled by NetHelper alone. The live monitor's standing session is not counted. |
-| `DEVICE_SESSION_MAX_WAIT_MS` | `120000` | Milliseconds a read waits for one of those slots before it goes ahead anyway (and logs a warning), so one session that never returns can't block every later read of that device. |
-| `DEVICE_API_STATUS_MIN_INTERVAL_MS` | `60000` | Every direct session (poll, backup, topology, port read) stores its outcome as the device's API status, so the Devices column shows when the API was last used, not only last tested. At most one write per device per this many milliseconds; a change between success and failure is written at once. |
+| `DEVICE_SESSION_LIMIT` | `2` | Short-lived sessions (AOS-CX REST, NETCONF, SSH) NetHelper holds on one device at once, across backups, topology, port clients and polls (1–16); further reads wait. The live monitor's standing session is not counted. |
+| `DEVICE_SESSION_MAX_WAIT_MS` | `120000` | Milliseconds a read waits for a slot before going ahead anyway (with a warning in the log). |
+| `DEVICE_API_STATUS_MIN_INTERVAL_MS` | `60000` | Every direct session updates the device's API status column; at most one write per device per this many milliseconds (a change between success and failure is written at once). |
 
 ### Live port/PoE state
 
@@ -122,10 +118,10 @@ The same daily cleanup marks a backup, automation run or discovery scan that is 
 
 | Variable | Default | Notes |
 |---|---|---|
-| `SYSTEM_SAMPLE_INTERVAL_MS` | `5000` | Milliseconds between samples of process, request, socket and queue stats (minimum 1000). The last hour is kept in memory and lost on restart. Database, Redis, disk and usage figures are read at most once a minute, and only while an admin has the page open. |
-| `SLOW_QUERY_MS` | `500` | A database query that takes at least this many milliseconds counts as slow. The PostgreSQL card on System Status shows how many there were in the last hour and day and the slowest ones (the statement only, never its values); the log gets at most one line a minute. Kept in memory, lost on restart. |
-| `HEALTH_WATCH_ENABLED` | `true` | Once a minute NetHelper checks itself and raises alerts: scheduled work that keeps running longer than its interval or has stopped, low disk space where it writes backups and logs, a backend too busy to answer promptly, a database near its connection limit, and devices left unmonitored at `LIVE_MAX_CONNECTIONS`. The rules are listed (and can be turned off one by one) under **Settings → Alerts**. `false` turns all of these checks off. See [NetHelper's own alerts](OPERATIONS.md#nethelpers-own-alerts). |
-| `UPDATE_CHECK_ENABLED` | `true` | Once a day (and a minute after start) NetHelper reads this project's public release list on GitHub: one anonymous request to `api.github.com`, with nothing about your install in it. When a newer version is out, admins see it on the System Status page and on the version at the right of the status bar, with the command to run on the host. NetHelper never updates itself. A pre-release is offered only to an install that runs a pre-release. `false` turns the check off; a host without internet access just shows that it couldn't check. |
+| `SYSTEM_SAMPLE_INTERVAL_MS` | `5000` | Milliseconds between samples (minimum 1000). The last hour is kept in memory. Database, Redis and disk figures are read at most once a minute, only while an admin has the page open. |
+| `SLOW_QUERY_MS` | `500` | A query at least this slow is counted on System Status (statement text only, never values) and logged at most once a minute. |
+| `HEALTH_WATCH_ENABLED` | `true` | NetHelper's alerts about itself (overrunning or stalled jobs, low disk, a busy event loop, database connections, live-monitor capacity), checked once a minute. Each rule can be turned off under **Settings → Alerts**; `false` turns them all off. See [NetHelper's own alerts](OPERATIONS.md#nethelpers-own-alerts). |
+| `UPDATE_CHECK_ENABLED` | `true` | Daily, one anonymous request to `api.github.com` for the public release list. Admins see a newer version on System Status and the status bar, with the command to run; NetHelper never updates itself. Pre-releases are offered only to an install running one. Without internet access it just shows that it couldn't check. |
 
 ### Cloud sync and status
 
@@ -176,9 +172,9 @@ On/off and the interval are also in the app: **Settings → Data collection** (a
 
 | Variable | Notes |
 |---|---|
-| `SMTP_HOST`, `SMTP_PORT` (587), `SMTP_SECURE`, `SMTP_USER`, `SMTP_PASS`, `SMTP_FROM` (`nethelper@localhost`) | Email for alert notification channels, set in the environment instead of in the app. Usually not needed: an admin can set up the mail server under **Settings → Notifications → Email server**, applied without a restart. When `SMTP_HOST` is set it takes precedence and that card is read-only. Only `SMTP_HOST` is required: leave `SMTP_USER`/`SMTP_PASS` empty for a relay that accepts mail without a login. `SMTP_SECURE=true` for TLS from the first byte (port 465, the default there); otherwise STARTTLS is used when the server offers it. With no `SMTP_FROM`, mail is sent from `SMTP_USER` when it is an address. Read once at startup. Docker Compose passes these from `deploy/.env`. Webhook channels need none of this. |
+| `SMTP_HOST`, `SMTP_PORT` (587), `SMTP_SECURE`, `SMTP_USER`, `SMTP_PASS`, `SMTP_FROM` (`nethelper@localhost`) | Usually not needed: set the mail server under **Settings → Notifications → Email server** instead. When `SMTP_HOST` is set it wins and that card is read-only. Leave `SMTP_USER`/`SMTP_PASS` empty for a relay without login; `SMTP_SECURE=true` for TLS from the first byte (port 465), else STARTTLS when offered. Without `SMTP_FROM`, mail comes from `SMTP_USER` when it is an address. Read at startup. |
 | `APP_BASE_URL` | The web UI's public address (e.g. `https://nethelper.example.com`), used for the link in notifications (alert channels and automation notification steps' `{{link}}`). Defaults to the first `CORS_ORIGINS` entry, then `FRONTEND_URL`; with none, notifications carry no link. |
-| `ARUBA_CENTRAL_BASE_URL`, `_CLIENT_ID`, `_CLIENT_SECRET`, `_WORKSPACE_ID` | **Legacy.** When no cloud integration exists and the first two are set, a single Central integration is built from these (a New Central cluster URL and a GreenLake API client; `_WORKSPACE_ID` only for a GreenLake-platform client). `_CUSTOMER_ID` is no longer used. Prefer Settings → Cloud Integrations. |
+| `ARUBA_CENTRAL_BASE_URL`, `_CLIENT_ID`, `_CLIENT_SECRET`, `_WORKSPACE_ID` | **Legacy.** When no cloud integration exists and the first two are set, a single Central integration is built from these (a New Central cluster URL and a GreenLake API client; `_WORKSPACE_ID` only for a GreenLake-platform client). `_CUSTOMER_ID` is no longer used. Prefer Settings → API Credentials → Cloud Integrations. |
 
 ### Scripts and containers only
 
@@ -187,6 +183,10 @@ On/off and the interval are also in the app: **Settings → Data collection** (a
 | `RUN_MIGRATIONS` | Docker entrypoint. Default `true`; `false` skips `prisma migrate deploy` on start. |
 | `NETHELPER_ADMIN_PASSWORD` | `npm run user:manage -- create-admin`, and the first admin that `deploy/install.sh` or `nethelper-admin users create-admin` creates (read from your shell's environment). If unset, a password is generated and printed once. |
 | `OLD_ENCRYPTION_KEY` | `npm run key:rotate` and `nethelper-admin rotate-key`. |
+| `NETHELPER_BACKUP_PASSPHRASE` | `npm run app:restore` and `nethelper-admin restore`: the passphrase of an encrypted archive (else a prompt). |
+| `NETHELPER_RELEASE_API`, `NETHELPER_RELEASES_API`, `NETHELPER_RELEASE_BASE` | `install.sh --upgrade` and `nethelper-admin upgrade`: where the latest-release answer, the release list (read by a pre-release install) and the downloads come from. Point them at a mirror for a host without GitHub access. |
+| `NETHELPER_HOME`, `NETHELPER_ENV`, `NETHELPER_USER`, `NETHELPER_HEALTH_TIMEOUT` | `nethelper-admin`: the code tree (`/opt/nethelper`), the settings file (`/etc/nethelper/backend.env`), the service user (`nethelper`), and seconds to wait for health after an upgrade (180). |
+| `APP_BACKUP_CLI_LOG_LEVEL` | `npm run app:backup`: its log level (`error`). |
 
 ## Docker Compose (`deploy/.env`)
 
@@ -194,12 +194,28 @@ On/off and the interval are also in the app: **Settings → Data collection** (a
 |---|---|---|
 | `POSTGRES_PASSWORD`, `REDIS_PASSWORD`, `JWT_SECRET`, `JWT_REFRESH_SECRET`, `ENCRYPTION_KEY` | *(required)* | Compose refuses to start if any is empty. `install.sh` generates any that are empty. |
 | `POSTGRES_DB`, `POSTGRES_USER` | `nethelper` | |
-| `NETHELPER_VERSION` | *(unset)* | Pins the image tag and the version shown in the UI. Unset, it follows the tree: `docker-compose.yml`'s default is the tree's `VERSION`. |
+| `NETHELPER_VERSION` | *(unset)* | Pins the image tag. Leave it unset: the default follows the tree's `VERSION`, and `install.sh --upgrade` refuses to run while it is set. |
 | `NETHELPER_REGISTRY` | `ghcr.io/bryanbuck` | Where the release images are pulled from. Local builds get the same name. |
-| `COMPOSE_FILE` | *(unset)* | Compose's own variable: set to include `docker-compose.host-network.yml` for L2 discovery (`install.sh --host-network` does it). |
+| `COMPOSE_FILE` | *(unset)* | Compose's own variable. `install.sh --host-network` sets it to include `docker-compose.host-network.yml` for L2 discovery. While it is set, Compose no longer loads `docker-compose.override.yml` by itself: list that file in it too. |
 | `HTTP_BIND`, `HTTP_PORT` | `0.0.0.0`, `8080` | Where the UI is published. |
 | `TRUST_PROXY` | `1` | `2` behind an extra TLS proxy. |
-| `CORS_ORIGINS`, `LOG_LEVEL`, `PING_MONITOR_ENABLED` | | Passed through to the backend. |
+| `CORS_ORIGINS`, `LOG_LEVEL`, `PING_MONITOR_ENABLED`, `UPDATE_CHECK_ENABLED`, `SMTP_HOST`, `SMTP_PORT`, `SMTP_SECURE`, `SMTP_USER`, `SMTP_PASS`, `SMTP_FROM`, `APP_BASE_URL` | | Passed through to the backend. |
+
+The image sets `NODE_ENV=production`, `LOG_FILES=false` and the data paths under `/data` (`BACKUP_STORAGE_PATH`, `BACKUP_GIT_REPO_PATH`, `APP_BACKUP_PATH`); Compose builds `DATABASE_URL` and the Redis settings.
+
+### Setting other variables in Docker
+
+Any other backend variable in this page (for example `PING_MONITOR_BATCH_SIZE`, `LIVE_MAX_CONNECTIONS`, `HEALTH_WATCH_ENABLED`, `RUN_MIGRATIONS`) goes in `deploy/docker-compose.override.yml`, next to `docker-compose.yml`:
+
+```yaml
+services:
+  backend:
+    environment:
+      PING_MONITOR_BATCH_SIZE: "40"
+      LIVE_MAX_CONNECTIONS: "300"
+```
+
+Then `docker compose up -d`. Upgrades carry this file over with `deploy/.env`. With `COMPOSE_FILE` set (host networking), add `:docker-compose.override.yml` to it. `DATABASE_URL` is built by Compose, so its pool options (`connection_limit`, `pool_timeout`) can't be added there; override the whole `DATABASE_URL` in the same file if you need them.
 
 ## Frontend
 
@@ -211,4 +227,5 @@ The SPA is configured at build time, and the defaults suit every supported deplo
 | `VITE_WS_URL` | page origin | |
 | `VITE_APP_VERSION` | `package.json` version | Set it in the build environment to override. |
 | `VITE_DEBUG_LOGGING` | `false` | Verbose browser console logging in a production build. |
+| `VITE_DEBUG_CATEGORIES` | *(all)* | Comma-separated console log categories while debug logging is on. |
 | `DEV_PROXY_TARGET`, `DEV_ALLOWED_HOSTS` | | Vite dev server only (`frontend/.env`). They never reach the bundle. |
