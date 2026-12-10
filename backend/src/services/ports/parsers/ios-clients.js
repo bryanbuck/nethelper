@@ -20,6 +20,7 @@
 
 const { normalizeMac } = require('../../../utils/device-key');
 const { normalizePortName } = require('../../topology/neighbor');
+const { parseIosStp } = require('./ios-stp');
 const {
   isCliError, toObservations, poeStatus, watts, IPV4,
 } = require('./client-common');
@@ -138,6 +139,8 @@ function parseIosClientTables(outputs = {}) {
 
   return {
     observations: toObservations(entries, ifaces), infraPorts: new Set(), arp, ifaces, poe, bindings,
+    // null when spanning tree wasn't read: the stored state is kept.
+    stp: parseIosStp(outputs),
   };
 }
 

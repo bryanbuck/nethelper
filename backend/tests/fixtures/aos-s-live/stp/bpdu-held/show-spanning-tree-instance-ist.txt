@@ -1,0 +1,31 @@
+IST Instance Information
+
+  Instance ID : 0 
+  Mapped VLANs : 1-4094
+  Switch Priority         : 32768
+
+  Topology Change Count   : 0           
+  Time Since Last Change  : 5 mins      
+
+  Regional Root MAC Address : 02005e-000003    
+  Regional Root Priority    : 32768       
+  Regional Root Path Cost   : 0           
+  Regional Root Port        : This switch is root
+  Remaining Hops            : 20          
+
+  Root Inconsistent Ports  :             
+  Loop Inconsistent Ports  :             
+
+                                                             Designated
+  Port  Type      Cost      Priority Role       State        Bridge
+  ----- --------- --------- -------- ---------- ------------ --------------
+  1     100/1000T  20000     128      Designated Forwarding   02005e-000003    
+  2     100/1000T  20000     128      Root       Forwarding   02005e-000004    
+  3     100/1000T  Auto      128      Disabled   Disabled                      
+  4     100/1000T  Auto      128      Disabled   Disabled                      
+  5     100/1000T  20000     128      Designated Forwarding   02005e-000003    
+  6     100/1000T  Auto      128      Backup     BpduError                     
+  7     100/1000T  20000     128      Designated Forwarding   02005e-000003    
+  8     100/1000T  Auto      128      Disabled   Disabled                      
+  9                Auto      128      Disabled   Disabled                      
+  10               Auto      128      Disabled   Disabled

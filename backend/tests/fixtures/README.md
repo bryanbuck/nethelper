@@ -14,6 +14,9 @@ A folder ending in `-live` holds **real replies**, anonymised (serials, MACs pas
 | `aos-cx-live/interfaces-vlans-lag.json`, `notifications-vlan-ack.json` | 6300F, FL.10.16, Central-managed, 2026-11-09 | Live tab VLAN columns: access, trunks, a LAG whose members carry no VLAN attributes; the subscribe ack | `live-state.test.js` |
 | `aos-cx-live/port-clients/` | three switches, 2026-11-12 | Interfaces, MAC table and ARP per switch (Port Identity) | `port-clients.test.js`, `port-client-service.test.js` |
 | `aos-cx-live/stp-instance-ports.json` | 6300F, FL.10.16, 2026-11-30 | STP port states while Root Guard held a port | `cx-stp.test.js` |
+| `aos-cx-live/stp-instance-ports-loop.json`, `stp-notifications.json` | 6300F, FL.10.16, 2026-12-10 | A loop cable (one end Backup); the notification socket's partial STP updates while BPDU Guard was set and removed | `stp-parsers.test.js` |
+| `aos-s-live/stp/`, `ios-live/stp/`, `junos-live/stp/` | the same 2930F, 3560E and EX4000, 2026-12-10 | Spanning tree with a loop cable, then held by BPDU protection and Loop Guard (`show` output; Junos `get-stp-interface-information`) | `stp-parsers.test.js` |
+| `mist-live/stp-ports-search.json`, `central-live/stp-interfaces-loop.json` | the same EX4000 via Mist, a 6300F via Central, 2026-12-10 | STP fields only of the org port stats search and the switch interfaces list | `stp-parsers.test.js` |
 | `aos-s-live/ssh-session.json` | 2930F, WC.16.11.0015, 2026-10-20, operator login | A real SSH session as received (VT100 screen); `{ "tx": … }` marks what was typed | `ssh-shell.test.js` |
 | `aos-s-live/port-clients/` | same switch, 2026-11-12 | Each Port Identity `show` command after echo/prompt stripping | `port-client-parsers.test.js` |
 | `junos-live/*.xml` | EX4000-12MP, 24.4R2.25, Mist-managed, 2026-10-19 | Software info, LLDP, chassis inventory and MACs (`fpc-mac-base`), a config read without `view-configuration` (`/* ACCESS-DENIED */`) | `junos-live.test.js` |

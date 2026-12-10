@@ -33,6 +33,12 @@ const reasonLabel = (key) => INCONSISTENT_LABELS[key] || String(key).replace(/_/
 
 const LABEL_BY_NAME = new Map(Object.entries(INCONSISTENT_LABELS).map(([k, label]) => [k.replace(/_/g, ''), label]));
 for (const label of Object.values(INCONSISTENT_LABELS)) LABEL_BY_NAME.set(label.toLowerCase().replace(/[^a-z]/g, ''), label);
+// Short forms the platforms print once "inconsistent" is cut off: IOS
+// "*LOOP_Inc" / "Loop Inconsistent", Junos "(Bpdu-Incon)", the IOS
+// err-disable reason "bpduguard", Mist "disabled-bpdu-inconsistent".
+for (const [word, label] of [['root', 'Root Guard'], ['loop', 'Loop Guard'], ['bpdu', 'BPDU Guard'], ['bpduerror', 'BPDU Guard'], ['pvid', 'PVID mismatch'], ['rpvst', 'RPVST Guard']]) {
+  LABEL_BY_NAME.set(word, label);
+}
 
 /**
  * A reason as a platform words it ("root_guard", "Root Guard", "ROOT-GUARD",
@@ -41,7 +47,7 @@ for (const label of Object.values(INCONSISTENT_LABELS)) LABEL_BY_NAME.set(label.
 function reasonFrom(raw) {
   const text = String(raw ?? '').trim();
   if (!text) return null;
-  const squashed = text.toLowerCase().replace(/[^a-z]/g, '').replace(/inconsistent$/, '');
+  const squashed = text.toLowerCase().replace(/[^a-z]/g, '').replace(/(?:inconsistent|incon|inc)$/, '');
   return LABEL_BY_NAME.get(squashed) || reasonLabel(text);
 }
 
@@ -57,7 +63,10 @@ function reasonsFrom(value) {
   return [];
 }
 
-const BLOCKING_STATES = new Set(['blocking', 'discarding', 'blocked', 'blk', 'dsc']);
+// Words for "not forwarding" across platforms: AOS-CX/Mist/Central "Blocking",
+// Junos "BLK", IOS "BLK"/"BKN" (broken: held by a guard), AOS-S
+// "Inconsistent"/"BpduError".
+const BLOCKING_STATES = new Set(['blocking', 'discarding', 'blocked', 'blk', 'dsc', 'bkn', 'broken', 'inconsistent', 'bpduerror']);
 const DISABLED_ROLES = new Set(['disabled', 'dis']);
 
 const isBlockingState = (state) => BLOCKING_STATES.has(String(state || '').trim().toLowerCase());
@@ -74,8 +83,10 @@ const isDisabledRole = (role) => DISABLED_ROLES.has(String(role || '').trim().to
  */
 function addStp(ports, port, { state, role = null, reasons = [], instance = null } = {}) {
   if (!port) return ports;
-  const blocking = isBlockingState(state) && !isDisabledRole(role);
   const held = (reasons || []).filter(Boolean);
+  // A Disabled role says nothing on its own (a down port), but a guard can
+  // hold a port with that role (Junos "DIS (Bpdu-Incon)", AOS-CX BPDU Guard).
+  const blocking = isBlockingState(state) && (!isDisabledRole(role) || held.length > 0);
   if (!blocking && !held.length) return ports;
   const key = normalizePortName(port);
   const p = ports.get(key) || {

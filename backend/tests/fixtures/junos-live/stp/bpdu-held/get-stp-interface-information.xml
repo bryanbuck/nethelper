@@ -1,0 +1,225 @@
+<nc:rpc-reply xmlns:nc="urn:ietf:params:xml:ns:netconf:base:1.0" xmlns:junos="http://xml.juniper.net/junos/24.4R2.25/junos"  message-id="1">
+<stp-interface-information xmlns="http://xml.juniper.net/junos/24.4R0/junos-l2cp">
+<stp-instance>
+<instance-id>0</instance-id>
+<stp-interfaces junos:style="brief">
+<stp-interface-entry>
+<interface-name>mge-0/0/0</interface-name>
+<port-number junos:format="128:1">
+1
+</port-number>
+<port-priority>128</port-priority>
+<designated-port-number junos:format="128:1">
+1
+</designated-port-number>
+<designated-port-priority>128</designated-port-priority>
+<port-cost>5000</port-cost>
+<port-state>FWD</port-state>
+<designated-bridge-mac junos:format="32768.02005e000005">
+02005e000005
+</designated-bridge-mac>
+<designated-bridge-priority>32768</designated-bridge-priority>
+<port-role>DESG</port-role>
+</stp-interface-entry>
+<stp-interface-entry>
+<interface-name>mge-0/0/1</interface-name>
+<port-number junos:format="128:2">
+2
+</port-number>
+<port-priority>128</port-priority>
+<designated-port-number junos:format="128:2">
+2
+</designated-port-number>
+<designated-port-priority>128</designated-port-priority>
+<port-cost>5000</port-cost>
+<port-state>BLK</port-state>
+<designated-bridge-mac junos:format="32768.02005e000005">
+02005e000005
+</designated-bridge-mac>
+<designated-bridge-priority>32768</designated-bridge-priority>
+<port-role>DIS</port-role>
+</stp-interface-entry>
+<stp-interface-entry>
+<interface-name>mge-0/0/2</interface-name>
+<port-number junos:format="128:3">
+3
+</port-number>
+<port-priority>128</port-priority>
+<designated-port-number junos:format="128:3">
+3
+</designated-port-number>
+<designated-port-priority>128</designated-port-priority>
+<port-cost>5000</port-cost>
+<port-state>BLK</port-state>
+<designated-bridge-mac junos:format="32768.02005e000005">
+02005e000005
+</designated-bridge-mac>
+<designated-bridge-priority>32768</designated-bridge-priority>
+<port-role>DIS</port-role>
+</stp-interface-entry>
+<stp-interface-entry>
+<interface-name>mge-0/0/3</interface-name>
+<port-number junos:format="128:4">
+4
+</port-number>
+<port-priority>128</port-priority>
+<designated-port-number junos:format="128:4">
+4
+</designated-port-number>
+<designated-port-priority>128</designated-port-priority>
+<port-cost>5000</port-cost>
+<port-state>BLK</port-state>
+<designated-bridge-mac junos:format="32768.02005e000005">
+02005e000005
+</designated-bridge-mac>
+<designated-bridge-priority>32768</designated-bridge-priority>
+<port-role>DIS</port-role>
+</stp-interface-entry>
+<stp-interface-entry>
+<interface-name>ge-0/0/4</interface-name>
+<port-number junos:format="128:5">
+5
+</port-number>
+<port-priority>128</port-priority>
+<designated-port-number junos:format="128:5">
+5
+</designated-port-number>
+<designated-port-priority>128</designated-port-priority>
+<port-cost>20000</port-cost>
+<port-state>BLK</port-state>
+<designated-bridge-mac junos:format="32768.02005e000005">
+02005e000005
+</designated-bridge-mac>
+<designated-bridge-priority>32768</designated-bridge-priority>
+<port-role>DIS</port-role>
+</stp-interface-entry>
+<stp-interface-entry>
+<interface-name>ge-0/0/5</interface-name>
+<port-number junos:format="128:6">
+6
+</port-number>
+<port-priority>128</port-priority>
+<designated-port-number junos:format="128:6">
+6
+</designated-port-number>
+<designated-port-priority>128</designated-port-priority>
+<port-cost>20000</port-cost>
+<port-state>FWD</port-state>
+<designated-bridge-mac junos:format="32768.02005e000005">
+02005e000005
+</designated-bridge-mac>
+<designated-bridge-priority>32768</designated-bridge-priority>
+<port-role>DESG</port-role>
+</stp-interface-entry>
+<stp-interface-entry>
+<interface-name>ge-0/0/6</interface-name>
+<port-number junos:format="128:7">
+7
+</port-number>
+<port-priority>128</port-priority>
+<designated-port-number junos:format="128:7">
+7
+</designated-port-number>
+<designated-port-priority>128</designated-port-priority>
+<port-cost>20000</port-cost>
+<port-state>BLK</port-state>
+<designated-bridge-mac junos:format="32768.02005e000005">
+02005e000005
+</designated-bridge-mac>
+<designated-bridge-priority>32768</designated-bridge-priority>
+<port-role>DIS (Bpdu-Incon)</port-role>
+</stp-interface-entry>
+<stp-interface-entry>
+<interface-name>ge-0/0/10</interface-name>
+<port-number junos:format="128:8">
+8
+</port-number>
+<port-priority>128</port-priority>
+<designated-port-number junos:format="128:8">
+8
+</designated-port-number>
+<designated-port-priority>128</designated-port-priority>
+<port-cost>20000</port-cost>
+<port-state>BLK</port-state>
+<designated-bridge-mac junos:format="32768.02005e000005">
+02005e000005
+</designated-bridge-mac>
+<designated-bridge-priority>32768</designated-bridge-priority>
+<port-role>DIS</port-role>
+</stp-interface-entry>
+<stp-interface-entry>
+<interface-name>ge-0/0/7</interface-name>
+<port-number junos:format="128:9">
+9
+</port-number>
+<port-priority>128</port-priority>
+<designated-port-number junos:format="128:7">
+7
+</designated-port-number>
+<designated-port-priority>128</designated-port-priority>
+<port-cost>20000</port-cost>
+<port-state>BLK</port-state>
+<designated-bridge-mac junos:format="32768.02005e000005">
+02005e000005
+</designated-bridge-mac>
+<designated-bridge-priority>32768</designated-bridge-priority>
+<port-role>DIS</port-role>
+</stp-interface-entry>
+<stp-interface-entry>
+<interface-name>ge-0/0/8</interface-name>
+<port-number junos:format="128:10">
+10
+</port-number>
+<port-priority>128</port-priority>
+<designated-port-number junos:format="128:10">
+10
+</designated-port-number>
+<designated-port-priority>128</designated-port-priority>
+<port-cost>20000</port-cost>
+<port-state>BLK</port-state>
+<designated-bridge-mac junos:format="32768.02005e000005">
+02005e000005
+</designated-bridge-mac>
+<designated-bridge-priority>32768</designated-bridge-priority>
+<port-role>DIS</port-role>
+</stp-interface-entry>
+<stp-interface-entry>
+<interface-name>ge-0/0/9</interface-name>
+<port-number junos:format="128:11">
+11
+</port-number>
+<port-priority>128</port-priority>
+<designated-port-number junos:format="128:11">
+11
+</designated-port-number>
+<designated-port-priority>128</designated-port-priority>
+<port-cost>20000</port-cost>
+<port-state>BLK</port-state>
+<designated-bridge-mac junos:format="32768.02005e000005">
+02005e000005
+</designated-bridge-mac>
+<designated-bridge-priority>32768</designated-bridge-priority>
+<port-role>DIS</port-role>
+</stp-interface-entry>
+<stp-interface-entry>
+<interface-name>ge-0/0/11</interface-name>
+<port-number junos:format="128:12">
+12
+</port-number>
+<port-priority>128</port-priority>
+<designated-port-number junos:format="128:1">
+1
+</designated-port-number>
+<designated-port-priority>128</designated-port-priority>
+<port-cost>20000</port-cost>
+<port-state>FWD</port-state>
+<designated-bridge-mac junos:format="32768.02005e000004">
+02005e000004
+</designated-bridge-mac>
+<designated-bridge-priority>32768</designated-bridge-priority>
+<port-role>ROOT</port-role>
+</stp-interface-entry>
+</stp-interfaces>
+</stp-instance>
+</stp-interface-information>
+</nc:rpc-reply>

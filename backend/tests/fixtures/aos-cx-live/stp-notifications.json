@@ -1,0 +1,197 @@
+{
+  "_note": "6300F FL.10.16, 2026-12-10: notification socket, topic /system/stp_instances/mstp,0/stp_instance_ports/*; BPDU Guard set on 1/1/11 (backup end of a 1/1/10 <-> 1/1/11 loop), then removed and the port bounced.",
+  "messages": [
+    {
+      "type": "notification",
+      "data": [
+        {
+          "topicname": "/rest/v10.10/system/stp_instances/mstp,0/stp_instance_ports/*?attributes=port_state,port_role,port_inconsistent",
+          "resources": [
+            {
+              "operation": "modified",
+              "uri": "/rest/v10.10/system/stp_instances/mstp,0/stp_instance_ports/1%2F1%2F11",
+              "values": {
+                "port_inconsistent": {
+                  "bpdu_guard": true,
+                  "loop_guard": false,
+                  "pvid_mismatch": false,
+                  "root_guard": false,
+                  "rpvst_guard": false
+                }
+              }
+            }
+          ],
+          "subscription_id": "1000000000000000001",
+          "sequence_number": 2
+        }
+      ],
+      "code": 200
+    },
+    {
+      "type": "notification",
+      "data": [
+        {
+          "topicname": "/rest/v10.10/system/stp_instances/mstp,0/stp_instance_ports/*?attributes=port_state,port_role,port_inconsistent",
+          "resources": [
+            {
+              "operation": "modified",
+              "uri": "/rest/v10.10/system/stp_instances/mstp,0/stp_instance_ports/1%2F1%2F11",
+              "values": {
+                "port_role": "Disabled"
+              }
+            }
+          ],
+          "subscription_id": "1000000000000000001",
+          "sequence_number": 3
+        }
+      ],
+      "code": 200
+    },
+    {
+      "type": "notification",
+      "data": [
+        {
+          "topicname": "/rest/v10.10/system/stp_instances/mstp,0/stp_instance_ports/*?attributes=port_state,port_role,port_inconsistent",
+          "resources": [
+            {
+              "operation": "modified",
+              "uri": "/rest/v10.10/system/stp_instances/mstp,0/stp_instance_ports/1%2F1%2F10",
+              "values": {
+                "port_role": "Disabled"
+              }
+            }
+          ],
+          "subscription_id": "1000000000000000001",
+          "sequence_number": 4
+        }
+      ],
+      "code": 200
+    },
+    {
+      "type": "notification",
+      "data": [
+        {
+          "topicname": "/rest/v10.10/system/stp_instances/mstp,0/stp_instance_ports/*?attributes=port_state,port_role,port_inconsistent",
+          "resources": [
+            {
+              "operation": "modified",
+              "uri": "/rest/v10.10/system/stp_instances/mstp,0/stp_instance_ports/1%2F1%2F10",
+              "values": {
+                "port_state": "Blocking"
+              }
+            }
+          ],
+          "subscription_id": "1000000000000000001",
+          "sequence_number": 5
+        }
+      ],
+      "code": 200
+    },
+    {
+      "type": "notification",
+      "data": [
+        {
+          "topicname": "/rest/v10.10/system/stp_instances/mstp,0/stp_instance_ports/*?attributes=port_state,port_role,port_inconsistent",
+          "resources": [
+            {
+              "operation": "modified",
+              "uri": "/rest/v10.10/system/stp_instances/mstp,0/stp_instance_ports/1%2F1%2F11",
+              "values": {
+                "port_inconsistent": {
+                  "bpdu_guard": false,
+                  "loop_guard": false,
+                  "pvid_mismatch": false,
+                  "root_guard": false,
+                  "rpvst_guard": false
+                }
+              }
+            }
+          ],
+          "subscription_id": "1000000000000000001",
+          "sequence_number": 6
+        }
+      ],
+      "code": 200
+    },
+    {
+      "type": "notification",
+      "data": [
+        {
+          "topicname": "/rest/v10.10/system/stp_instances/mstp,0/stp_instance_ports/*?attributes=port_state,port_role,port_inconsistent",
+          "resources": [
+            {
+              "operation": "modified",
+              "uri": "/rest/v10.10/system/stp_instances/mstp,0/stp_instance_ports/1%2F1%2F10",
+              "values": {
+                "port_role": "Designated"
+              }
+            }
+          ],
+          "subscription_id": "1000000000000000001",
+          "sequence_number": 7
+        }
+      ],
+      "code": 200
+    },
+    {
+      "type": "notification",
+      "data": [
+        {
+          "topicname": "/rest/v10.10/system/stp_instances/mstp,0/stp_instance_ports/*?attributes=port_state,port_role,port_inconsistent",
+          "resources": [
+            {
+              "operation": "modified",
+              "uri": "/rest/v10.10/system/stp_instances/mstp,0/stp_instance_ports/1%2F1%2F11",
+              "values": {
+                "port_role": "Designated"
+              }
+            }
+          ],
+          "subscription_id": "1000000000000000001",
+          "sequence_number": 8
+        }
+      ],
+      "code": 200
+    },
+    {
+      "type": "notification",
+      "data": [
+        {
+          "topicname": "/rest/v10.10/system/stp_instances/mstp,0/stp_instance_ports/*?attributes=port_state,port_role,port_inconsistent",
+          "resources": [
+            {
+              "operation": "modified",
+              "uri": "/rest/v10.10/system/stp_instances/mstp,0/stp_instance_ports/1%2F1%2F11",
+              "values": {
+                "port_role": "Backup"
+              }
+            }
+          ],
+          "subscription_id": "1000000000000000001",
+          "sequence_number": 9
+        }
+      ],
+      "code": 200
+    },
+    {
+      "type": "notification",
+      "data": [
+        {
+          "topicname": "/rest/v10.10/system/stp_instances/mstp,0/stp_instance_ports/*?attributes=port_state,port_role,port_inconsistent",
+          "resources": [
+            {
+              "operation": "modified",
+              "uri": "/rest/v10.10/system/stp_instances/mstp,0/stp_instance_ports/1%2F1%2F10",
+              "values": {
+                "port_state": "Forwarding"
+              }
+            }
+          ],
+          "subscription_id": "1000000000000000001",
+          "sequence_number": 10
+        }
+      ],
+      "code": 200
+    }
+  ]
+}

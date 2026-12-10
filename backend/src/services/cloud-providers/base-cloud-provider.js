@@ -233,7 +233,8 @@ class BaseCloudProvider {
   /**
    * Port Identity: spanning-tree state per switch port, one bulk answer the
    * collector shares across a run (capability 'port-stp').
-   * @returns {Promise<Map<string, { ports: Map, readAt: Date }>>} switch serial ->
+   * @returns {Promise<Map<string, { ports: Map, readAt: Date }>>} switch serial (or
+   *   normalized MAC, where the cloud keys ports by MAC) ->
    *   ports (services/ports/stp.js shape); a switch left out was not read, so
    *   its stored state is kept
    */

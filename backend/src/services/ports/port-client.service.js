@@ -234,7 +234,7 @@ class PortClientService {
    * cloud has none for it (not read; the stored state is kept). Never throws.
    */
   async cloudStpFor(device, run) {
-    if (device.managementMode !== 'cloud' || !device.serial) return null;
+    if (device.managementMode !== 'cloud' || (!device.serial && !device.macAddress)) return null;
     try {
       const provider = await CloudProviderFactory.forDevice(device);
       if (!provider.supports('port-stp')) return null;
@@ -244,7 +244,9 @@ class PortClientService {
         logger.warn(`port-clients: ${provider.label} spanning-tree read failed: ${error.message}`);
         return new Map();
       }));
-      const entry = (await run.stp.get(key)).get(device.serial);
+      // Keyed by serial (Central) or switch MAC (Mist).
+      const answer = await run.stp.get(key);
+      const entry = (device.serial && answer.get(device.serial)) || answer.get(normalizeMac(device.macAddress));
       return entry?.ports instanceof Map ? entry.ports : null;
     } catch (error) {
       logger.debug(`port-clients: no cloud spanning tree for ${device.name}: ${error.message}`);

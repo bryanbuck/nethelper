@@ -1,0 +1,343 @@
+{
+  "_note": "Mist org stats/ports/search, unfiltered, STP fields only (EX4000-12MP, 2026-12-10): loop cable ge-0/0/6 <-> ge-0/0/7, then BPDU protection on ge-0/0/6. Switch MAC invented.",
+  "loop-blocked": [
+    {
+      "mac": "02005e000006",
+      "port_id": "bme0",
+      "up": true,
+      "port_usage": "",
+      "stp_state": "",
+      "stp_role": ""
+    },
+    {
+      "mac": "02005e000006",
+      "port_id": "cbp0",
+      "up": true,
+      "port_usage": "",
+      "stp_state": "",
+      "stp_role": ""
+    },
+    {
+      "mac": "02005e000006",
+      "port_id": "ge-0/0/10",
+      "up": false,
+      "port_usage": "",
+      "stp_state": "",
+      "stp_role": ""
+    },
+    {
+      "mac": "02005e000006",
+      "port_id": "ge-0/0/11",
+      "up": true,
+      "port_usage": "",
+      "stp_state": "forwarding",
+      "stp_role": "designated"
+    },
+    {
+      "mac": "02005e000006",
+      "port_id": "ge-0/0/4",
+      "up": false,
+      "port_usage": "",
+      "stp_state": "",
+      "stp_role": ""
+    },
+    {
+      "mac": "02005e000006",
+      "port_id": "ge-0/0/5",
+      "up": true,
+      "port_usage": "",
+      "stp_state": "forwarding",
+      "stp_role": "designated"
+    },
+    {
+      "mac": "02005e000006",
+      "port_id": "ge-0/0/6",
+      "up": true,
+      "port_usage": "",
+      "stp_state": "forwarding",
+      "stp_role": "designated"
+    },
+    {
+      "mac": "02005e000006",
+      "port_id": "ge-0/0/7",
+      "up": true,
+      "port_usage": "",
+      "stp_state": "blocking",
+      "stp_role": "backup"
+    },
+    {
+      "mac": "02005e000006",
+      "port_id": "ge-0/0/8",
+      "up": false,
+      "port_usage": "",
+      "stp_state": "",
+      "stp_role": ""
+    },
+    {
+      "mac": "02005e000006",
+      "port_id": "ge-0/0/9",
+      "up": false,
+      "port_usage": "",
+      "stp_state": "",
+      "stp_role": ""
+    },
+    {
+      "mac": "02005e000006",
+      "port_id": "irb",
+      "up": true,
+      "port_usage": "",
+      "stp_state": "",
+      "stp_role": ""
+    },
+    {
+      "mac": "02005e000006",
+      "port_id": "jsrv",
+      "up": true,
+      "port_usage": "",
+      "stp_state": "",
+      "stp_role": ""
+    },
+    {
+      "mac": "02005e000006",
+      "port_id": "me0",
+      "up": false,
+      "port_usage": "",
+      "stp_state": "",
+      "stp_role": ""
+    },
+    {
+      "mac": "02005e000006",
+      "port_id": "mge-0/0/0",
+      "up": true,
+      "port_usage": "",
+      "stp_state": "forwarding",
+      "stp_role": "designated"
+    },
+    {
+      "mac": "02005e000006",
+      "port_id": "mge-0/0/1",
+      "up": false,
+      "port_usage": "",
+      "stp_state": "",
+      "stp_role": ""
+    },
+    {
+      "mac": "02005e000006",
+      "port_id": "mge-0/0/2",
+      "up": false,
+      "port_usage": "",
+      "stp_state": "",
+      "stp_role": ""
+    },
+    {
+      "mac": "02005e000006",
+      "port_id": "mge-0/0/3",
+      "up": false,
+      "port_usage": "",
+      "stp_state": "",
+      "stp_role": ""
+    },
+    {
+      "mac": "02005e000006",
+      "port_id": "pip0",
+      "up": true,
+      "port_usage": "",
+      "stp_state": "",
+      "stp_role": ""
+    },
+    {
+      "mac": "02005e000006",
+      "port_id": "vcp-0/1/0",
+      "up": false,
+      "port_usage": null,
+      "stp_state": null,
+      "stp_role": null
+    },
+    {
+      "mac": "02005e000006",
+      "port_id": "vcp-0/1/1",
+      "up": false,
+      "port_usage": null,
+      "stp_state": null,
+      "stp_role": null
+    },
+    {
+      "mac": "02005e000006",
+      "port_id": "vme",
+      "up": false,
+      "port_usage": "",
+      "stp_state": "",
+      "stp_role": ""
+    }
+  ],
+  "bpdu-held": [
+    {
+      "mac": "02005e000006",
+      "port_id": "bme0",
+      "up": true,
+      "port_usage": "",
+      "stp_state": "",
+      "stp_role": ""
+    },
+    {
+      "mac": "02005e000006",
+      "port_id": "cbp0",
+      "up": true,
+      "port_usage": "",
+      "stp_state": "",
+      "stp_role": ""
+    },
+    {
+      "mac": "02005e000006",
+      "port_id": "ge-0/0/10",
+      "up": false,
+      "port_usage": "",
+      "stp_state": "",
+      "stp_role": ""
+    },
+    {
+      "mac": "02005e000006",
+      "port_id": "ge-0/0/11",
+      "up": true,
+      "port_usage": "",
+      "stp_state": "forwarding",
+      "stp_role": "root"
+    },
+    {
+      "mac": "02005e000006",
+      "port_id": "ge-0/0/4",
+      "up": false,
+      "port_usage": "",
+      "stp_state": "",
+      "stp_role": ""
+    },
+    {
+      "mac": "02005e000006",
+      "port_id": "ge-0/0/5",
+      "up": true,
+      "port_usage": "",
+      "stp_state": "forwarding",
+      "stp_role": "designated"
+    },
+    {
+      "mac": "02005e000006",
+      "port_id": "ge-0/0/6",
+      "up": false,
+      "port_usage": "Override_STP_BPDUGuard",
+      "stp_state": "blocking",
+      "stp_role": "disabled-bpdu-inconsistent"
+    },
+    {
+      "mac": "02005e000006",
+      "port_id": "ge-0/0/7",
+      "up": false,
+      "port_usage": "",
+      "stp_state": "",
+      "stp_role": ""
+    },
+    {
+      "mac": "02005e000006",
+      "port_id": "ge-0/0/8",
+      "up": false,
+      "port_usage": "",
+      "stp_state": "",
+      "stp_role": ""
+    },
+    {
+      "mac": "02005e000006",
+      "port_id": "ge-0/0/9",
+      "up": false,
+      "port_usage": "",
+      "stp_state": "",
+      "stp_role": ""
+    },
+    {
+      "mac": "02005e000006",
+      "port_id": "irb",
+      "up": true,
+      "port_usage": "",
+      "stp_state": "",
+      "stp_role": ""
+    },
+    {
+      "mac": "02005e000006",
+      "port_id": "jsrv",
+      "up": true,
+      "port_usage": "",
+      "stp_state": "",
+      "stp_role": ""
+    },
+    {
+      "mac": "02005e000006",
+      "port_id": "me0",
+      "up": false,
+      "port_usage": "",
+      "stp_state": "",
+      "stp_role": ""
+    },
+    {
+      "mac": "02005e000006",
+      "port_id": "mge-0/0/0",
+      "up": true,
+      "port_usage": "",
+      "stp_state": "forwarding",
+      "stp_role": "designated"
+    },
+    {
+      "mac": "02005e000006",
+      "port_id": "mge-0/0/1",
+      "up": false,
+      "port_usage": "",
+      "stp_state": "",
+      "stp_role": ""
+    },
+    {
+      "mac": "02005e000006",
+      "port_id": "mge-0/0/2",
+      "up": false,
+      "port_usage": "",
+      "stp_state": "",
+      "stp_role": ""
+    },
+    {
+      "mac": "02005e000006",
+      "port_id": "mge-0/0/3",
+      "up": false,
+      "port_usage": "",
+      "stp_state": "",
+      "stp_role": ""
+    },
+    {
+      "mac": "02005e000006",
+      "port_id": "pip0",
+      "up": true,
+      "port_usage": "",
+      "stp_state": "",
+      "stp_role": ""
+    },
+    {
+      "mac": "02005e000006",
+      "port_id": "vcp-0/1/0",
+      "up": false,
+      "port_usage": null,
+      "stp_state": null,
+      "stp_role": null
+    },
+    {
+      "mac": "02005e000006",
+      "port_id": "vcp-0/1/1",
+      "up": false,
+      "port_usage": null,
+      "stp_state": null,
+      "stp_role": null
+    },
+    {
+      "mac": "02005e000006",
+      "port_id": "vme",
+      "up": false,
+      "port_usage": "",
+      "stp_state": "",
+      "stp_role": ""
+    }
+  ]
+}

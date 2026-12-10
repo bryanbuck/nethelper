@@ -22,10 +22,10 @@ Also applies to a cloud-managed AOS-CX or Junos switch with an IP and a linked d
 | Port Identity (MAC/ARP tables) | ✅ | ✅ | ✅ | ✅ | ✅ | 🟡 |
 | PoE per port | ✅ | ✅ | ✅ | ✅ | ✅ | 🟡 |
 | DHCP snooping addresses | — | 🟡 | 🟡 | 🟡 | ✅ | 🟡 |
-| Live tab (push port/PoE state) | ✅ | — | — | — | — | — |
-| Spanning-tree blocked ports | ✅ | — | — | — | — | — |
+| Live tab (push port/PoE/STP state) | ✅ | — | — | — | — | — |
+| Spanning-tree blocked and guard-held ports | ✅ | ✅ | ✅ | ✅ | ✅ | 🟡 |
 
-Spanning-tree state on the other platforms is planned for 0.9.2. Status for every device comes from ping (and its cloud, if any).
+Spanning tree is also read from Aruba Central (AOS-CX only; Central reports none for AOS-S) and Juniper Mist; a guard-held port raises an alert unless its cloud already raised one for it. Status for every device comes from ping (and its cloud, if any).
 
 ### Clouds
 
@@ -58,14 +58,14 @@ Spanning-tree state on the other platforms is planned for 0.9.2. Status for ever
 
 | Platform | Equipment | What ran | Not yet |
 |---|---|---|---|
-| AOS-CX | 6200F (ML.10.16), 6300F (FL.10.16), Central-managed and direct, 2026-10-15 to 12-02 | Backups, polls and boot images, LLDP, Live tab incl. VLAN changes pushed from Central, Port Identity, VLAN and static VXLAN reads, STP held by Root Guard | EVPN tunnels; the map's overlays checked against `show` output |
-| AOS-S | 2930F (WC.16.11), 2026-10-20 to 12-02 | Test, polls, LLDP, backup and diff, Port Identity over SSH (operator login), PoE | DHCP snooping bindings; the SSH opt-in under Central |
-| Junos | EX4000-12MP (24.4R2), Mist-managed, 2026-10-19 to 12-02 | NETCONF test, polls, LLDP, backup (with Mist's object, byte-stable), Port Identity over NETCONF and the SSH fallback, PoE | Test, polls and backup over the SSH fallback; DHCP snooping bindings; a Junos switch without Mist |
-| Cisco IOS | Catalyst 3560E (15.0(1)SE2), 2026-11-11 to 12-02 | Test, polls, backup (byte-identical rereads), LLDP and CDP (an IP phone), VLANs, Port Identity, PoE, DHCP snooping, `enable` from privilege 1 | IOS-XE; privilege 2–14; a stack |
-| Aruba Central | Two New Central tenants, 2026-10-16 onward | Sync, status refresh, config-out-of-sync alert, scope backups, site topology, per-switch VLANs, wired clients, alarms, address lookup | — |
-| Juniper Mist | One org (AP33, EX4000-12MP), 2026-10-19 onward | Sync, status flips, device and scope backups, neighbors, event stream (an AP unplugged showed offline in about 3 minutes), wired clients, address lookup | An alarm actually raised; VLANs from port stats |
+| AOS-CX | 6200F (ML.10.16), 6300F (FL.10.16), Central-managed and direct, 2026-10-15 to 12-02 | Backups, polls and boot images, LLDP, Live tab incl. VLAN changes pushed from Central and STP changes pushed by the switch, Port Identity, VLAN and static VXLAN reads, STP held by Root Guard and BPDU Guard and a backup port | EVPN tunnels; the map's overlays checked against `show` output |
+| AOS-S | 2930F (WC.16.11), 2026-10-20 to 12-02 | Test, polls, LLDP, backup and diff, Port Identity over SSH (operator login), PoE, STP (backup port, BPDU protection, Loop Guard) | DHCP snooping bindings; the SSH opt-in under Central |
+| Junos | EX4000-12MP (24.4R2), Mist-managed, 2026-10-19 to 12-02 | NETCONF test, polls, LLDP, backup (with Mist's object, byte-stable), Port Identity over NETCONF and the SSH fallback, PoE, STP (backup port, BPDU protection) | Test, polls and backup over the SSH fallback; DHCP snooping bindings; a Junos switch without Mist |
+| Cisco IOS | Catalyst 3560E (15.0(1)SE2), 2026-11-11 to 12-02 | Test, polls, backup (byte-identical rereads), LLDP and CDP (an IP phone), VLANs, Port Identity, PoE, DHCP snooping, `enable` from privilege 1, STP (backup port, Loop Guard, BPDU Guard err-disable) | IOS-XE; privilege 2–14; a stack |
+| Aruba Central | Two New Central tenants, 2026-10-16 onward | Sync, status refresh, config-out-of-sync alert, scope backups, site topology, per-switch VLANs, wired clients, alarms, address lookup, STP of a CX switch | — |
+| Juniper Mist | One org (AP33, EX4000-12MP), 2026-10-19 onward | Sync, status flips, device and scope backups, neighbors, event stream (an AP unplugged showed offline in about 3 minutes), wired clients, address lookup, STP per port (backup port, BPDU protection) | An alarm actually raised; VLANs from port stats |
 | Cisco Meraki | One organization (MS switches, MR APs), 2026-12-01 | Test, sync, status, scope backups, neighbors, wired clients, address lookup | Device backups since the fix first contact needed; MX appliances, stacks, templates, `alerting` status, resolved alerts |
-| Alerts and the UI | The lab fleet in a browser, 2026-11-30 | Email server, an email and a Slack/Teams webhook channel, one message on open and one on resolve for an unplugged device; Port Identity settings, notes as operator and viewer, **Where is…**, PoE and STP chips | Clients aging to unconfirmed and moved over days |
+| Alerts and the UI | The lab fleet in a browser, 2026-11-30 | Email server, an email and a Slack/Teams webhook channel, one message on open and one on resolve for an unplugged device; Port Identity settings, notes as operator and viewer, **Where is…**, PoE and STP chips; the spanning-tree alert opening on three switches at once (Loop Guard, BPDU Guard) and resolving once the loops were gone (2026-12-10) | Clients aging to unconfirmed and moved over days |
 | Install | Clean Debian 13 VMs, 2026-10-20; CI on every push since 2026-11-11 | Compose (with host networking) and bare metal from the install guide; `install.sh -y --build` and an app backup in CI | `install.sh` with the published images and `--host-network` on a real host; `nethelper-admin`; the upgrade commands on a real host; an app backup restored into a fresh Compose stack; SFTP to a real server |
 
 Real equipment is where response-shape surprises show up. **Reports from real Mist orgs, Meraki organizations, Junos boxes, Cisco IOS/IOS-XE and AOS-S switches are the most useful thing you can send.**
@@ -73,7 +73,7 @@ Real equipment is where response-shape surprises show up. **Reports from real Mi
 ## Not supported yet
 
 - **Pushing configuration, restore, or rollback.** NetHelper never writes to a device or a cloud.
-- **Live port state off AOS-CX**, and spanning-tree state off AOS-CX (0.9.2).
+- **Live port state off AOS-CX.**
 - **Event streams for Central and Meraki**: they offer only webhooks, which need a public endpoint.
 - **Wireless clients** (only wired clients are collected).
 - **SNMP.** Not planned for now: every platform is read over its API or CLI.

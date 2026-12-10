@@ -84,11 +84,9 @@ Checks that need real equipment, a real host or a browser. Each names the item t
 
 ### 3a. Network Map
 ✅ In `v0.9.0-beta.1`; cloud neighbors (Mist, Central) since 2026-10-19; VLAN overlay in `v0.9.0-beta.4`; VXLAN overlay in `v0.9.0-beta.8`; Cisco IOS VLANs and AOS-CX STP state in `v0.9.1-beta.4`. Design: `MULTI_VENDOR_ROADMAP.md` §8d.
-- ⏳ **0.9.2: spanning-tree state on every switch platform**, each built from a captured blocked port (reproduce on the 3560E with a second cable between two ports, or Root Guard behind a better priority). Built on `feat/stp-0.9.2` (2026-12-10, no hardware yet): the shared shape (`ports/stp.js`), keep-last on a failed STP read, the cloud path (`listPortStp()`; Central from the map's interfaces read, values beyond Forwarding unconfirmed), and the alert rule `port.stp-inconsistent`. Still per platform:
-  - Cisco IOS: `show spanning-tree inconsistentports` and `blockedports` in the Port Identity session (only their empty form is captured, `ios-live/`).
-  - Mist-managed EX: `stp_state`/`stp_role` from the port stats the map already reads.
-  - AOS-S (`show spanning-tree`) and direct Junos (NETCONF STP interface RPC): nothing captured yet; capture on the 2930F and EX4000.
-  - An alert rule for an inconsistent port no cloud alarm covers, and STP topics on the AOS-CX notification stream so the Live tab updates without a resync.
+- ✅ **0.9.2: spanning-tree state on every switch platform** (`feat/stp-0.9.2`, not merged): the shared shape (`ports/stp.js`), keep-last on a failed STP read, readers built from lab captures on 2026-12-10 (a loop cable per switch, then a guard holding a port) for Cisco IOS, AOS-S, Junos (NETCONF and SSH), AOS-CX (REST and pushed on the notification socket for the Live tab), Mist and Central; the alert rule `port.stp-inconsistent` (guard-held ports only), checked opening on three switches at once and resolving after the loops were removed.
+  - ⏳ Cisco Meraki: waits on a volunteer's loop test.
+  - ⏳ IOS-XE, PVST/RPVST (one instance per VLAN) and Junos MSTP/VSTP: parsers handle several instances, not seen on hardware.
 - ⏳ VLANs over Junos (`get-ethernet-switching-interface-information`, may avoid the ACCESS-DENIED config reads) and a direct AOS-S (`show vlans ports … detail`); both need first contact.
 - ⏳ VLAN overlay: an SSID's VLAN missing from its AP's switch port, Central gateway VLANs, config-backup parsing as a fallback, VLAN changes in Activity.
 - ⏳ VXLAN: Junos VTEPs over NETCONF, Mist `evpn_topologies` as fabric context, Central NetConductor, EVPN BGP session state, an alert for a tunnel going down or one-sided.

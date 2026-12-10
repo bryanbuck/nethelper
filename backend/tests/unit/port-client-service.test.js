@@ -260,6 +260,26 @@ describe('spanning tree per port', () => {
     expect(mockAlerts.raise).toHaveBeenCalledWith('port.stp-inconsistent', expect.objectContaining({ port: '49' }), { bump: false });
   });
 
+  it('a cloud that keys STP by switch MAC (Mist) is matched by the device\'s MAC', async () => {
+    const mistSwitch = { ...mgmt, macAddress: '02-00-5E-00-00-09' };
+    setDevices([mistSwitch]);
+    const ports = new Map([['ge-0/0/6', { state: 'blocking', role: 'Disabled', inconsistent: ['BPDU Guard'], instances: [] }]]);
+    const provider = {
+      ...mockProvider,
+      supports: (c) => c === 'wired-clients' || c === 'port-stp',
+      listPortStp: jest.fn(async () => new Map([['02:00:5e:00:00:09', { ports, readAt: new Date() }]])),
+    };
+    const factory = require('../../src/services/cloud-providers/cloud-provider-factory');
+    factory.forDevice.mockResolvedValue(provider);
+    try {
+      await service.collectAll();
+    } finally {
+      factory.forDevice.mockResolvedValue(mockProvider);
+    }
+    const summary = mockPrisma.portReadState.upsert.mock.calls.map(([a]) => a.create).find((c) => c.deviceId === 'no-cred').portSummary;
+    expect(summary['ge-0/0/6'].stp.inconsistent).toEqual(['BPDU Guard']);
+  });
+
   it('a port an active cloud STP alarm names is left to that alarm', async () => {
     setDevices([direct]);
     mockCx.getClientTables.mockResolvedValueOnce({

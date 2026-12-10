@@ -68,6 +68,15 @@ Port Identity reads IOS in one SSH session (`services/ports/parsers/ios-clients.
 - **Spanning tree**: this switch arrived with `spanning-tree mode mst` and CIST priority 4096 from an earlier life, and its BPDUs took the root role (an outage, 2026-11-12) until Root Guard on the 6300F held the port (2026-11-30). `spanning-tree vlan … priority` has no effect in MST mode; `spanning-tree mst 0 priority 61440` did. `show spanning-tree summary`, `inconsistentports` and `blockedports` are captured for a later STP chip.
 - **A Cisco IP Phone 9971 on Gi0/12** (2026-11-30): `show power inline` `Gi0/12 auto on 14.4 IP Phone 9971 4 15.4` (delivering, class 4); CDP names it `SEP<mac>` with platform, address and capabilities `Host Phone`; LLDP-MED adds a block whose `System Name` carries the domain (`SEP<mac>.example.local`) while the summary's Device ID drops it, so the detail-to-summary join also matches the name without its domain (fixed: the block had no local port). Gi0/12 was still a trunk from an earlier use (native 1, VLAN 1 not allowed), so the switch dropped the phone's untagged frames and learned no MAC: the Ports tab shows the PoE chip and the CDP neighbor with no client, which is the truth.
 
+## Spanning tree per port (2026-12-10)
+
+MST, a loop cable between Gi0/5 and Gi0/6. Read in the Port Identity session (`parsers/ios-stp.js`, fixtures `ios-live/stp/`):
+
+- `show spanning-tree` prints one table per instance (`MST0`, or `VLAN0010` per VLAN under PVST). The loop's far end is `Gi0/6  Back BLK 20000  128.6  P2p`.
+- **Loop Guard** shows as `Gi0/6  Desg BKN*20000  128.6  P2p *LOOP_Inc`: state `BKN*` (broken) runs straight into the cost column, and the reason is a `*…_Inc` flag at the end (`*ROOT_Inc`, `*BPDU_Inc` per Cisco). `show spanning-tree inconsistentports` lists it as `MST0  GigabitEthernet0/6  Loop Inconsistent`; `blockedports` lists it too.
+- **BPDU Guard err-disables the port**: it leaves spanning tree entirely (no row, no inconsistent entry). Only `show interfaces status err-disabled` names it: `Gi0/6  err-disabled bpduguard`. Other err-disable reasons (port security, link flap) are not spanning tree's and are ignored.
+- `show spanning-tree` with spanning tree off answers `No spanning tree instance exists.`
+
 ## What IOS does not have
 
 Classic IOS (this switch, and the 2960/3560/3750 families) has no NETCONF-YANG, RESTCONF or gNMI: those start with IOS-XE 16.x on Catalyst 3650/3850/9000 and are off until configured. SSH is the one transport every release shares.

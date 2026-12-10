@@ -1,0 +1,329 @@
+{
+  "_note": "6300F FL.10.16, 2026-12-10: loop cable 1/1/10 <-> 1/1/11 (1/1/11 Backup).",
+  "mstp,0": {
+    "1/1/1": {
+      "boundary_port": false,
+      "port_inconsistent": {
+        "bpdu_guard": false,
+        "loop_guard": false,
+        "pvid_mismatch": false,
+        "root_guard": false,
+        "rpvst_guard": false
+      },
+      "port_role": "Designated",
+      "port_state": "Forwarding"
+    },
+    "1/1/10": {
+      "boundary_port": false,
+      "port_inconsistent": {
+        "bpdu_guard": false,
+        "loop_guard": false,
+        "pvid_mismatch": false,
+        "root_guard": false,
+        "rpvst_guard": false
+      },
+      "port_role": "Designated",
+      "port_state": "Forwarding"
+    },
+    "1/1/11": {
+      "boundary_port": false,
+      "port_inconsistent": {
+        "bpdu_guard": false,
+        "loop_guard": false,
+        "pvid_mismatch": false,
+        "root_guard": false,
+        "rpvst_guard": false
+      },
+      "port_role": "Backup",
+      "port_state": "Blocking"
+    },
+    "1/1/12": {
+      "boundary_port": false,
+      "port_inconsistent": {
+        "bpdu_guard": false,
+        "loop_guard": false,
+        "pvid_mismatch": false,
+        "root_guard": false,
+        "rpvst_guard": false
+      },
+      "port_role": "Disabled",
+      "port_state": "Blocking"
+    },
+    "1/1/13": {
+      "boundary_port": false,
+      "port_inconsistent": {
+        "bpdu_guard": false,
+        "loop_guard": false,
+        "pvid_mismatch": false,
+        "root_guard": false,
+        "rpvst_guard": false
+      },
+      "port_role": "Disabled",
+      "port_state": "Blocking"
+    },
+    "1/1/14": {
+      "boundary_port": false,
+      "port_inconsistent": {
+        "bpdu_guard": false,
+        "loop_guard": false,
+        "pvid_mismatch": false,
+        "root_guard": false,
+        "rpvst_guard": false
+      },
+      "port_role": "Disabled",
+      "port_state": "Blocking"
+    },
+    "1/1/15": {
+      "boundary_port": false,
+      "port_inconsistent": {
+        "bpdu_guard": false,
+        "loop_guard": false,
+        "pvid_mismatch": false,
+        "root_guard": false,
+        "rpvst_guard": false
+      },
+      "port_role": "Disabled",
+      "port_state": "Blocking"
+    },
+    "1/1/16": {
+      "boundary_port": false,
+      "port_inconsistent": {
+        "bpdu_guard": false,
+        "loop_guard": false,
+        "pvid_mismatch": false,
+        "root_guard": false,
+        "rpvst_guard": false
+      },
+      "port_role": "Disabled",
+      "port_state": "Blocking"
+    },
+    "1/1/17": {
+      "boundary_port": false,
+      "port_inconsistent": {
+        "bpdu_guard": false,
+        "loop_guard": false,
+        "pvid_mismatch": false,
+        "root_guard": false,
+        "rpvst_guard": false
+      },
+      "port_role": "Disabled",
+      "port_state": "Blocking"
+    },
+    "1/1/18": {
+      "boundary_port": false,
+      "port_inconsistent": {
+        "bpdu_guard": false,
+        "loop_guard": false,
+        "pvid_mismatch": false,
+        "root_guard": false,
+        "rpvst_guard": false
+      },
+      "port_role": "Disabled",
+      "port_state": "Blocking"
+    },
+    "1/1/19": {
+      "boundary_port": false,
+      "port_inconsistent": {
+        "bpdu_guard": false,
+        "loop_guard": false,
+        "pvid_mismatch": false,
+        "root_guard": false,
+        "rpvst_guard": false
+      },
+      "port_role": "Disabled",
+      "port_state": "Blocking"
+    },
+    "1/1/2": {
+      "boundary_port": false,
+      "port_inconsistent": {
+        "bpdu_guard": false,
+        "loop_guard": false,
+        "pvid_mismatch": false,
+        "root_guard": false,
+        "rpvst_guard": false
+      },
+      "port_role": "Disabled",
+      "port_state": "Blocking"
+    },
+    "1/1/20": {
+      "boundary_port": false,
+      "port_inconsistent": {
+        "bpdu_guard": false,
+        "loop_guard": false,
+        "pvid_mismatch": false,
+        "root_guard": false,
+        "rpvst_guard": false
+      },
+      "port_role": "Disabled",
+      "port_state": "Blocking"
+    },
+    "1/1/21": {
+      "boundary_port": false,
+      "port_inconsistent": {
+        "bpdu_guard": false,
+        "loop_guard": false,
+        "pvid_mismatch": false,
+        "root_guard": false,
+        "rpvst_guard": false
+      },
+      "port_role": "Disabled",
+      "port_state": "Blocking"
+    },
+    "1/1/22": {
+      "boundary_port": false,
+      "port_inconsistent": {
+        "bpdu_guard": false,
+        "loop_guard": false,
+        "pvid_mismatch": false,
+        "root_guard": false,
+        "rpvst_guard": false
+      },
+      "port_role": "Disabled",
+      "port_state": "Blocking"
+    },
+    "1/1/23": {
+      "boundary_port": false,
+      "port_inconsistent": {
+        "bpdu_guard": false,
+        "loop_guard": false,
+        "pvid_mismatch": false,
+        "root_guard": false,
+        "rpvst_guard": false
+      },
+      "port_role": "Disabled",
+      "port_state": "Blocking"
+    },
+    "1/1/25": {
+      "boundary_port": false,
+      "port_inconsistent": {
+        "bpdu_guard": false,
+        "loop_guard": false,
+        "pvid_mismatch": false,
+        "root_guard": false,
+        "rpvst_guard": false
+      },
+      "port_role": "Disabled",
+      "port_state": "Blocking"
+    },
+    "1/1/26": {
+      "boundary_port": false,
+      "port_inconsistent": {
+        "bpdu_guard": false,
+        "loop_guard": false,
+        "pvid_mismatch": false,
+        "root_guard": false,
+        "rpvst_guard": false
+      },
+      "port_role": "Disabled",
+      "port_state": "Blocking"
+    },
+    "1/1/27": {
+      "boundary_port": false,
+      "port_inconsistent": {
+        "bpdu_guard": false,
+        "loop_guard": false,
+        "pvid_mismatch": false,
+        "root_guard": false,
+        "rpvst_guard": false
+      },
+      "port_role": "Disabled",
+      "port_state": "Blocking"
+    },
+    "1/1/28": {
+      "boundary_port": false,
+      "port_inconsistent": {
+        "bpdu_guard": false,
+        "loop_guard": false,
+        "pvid_mismatch": false,
+        "root_guard": false,
+        "rpvst_guard": false
+      },
+      "port_role": "Disabled",
+      "port_state": "Blocking"
+    },
+    "1/1/3": {
+      "boundary_port": false,
+      "port_inconsistent": {
+        "bpdu_guard": false,
+        "loop_guard": false,
+        "pvid_mismatch": false,
+        "root_guard": false,
+        "rpvst_guard": false
+      },
+      "port_role": "Disabled",
+      "port_state": "Blocking"
+    },
+    "1/1/4": {
+      "boundary_port": false,
+      "port_inconsistent": {
+        "bpdu_guard": false,
+        "loop_guard": false,
+        "pvid_mismatch": false,
+        "root_guard": false,
+        "rpvst_guard": false
+      },
+      "port_role": "Disabled",
+      "port_state": "Blocking"
+    },
+    "1/1/5": {
+      "boundary_port": false,
+      "port_inconsistent": {
+        "bpdu_guard": false,
+        "loop_guard": false,
+        "pvid_mismatch": false,
+        "root_guard": false,
+        "rpvst_guard": false
+      },
+      "port_role": "Disabled",
+      "port_state": "Blocking"
+    },
+    "1/1/6": {
+      "boundary_port": false,
+      "port_inconsistent": {
+        "bpdu_guard": false,
+        "loop_guard": false,
+        "pvid_mismatch": false,
+        "root_guard": false,
+        "rpvst_guard": false
+      },
+      "port_role": "Disabled",
+      "port_state": "Blocking"
+    },
+    "1/1/7": {
+      "boundary_port": false,
+      "port_inconsistent": {
+        "bpdu_guard": false,
+        "loop_guard": false,
+        "pvid_mismatch": false,
+        "root_guard": false,
+        "rpvst_guard": false
+      },
+      "port_role": "Disabled",
+      "port_state": "Blocking"
+    },
+    "1/1/8": {
+      "boundary_port": false,
+      "port_inconsistent": {
+        "bpdu_guard": false,
+        "loop_guard": false,
+        "pvid_mismatch": false,
+        "root_guard": false,
+        "rpvst_guard": false
+      },
+      "port_role": "Disabled",
+      "port_state": "Blocking"
+    },
+    "1/1/9": {
+      "boundary_port": false,
+      "port_inconsistent": {
+        "bpdu_guard": false,
+        "loop_guard": false,
+        "pvid_mismatch": false,
+        "root_guard": false,
+        "rpvst_guard": false
+      },
+      "port_role": "Disabled",
+      "port_state": "Blocking"
+    }
+  }
+}

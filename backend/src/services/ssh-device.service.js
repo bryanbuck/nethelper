@@ -55,6 +55,8 @@ const PLATFORM_PROFILES = {
       { label: 'trunks', command: 'show trunks' },
       { label: 'poe', command: 'show power-over-ethernet brief' },
       { label: 'dhcp', command: 'show dhcp-snooping binding' },
+      // Spanning tree (MSTP): role and state per port, inconsistent lists.
+      { label: 'stp', command: 'show spanning-tree instance ist' },
     ],
   },
   'aos-cx': {
@@ -80,6 +82,7 @@ const PLATFORM_PROFILES = {
       { label: 'descriptions', command: 'show interfaces descriptions | display xml' },
       { label: 'poe', command: 'show poe interface | display xml' },
       { label: 'dhcp', command: 'show dhcp-security binding | display xml' },
+      { label: 'stp', command: 'show spanning-tree interface | display xml' },
     ],
   },
   // Cisco IOS and IOS-XE (Catalyst): one profile, the commands are the same
@@ -113,6 +116,10 @@ const PLATFORM_PROFILES = {
       { label: 'etherchannel', command: 'show etherchannel summary' },
       { label: 'poe', command: 'show power inline' },
       { label: 'dhcp', command: 'show ip dhcp snooping binding' },
+      // Spanning tree: roles/states, guard-held ports, BPDU Guard err-disables.
+      { label: 'stp', command: 'show spanning-tree' },
+      { label: 'stpInconsistent', command: 'show spanning-tree inconsistentports' },
+      { label: 'errDisabled', command: 'show interfaces status err-disabled' },
     ],
   },
   // Generic IOS-like fallback (CLI gear we could not classify)
