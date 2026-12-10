@@ -1,144 +1,37 @@
 # Test fixtures
 
-`central-devices.json` follows the shape of a **live** New Central
-`network-monitoring/v1alpha1/devices` response (captured 2026-10-16, values
-anonymised). It replaced a spec-derived fixture that turned out to be wrong:
-the live API sends `serialNumber`, `status` `ONLINE`/`OFFLINE`, `lastSeenAt`
-(ISO, null while online) and `uptimeInMillis`, and rejects filters on `serial`.
+A folder ending in `-live` holds **real replies**, anonymised (serials, MACs past the vendor prefix, names, IPs, descriptions; secrets fingerprinted or dropped). Top-level files are **spec-derived** from vendor documentation unless the table says otherwise. How to capture new ones: "Test fixtures from real equipment" in [`CONTRIBUTING.md`](../../../CONTRIBUTING.md#test-fixtures-from-real-equipment). What each capture taught is in [`docs/hardware/`](../../../docs/hardware/) and [`docs/MERAKI.md`](../../../docs/MERAKI.md).
 
-`mist-live/` holds **live** captures from a Mist org (2026-10-19, `api.ac2.mist.com`),
-anonymised by `scripts/probe-cloud.js` (serials, MACs, ids, org name, claim
-codes, public IPs, locations; secrets were already fingerprinted). The org has
-one site, an AP33 and an EX4000-12MP, both powered off, so the stats show the
-last-known state (`status: disconnected`, stale `ip`/`uptime`). What first
-contact taught: inventory has `connected` and `version` but no last-seen time
-(stats have `last_seen`); `config_status` only comes back when `fields` asks
-for it; an org token's `/self` has a `name`, not an email; switches carry
-`mist_configured` on their device object; WLANs carry a presigned S3
-`portal_template_url` that changes on every read. `stats-devices-allfields.json`
-(`fields=*`) keeps the AP's `lldp_stat` and the switch's LLDP `clients` for the
-cloud-neighbor work. The `*-online.json` files are the same org minutes after
-both devices were powered on: `inventory-online.json` (`connected: true`),
-`stats-devices-allfields-online.json` (`status: connected`, fresh `last_seen`),
-`stats-ports-search-online.json` (`/stats/ports/search`: per-port state, with
-`neighbor_mac`/`neighbor_system_name`/`neighbor_port_desc` from LLDP) and
-`device-events-online.json` (`/devices/events/search`: `SW_RESTARTED`,
-`SW_CONNECTED`, `AP_RESTARTED` with `reason: power_cycle`, ...), the inputs for
-cloud neighbors and cloud events. The `neighbors-*.json` files come from one
-later run (so their anonymised ids line up with each other, not with the files
-above): inventory, `/stats/devices` with the neighbor `fields` list, and
-`/stats/ports/search`, with the AP on the EX's `mge-0/0/0`; an AP33's
-`lldp_stats` is keyed by `""` (its only port). `stream-stats-devices.json` is
-75 seconds of the org's WebSocket stream (`probe-cloud.js --stream
-'/sites/{site}/stats/devices'`, both devices online): the subscribe ack, then
-partial stats as Mist sends them (`data` was a JSON string, parsed here):
-one switch message (serial, uptime, `if_stat`), two AP messages keyed by MAC
-with no serial (`port_stat`; uptime/version), each with `_ttl: 190` and none
-with a `status`.
+## Live captures
 
-`central-live/` holds **live** New Central captures from one run (2026-10-19,
-anonymised the same way): the `network-monitoring/v1alpha1/devices` list and
-`network-monitoring/v1/topology/{site-id}` for three sites (`topology-hq.json`:
-VSX core pair, APs, an AOS-S switch, unmanaged LLDP neighbors under `tpd_<mac>`
-serials; `topology-branch.json`: a gateway whose WAN uplinks are port-less
-links to `Internet`/`LTE` pseudo-devices, and an offline switch still listing
-its last link; `topology-teleworker.json`: empty, the site's only AP offline).
-Topology is served only on `v1`; `v1alpha1` returns 404.
-`central-live/switch-2930f.json` and `switch-6300f.json` (2026-11-04, a
-different tenant, anonymised by `probe-cloud.js`) are `{ interfaces, vlans }`
-from `network-monitoring/v1/switches/{serial}/interfaces` and `/vlans`, the
-two reads of `getSwitchVlans()` (also `v1` only). The 6300F is the switch in
-`aos-cx-live/interfaces-vlans.json`, so the two sources can be compared.
+| Path | Source | Contents | Read by |
+|---|---|---|---|
+| `aos-cx-live/interfaces-state.json`, `interface-counters.json`, `poe-interfaces.json`, `notifications-unplug.json` | 6200F, ML.10.16.1010, 2026-10-15 | Live tab reads, and the notification frames of a PoE phone unplugged and replugged | `live-state.test.js` |
+| `aos-cx-live/lldp-neighbors.json` | same switch, 2026-10-16 | LLDP neighbors (a switch, and a Cisco phone advertising an IP as its chassis id) plus identity | `topology-parsers.test.js` |
+| `aos-cx-live/firmware.json` | two switches (ML.10.16 primary, FL.10.16 secondary), 2026-11-04 | `/firmware` (`current_version`, boot images) | `firmware-images.test.js`, `device-poller.test.js` |
+| `aos-cx-live/interfaces-vlans.json` | 6300F, FL.10.16.1060, 2026-11-04 | VLAN overlay reads; a plain `vlan access` port has `vlan_mode: null` | `topology-vlans.test.js` |
+| `aos-cx-live/vxlan-edge0.json`, `vxlan-edge1.json` | two 6300Fs with a static VXLAN (VNI 110), 2026-11-04 | The three reads of `getVxlanState()` | `topology-vxlan.test.js` |
+| `aos-cx-live/interfaces-vlans-lag.json`, `notifications-vlan-ack.json` | 6300F, FL.10.16, Central-managed, 2026-11-09 | Live tab VLAN columns: access, trunks, a LAG whose members carry no VLAN attributes; the subscribe ack | `live-state.test.js` |
+| `aos-cx-live/port-clients/` | three switches, 2026-11-12 | Interfaces, MAC table and ARP per switch (Port Identity) | `port-clients.test.js`, `port-client-service.test.js` |
+| `aos-cx-live/stp-instance-ports.json` | 6300F, FL.10.16, 2026-11-30 | STP port states while Root Guard held a port | `cx-stp.test.js` |
+| `aos-s-live/ssh-session.json` | 2930F, WC.16.11.0015, 2026-10-20, operator login | A real SSH session as received (VT100 screen); `{ "tx": … }` marks what was typed | `ssh-shell.test.js` |
+| `aos-s-live/port-clients/` | same switch, 2026-11-12 | Each Port Identity `show` command after echo/prompt stripping | `port-client-parsers.test.js` |
+| `junos-live/*.xml` | EX4000-12MP, 24.4R2.25, Mist-managed, 2026-10-19 | Software info, LLDP, chassis inventory and MACs (`fpc-mac-base`), a config read without `view-configuration` (`/* ACCESS-DENIED */`) | `junos-live.test.js` |
+| `junos-live/port-clients/` | same switch, 2026-11-12, read-only class | The six NETCONF replies, plus `cli-*.xml`: three of them over SSH with `\| display xml` | `port-client-parsers.test.js`, `port-client-service.test.js` |
+| `ios-live/` | Catalyst 3560E-24PD, IOS 15.0(1)SE2, 2026-11-11 to 12-02 | `show` output: version, inventory, LLDP/CDP (also with a Cisco phone, `*-phone.txt`), interfaces, trunks, VLANs, MAC table, ARP, EtherChannel, PoE, DHCP snooping, spanning tree (empty forms); `ssh-session.json`; `show-running-config-skeleton.txt` (the real header, made-up lines: the full config holds secrets) | `ssh-shell.test.js`, `device-poller.test.js`, `topology-parsers.test.js`, `topology-vlans.test.js`, `port-client-parsers.test.js` |
+| `central-live/devices.json`, `topology-*.json` | New Central, 2026-10-19 | Inventory, and site topology for three sites (`hq`: VSX pair, APs, unmanaged neighbors as `tpd_<mac>`; `branch`: gateway with port-less WAN links; `teleworker`: empty) | `cloud-neighbors.test.js`, `cloud-status.test.js` |
+| `central-live/switch-2930f.json`, `switch-6300f.json` | another tenant, 2026-11-04 | `{ interfaces, vlans }`: the reads of `getSwitchVlans()` (the 6300F is the one in `aos-cx-live/interfaces-vlans.json`) | `topology-vlans.test.js` |
+| `central-live/clients.json` | 2026-11-12 | The client list Port Identity and the address lookup read | `port-clients.test.js`, `port-client-service.test.js` |
+| `central-devices.json`, `central-scope.json` | New Central, 2026-10-16 | Inventory shape; config scopes (`scopeMapsText` stays raw text: `scope-id` exceeds 2^53) | `cloud-providers.test.js` |
+| `mist-live/` | one org (AP33, EX4000-12MP), 2026-10-19 | Inventory and stats offline and `*-online`, scopes, port stats, device events, `neighbors-*.json` (one run, ids consistent with each other), `stream-stats-devices.json` (75 s of the org WebSocket), wired clients | `cloud-providers.test.js`, `cloud-neighbors.test.js`, `cloud-status.test.js`, `cloud-stream.test.js`, `port-clients.test.js`, `topology-vlans.test.js` |
+| `meraki-live/` | one organization (MS, MR), 2026-12-01 | Organizations, inventory, devices and availabilities, networks, switch ports and discovery, link layer, alerts; no client data | `meraki-live.test.js` |
 
-`junos-live/` holds **real** NETCONF replies from the same EX4000-12MP (Junos
-24.4R2.25, Mist-managed, 2026-10-19), with MACs, serials and CLEI codes
-anonymised: `<get-software-information/>`, `<get-lldp-neighbors-information/>`
-(brief style: the far end's port arrives as `lldp-remote-port-description`
-only), `<get-lldp-local-info/>`, `<get-chassis-inventory/>`,
-`<get-chassis-mac-addresses/>` (the base MAC is `fpc-mac-base`, not the spec's
-`public-base-address`) and a committed set-format config read by an account
-without `view-configuration`, which Junos answers with `/* ACCESS-DENIED */`
-placeholders rather than an error. `tests/unit/junos-live.test.js` runs
-`JunosAPI` over them.
+## Spec-derived
 
-`mist-inventory.json`, `mist-stats.json` and `mist-scope.json` are older
-spec-derived fixtures, kept for cases the live org doesn't have (a connected
-switch, an unassigned gateway, several sites). Their field names were checked
-against the live captures.
+| Path | From | Why it stays |
+|---|---|---|
+| `aos-cx-vlans.json` | AOS-CX 10.10 REST schema | Reference attributes in three shapes (URI, id map, expanded object) |
+| `mist-inventory.json`, `mist-stats.json`, `mist-scope.json` | Mist OpenAPI spec, field names checked against `mist-live/` | Cases the live org lacks: a connected switch, an unassigned gateway, several sites |
+| `meraki-spec.json` | Meraki OpenAPI spec v1.76 | Product types and sections the live organization lacks (appliances, templates) |
 
-`central-scope.json` follows **live** New Central `network-config/v1alpha1`
-responses (captured 2026-10-16, values anonymised). `scopeMapsText` is kept as
-raw text because Central sends `scope-id` as a JSON number above 2^53; the
-test parses it the way the provider does.
-
-`aos-cx-live/` is different: trimmed **real captures** from an Aruba 6200F on
-ML.10.16.1010 (2026-10-15), with port descriptions anonymised. They are the
-REST responses behind `CXSwitchAPI.getPortState()` / `getInterfaceCounters()`
-and the notification frames of a PoE phone being unplugged and replugged. See
-`docs/hardware/AOS_CX_NOTES.md`.
-`aos-cx-live/lldp-neighbors.json` is a trimmed real capture from the same switch
-on 2026-10-16: `GET system/interfaces/*/lldp_neighbors?depth=2` (organizational
-TLVs dropped, domain name anonymised) plus `GET system?attributes=hostname,system_mac`.
-It holds a switch neighbor (chassis id = system MAC) and a Cisco phone that
-advertises an IP as its chassis id. The Junos, AOS-S and IOS neighbor outputs in
-`tests/unit/topology-parsers.test.js` are spec-derived, not captures.
-
-`aos-s-live/ssh-session.json` is a **real SSH session** with an Aruba 2930F on
-WC.16.11.0015 (2026-10-20, operator login), IPs and MACs anonymised: the
-chunks as received, with `{ "tx": … }` marking what was typed (`no page`,
-`show version`, `show lldp info local-device`, `show lldp info remote-device
-detail`). The CLI draws a VT100 screen, so prompts and echoes arrive between
-cursor moves; `tests/unit/ssh-shell.test.js` replays it. See
-`docs/hardware/AOS_S_NOTES.md`.
-
-`aos-cx-vlans.json` is **spec-derived** (AOS-CX 10.10 REST schema), not a
-capture: the two reads behind the Network Map's VLAN overlay
-(`system/vlans` and the interfaces' `vlan_mode`/`vlan_tag`/`vlan_trunks`/LAG
-`interfaces`/`ip4_address`). Reference attributes appear in three shapes on
-purpose (URI, id map, expanded object) because the live shape at `depth=2` is
-unconfirmed at the time. `aos-cx-live/interfaces-vlans.json` is the **live**
-counterpart (6300F, FL.10.16.1060, 2026-11-04, `{ interfaces, vlans }`): references
-are id maps, and a port set with only `vlan access <n>` has `vlan_mode: null`, so
-the parser reads `applied_vlan_*` first.
-
-`aos-cx-live/interfaces-vlans-lag.json` and `notifications-vlan-ack.json` are
-**live** captures from a third 6300F (FL.10.16, Central-managed, 2026-11-09,
-descriptions anonymised): the interfaces read behind the Live tab's VLAN columns
-(an access port, two trunks, and `lag3` whose members 1/1/15-16 carry no VLAN
-attributes of their own), and the subscribe ack for per-port and LAG topics with
-the description and VLAN attributes.
-
-`aos-cx-live/vxlan-edge0.json` / `vxlan-edge1.json` are **live** captures of two
-6300Fs (FL.10.16.1060, 2026-11-04) joined by a static VXLAN (VNI 110 ↔ VLAN 110,
-loopback0 sources 10.15.20.20 / 10.15.20.25): `{ interfaces, vnis,
-tunnelEndpoints: { vxlan1 } }`, the three reads of `getVxlanState()`.
-
-`meraki-spec.json` is **spec-derived, not a live capture**: reply shapes from
-the examples in Cisco's Meraki Dashboard API OpenAPI spec (v1.76, read
-2026-11-10), with values made consistent across endpoints. The Meraki provider
-is a preview that has not met a live organization (`docs/MERAKI.md`); when it
-does, `probe-cloud.js` captures go in `meraki-live/` and this file is replaced.
-
-`ios-live/` holds **live** captures from a Catalyst WS-C3560E-24PD-S on IOS
-15.0(1)SE2 (2026-11-11, privilege-15 login; serials, MACs, names and IPs
-anonymised, port descriptions replaced): `show version`, `show inventory`, the
-LLDP detail and summary (the detail has no `Local Intf` line on this release),
-an empty-table `show cdp neighbors`, `show interfaces status` and
-`show power inline` (for the live-state work, unused so far), and
-`ssh-session.json`, the start of a real session (command echo one character
-per chunk), replayed by `tests/unit/ssh-shell.test.js`.
-`show-running-config-skeleton.txt` is the real header and first lines of the
-config followed by a few made-up lines: the full config holds secrets and is
-not kept. See `docs/hardware/IOS_NOTES.md`.
-
-`aos-s-live/port-clients/` (2930F, WC.16.11, an operator login, 2026-11-12) and
-`junos-live/port-clients/` (EX4000-12MP, 24.4R2, a read-only class, 2026-11-12)
-are the **live** Port Identity tables: for AOS-S the output of each `show`
-command after the shell's echo and prompt were stripped, for Junos the six
-NETCONF replies plus three of the same tables from the CLI with
-`| display xml` (`cli-*.xml`, the SSH fallback). MACs keep their vendor prefix
-and have the rest replaced; private IPs are remapped. Neither switch had a LAG,
-a port delivering PoE or a DHCP snooping binding, so the tests add those rows
-by hand (marked spec-derived). The Cisco IOS client tables in
-`tests/unit/port-client-parsers.test.js` are **spec-derived** except
-`ios-live/show-interfaces-status.txt` and `show-power-inline.txt`.
+Rows a lab switch didn't have (LAG members, a port delivering PoE on some platforms, DHCP bindings, non-ELS Junos names) are added by hand inside the tests, marked spec-derived there.
