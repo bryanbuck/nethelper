@@ -1,11 +1,6 @@
 # Cisco Meraki integration (preview)
 
-**Status (2026-11-10, updated 2026-12-01): built from Cisco's API documentation; first run against one real organization on 2026-12-01 (read-only).**
-Merged to `master` on 2026-12-01 as a preview (labelled so in Settings). Tests use
-reply shapes taken from Cisco's OpenAPI spec (v1.76), plus the live shapes
-first contact showed. One small organization (a few switches and APs, no MX)
-is not proof for appliances, stacks, templates or large organizations.
-This page says what it does, how to try it, and what a tester can send back.
+**Preview** (labelled so in Settings), since `v0.9.1-beta.4`. Built from Cisco's OpenAPI spec (v1.76) and run read-only against one small organization on 2026-12-01 (switches and access points, no MX). That isn't proof for appliances, stacks, templates or large organizations. This page says what it does, how to try it, and what a tester can send back.
 
 The integration **only reads**. NetHelper never changes anything in Meraki.
 
@@ -46,7 +41,7 @@ as in `docs/INSTALL.md`).
 2. In the Meraki dashboard: enable API access (Organization → API & Webhooks),
    create an API key (your profile → API access), and note the organization ID
    (Organization → Settings, bottom of the page).
-3. In NetHelper: Settings → Cloud Integrations → Add → **Cisco Meraki (preview)**.
+3. In NetHelper: Settings → API Credentials → Cloud Integrations → Add → **Cisco Meraki (preview)**.
    Pick the region, paste the key and the organization ID, Save, then **Test**.
 4. Sync devices (Devices page), then try: Config Backups (a device, and Cloud
    scopes → Run), the Network Map (Refresh), Activity, a device page, and a
@@ -83,117 +78,38 @@ too). Please send the **`.anon.json`** files and `_summary.anon.json` **privatel
 (email, not a public GitHub issue), and look through them first. The
 anonymiser replaces Meraki network IDs, serials and the organization ID (also
 inside paths and file names), client user names and the names people typed,
-but it hasn't seen a real Meraki reply either. `_summary.json` and the plain
+and was fixed after the first organization, but another one may hold identifiers it misses. `_summary.json` and the plain
 `.json` files keep the real identifiers: they are for you, not for sending.
 
-## First live contact (2026-12-01)
+## What a real organization showed (2026-12-01)
 
-One small organization (two MS switches and three MR APs, one of them long
-offline), read-only, no rate limit hit. Worked as built: test, sync, status
-(`dormant` → offline), cloud scope backups (stable across reads; SSID PSKs fingerprinted), LLDP/CDP TLV
-names (question 3), link-layer shape (4), wired-client filter and
-`description` (12), firmware upgrade reads (14). 18 sections answered 400 for
-features the network lacks; all became `null` (6). Fixed after it:
+Worked as built: test, sync, status (`dormant` → offline), scope backups (byte-stable across reads; SSID PSKs fingerprinted), LLDP/CDP neighbor names, the link-layer read, the wired-client filter, firmware upgrade reads. Eighteen sections answered 400 for features the network lacks and became `null`.
 
-- The single-device record has **no `productType`** (the spec example has
-  one), so every device backup was refused. The product type now comes from
-  the model when it is missing (MS, C9xxx-M → switch; MR, CW → wireless;
-  MX, Z → appliance; MG, MV, MT).
-- The link-layer read names ports `Port 3` where the switch read and LLDP say
-  `3`, so each AP link was drawn twice. `Port N` is now `N`.
-- Port Identity: a cloud read lists only ports with clients, so a port whose
-  LLDP neighbor is a switch but which has no client of its own showed as idle.
-  Classified uplink/AP ports now keep their kind. Meraki reports wireless
-  clients bridged by an AP as Wired on the AP's switch port; on an AP port
-  only the AP itself is kept.
-- The probe's anonymiser missed device names inside LLDP text, switch port
-  names, numeric ids carrying the org-id prefix, the customer number, group
-  policy names, purchase order numbers, IPv6 ULA prefixes and the MX dynamic
-  DNS name. `node scripts/probe-cloud.js --reanonymise <dir>` rebuilds a
-  capture's `.anon.json` copies offline after such a fix.
+Fixed after it:
+- The single-device record has **no `productType`**, so every device backup was refused. The type now comes from the model when missing (MS, C9xxx-M → switch; MR, CW → wireless; MX, Z → appliance; MG, MV, MT).
+- The link-layer read names ports `Port 3` where the switch read and LLDP say `3`, so each AP link was drawn twice.
+- A cloud read lists only ports with clients, so an uplink with no client of its own showed as idle; classified uplink/AP ports now keep their kind. Meraki reports clients bridged by an AP as wired on the AP's switch port; there only the AP is kept.
+- Firmware is the device's "Running software version" detail ("MS 15.21.1"); the `firmware` field is used only when it is a version (a long-offline AP reported "Not running configured version").
+- The probe's anonymiser missed several identifiers (device names in LLDP text, switch port names, org-prefixed ids, the customer number, policy names, PO numbers, IPv6 ULA prefixes, the MX dynamic DNS name). `node scripts/probe-cloud.js --reanonymise <dir>` rebuilds a capture's `.anon.json` copies offline.
 
-Still open from that org: `alerting` (not seen), resolved alerts (none in the
-window), redirects (none failed), unassigned inventory (none), stacks,
-appliances, templates.
+Also confirmed: the address lookup (`ip` is a partial match, so NetHelper filters for an exact one; `lastSeen` is ISO 8601); paging (`rel=next` carries every filter); wired clients without `switchport` are all bridged by APs, so not placing them is right. With `perPage` 50 or more the network client list came back as one short page; every client it dropped was AP-bridged, so the Ports tab was the same either way. Watch for it in a larger organization.
 
-Read-only probes later the same day (2026-12-01):
+A device NetHelper has no route to (a remote site's Meraki gear) shows "warning" from failed pings; turn ping off for it so its status is Meraki's alone.
 
-- **Address lookup** works: a device's IP finds that device, a client's IP that
-  client, an unused or partial address nothing (Meraki's `ip` filter matches
-  partially; the exact-match filter drops the rest). `lastSeen` is ISO 8601.
-- **Paging**: devices, availabilities, inventory and networks read the same
-  with `perPage=3` as with the default; the `rel=next` link carries every
-  filter.
-- **Network clients depend on the page size.** With `perPage` 50 or more the
-  list came back as one short page with no next link; with small pages it
-  ran longer. Every client the large pages left out was bridged by an access
-  point onto its switch port, where the Ports tab keeps only the AP, so the
-  tab is the same either way. Not seen on clients of ordinary ports; watch for
-  it in a larger organization.
-- **Wired clients without `switchport`** in the network list are, per the
-  switch's own `/devices/{serial}/clients`, all on the AP ports: devices
-  bridged by the APs. Not placing them is right; no per-switch read needed.
-- **Remote devices and ping**: a device NetHelper has no route to (a remote
-  site's Meraki gear) showed "warning" and raised a ping alert. Ping can now
-  be turned off per device (Edit, or the Devices page's bulk **Ping** action),
-  so its status is Meraki's alone.
+Anonymised replies the provider parses are in `backend/tests/fixtures/meraki-live/` (no client data), tested by `tests/unit/meraki-live.test.js`. Every Meraki request is in the call ledger, so System Status shows the integration's calls and health.
 
-Since then: firmware is the device's "Running software version" detail
-("MS 15.21.1"); the `firmware` field is used only when it is a version (a
-long-offline AP reported "Not running configured version"). The anonymised
-replies the provider parses are `backend/tests/fixtures/meraki-live/`
-(reviewed before publishing; no client data), tested in
-`tests/unit/meraki-live.test.js`. Every Meraki request is recorded in the
-call ledger, so System Status shows the integration's calls and health.
+## Still open
 
-## What first contact has to confirm
+Each needs another organization (a tester's `probe-cloud.js` capture is enough):
 
-Guesses the code makes because the spec does not say (see above for what the
-first organization answered):
-
-1. **Status**: `availabilities` has no last-seen time, so an online device is
-   stamped "seen now" and an offline one keeps its previous time. Is `alerting`
-   really "up"? What does a never-connected spare report?
-2. **Firmware strings** (`wireless-25-14`, `switch-15-21-1`): shown as Meraki
-   sends them.
-3. **LLDP/CDP TLV names** in the switch discovery read (`System name`,
-   `Chassis ID`, `Port ID`, `Management address`, `Device ID`, ...): matched
-   loosely, but the real names are unknown. This decides whether the map works.
-4. **Link-layer topology** shape (`nodes`/`links`/`ends`): the spec example is
-   thin. Used only for APs and appliances.
-5. **Snapshot stability**: do any sections change between two reads with no
-   config change (timestamps, counters, reordered lists)? Those fields must be
-   dropped. Lists whose items all have an `id` are sorted; others (firewall
-   rules, ACLs) keep Meraki's order.
-6. **Which sections answer 400/404** on real networks (recorded as `null`), and
-   whether configuration templates answer the network endpoints at all.
-7. **Secrets**: does anything secret come back under a key the redaction
-   misses? (`utils/config-redact.js` matches password, passphrase, psk, secret,
-   community string, private key, API key, token.)
-8. **Alerts**: do the `active` / `resolved` / `tsStart` filters behave as
-   assumed, what severities exist beyond critical/warning/informational, and
-   which types duplicate NetHelper's own offline detection?
-9. **Client search by IP**: `ip` is a partial match and `lastSeen` is ISO 8601
-   (both confirmed 2026-12-01).
-10. **Redirects and regions**: whether `api.meraki.com` redirects to a shard
-    (`nNNN.meraki.com`) for this organization; the key is only ever sent to
-    hosts on the same domain as the configured API host.
-11. **Unassigned inventory**: spare devices sync as offline devices with no
-    site. Is that useful or noise?
-12. **Wired clients**: whether `recentDeviceConnections[]=Wired` filters the
-    client list (the parser drops wireless clients either way), what
-    `switchport` looks like on a stack or an uplink, whether `description` is
-    the hostname, and whether `status` stays `Online` while a quiet client is
-    still plugged in.
-13. **Alert names**: the two suggested in Settings → Notifications ("CRC errors
-    detected", "Low power mode") are Cisco's examples; which titles real
-    organizations raise.
-14. **Firmware upgrades** (captured by the probe, not read by the app yet):
-    the shape of the org upgrade history (`firmware/upgrades`), the per-device
-    list (`firmware/upgrades/byDevice`) and each network's `firmwareUpgrades`
-    (current, available and next scheduled version per product type), and
-    whether a read-only key may read them. A Firmware Status view of Meraki's
-    upgrade state is built from these captures.
+1. **Status**: is `alerting` really "up"? What does a never-connected spare report? `availabilities` has no last-seen time, so an online device is stamped "seen now" and an offline one keeps its previous time.
+2. **Appliances, stacks, templates**: MX uplinks and VLANs in backups; a stack's `switchport` in client lists; whether configuration templates answer the network endpoints.
+3. **Alerts**: resolved alerts (none in the window), severities beyond critical/warning/informational, which types duplicate NetHelper's own offline detection, and which alert names real organizations raise (Settings → Notifications suggests Cisco's two examples).
+4. **Secrets**: anything secret under a key `utils/config-redact.js` misses (it matches password, passphrase, psk, secret, community string, private key, API key, token).
+5. **Redirects**: whether `api.meraki.com` redirects to a shard (`nNNN.meraki.com`); the key is only sent to hosts on the configured API host's domain.
+6. **Unassigned inventory**: spares sync as offline devices with no site. Useful or noise?
+7. **Wired clients**: whether `status` stays `Online` while a quiet client is still plugged in; the short-page behavior above in a larger organization.
+8. **Firmware upgrades**: the probe captures the organization's upgrade history and each network's current, available and scheduled versions; the app doesn't read them yet. A Firmware Status view of them would come from such captures.
 
 ## Design notes
 
@@ -210,6 +126,5 @@ first organization answered):
 - `CLOUD_PROVIDERS.cisco_meraki.implemented` (`backend/src/constants/vendors.js`)
   is the one switch that offers Meraki in Settings; `preview: true` adds the
   label and the notice in the dialog. No database migration.
-- Developed on `wip/meraki` (2026-11-10 to 2026-12-01) and merged to `master`
-  after the first live organization. `preview: true` stays until more than one
-  organization (and an MX) has been seen.
+- `preview: true` stays until more than one organization, and an MX, has been
+  seen.

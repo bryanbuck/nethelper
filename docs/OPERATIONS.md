@@ -10,7 +10,7 @@ Commands are given for both setups. **Docker Compose** commands run from the tre
 
 What a full recovery needs:
 
-1. **`ENCRYPTION_KEY`** (in `deploy/.env` or `/etc/nethelper/backend.env`). Every stored device, cloud, and Git credential is encrypted with it. A database backup without the key restores with unreadable credentials. Keep a copy somewhere other than the backups.
+1. **`ENCRYPTION_KEY`** (in `deploy/.env` or `/etc/nethelper/backend.env`). Every stored secret is encrypted with it (device, cloud and Git credentials, webhooks, the app backup passphrase and SFTP login, automation HTTP headers). A database backup without the key restores with unreadable secrets. Keep a copy somewhere other than the backups.
 2. **PostgreSQL**: inventory, users, integrations, schedules, alerts, and backup metadata.
 3. **Config backup files**: the flat files are authoritative for backup content.
 4. **The Git mirror**, if enabled and not pushed to a remote. When it is pushed, the remote is the backup.
@@ -19,7 +19,7 @@ Redis only holds queues and caches; it doesn't need backing up.
 
 ### Application backups (built in)
 
-**Settings → App Backup** (admins) takes items 2–4 in one archive, on a schedule (default daily at 02:00, newest 14 kept) or with **Run now**. Each archive holds a `pg_dump` of the database, the config-backup files, optionally the Git mirror repository, the mirror's SSH host keys, and a manifest with checksums and versions. A failed run raises the **Application backup failed** alert, and a schedule with no success since the time two scheduled runs back raises **Application backup overdue** (the schedule stopped firing, or every run since failed); notification channels can send on both.
+**Settings → App Backup** (admins) takes items 2–4 in one archive, on a schedule (default daily at 02:00, newest 14 kept) or with **Run now**: a `pg_dump` of the database, the config-backup files, optionally the Git mirror, and a manifest with checksums and versions. Alerts: **Application backup failed**, and **Application backup overdue** when two scheduled runs have passed without a success.
 
 - **Where**: `APP_BACKUP_PATH`, `/data/app-backups` in Docker and `/var/lib/nethelper/app-backups` on bare metal. Archives are mode 0600, with a `.json` summary next to each. That location is on the same disk as what it backs up: copy the archives off the host (download them from the page, or sync the directory), or point `APP_BACKUP_PATH` at another disk or a mounted network share. In Docker, mount it in `deploy/docker-compose.override.yml`:
 
@@ -32,8 +32,17 @@ Redis only holds queues and caches; it doesn't need backing up.
         - /mnt/nas/nethelper:/backups
   ```
 
+  On bare metal, set `APP_BACKUP_PATH` in `/etc/nethelper/backend.env` and let the sandboxed service write there (it can write only under `/var/lib/nethelper` otherwise):
+
+  ```sh
+  systemctl edit nethelper-backend     # add the two lines below
+  #   [Service]
+  #   ReadWritePaths=/mnt/nas/nethelper
+  systemctl restart nethelper-backend
+  ```
+
   The directory must be writable by uid 1000 (Docker) or the `nethelper` user.
-- **Off-host copy over SFTP**: set a destination on the same page (host, port, user, password or private key, and a folder that already exists). After each run, every archive kept locally that the server lacks is copied there (through a `.partial` file, size-checked, then renamed), and the same retention applies there; other files in the folder are left alone. Archives must be encrypted to be copied. The server's host key is pinned on the first connection (**Save and test connection** shows it) and a changed key is refused until you **Forget** it. A failed copy leaves the local archive in place, raises **Application backup not copied off-host**, and is retried by the next run. To restore from the copy, fetch the archive back to `APP_BACKUP_PATH` first.
+- **Off-host copy over SFTP** (encrypted archives only): set a destination on the same page (host, port, user, password or key, an existing folder). After each run, archives the server lacks are copied there and the same retention applies; other files in the folder are left alone. The host key is pinned on first connect (**Save and test connection** shows it); a changed key is refused until you **Forget** it. A failed copy raises **Application backup not copied off-host** and is retried next run. To restore from the copy, fetch the archive back to `APP_BACKUP_PATH` first.
 - **Encryption**: optional, with a passphrase (AES-256-GCM). Only an encrypted archive can carry `ENCRYPTION_KEY` (a setting, off by default), so a restore on a new host can read the stored credentials. Keep the passphrase somewhere other than this server: the copy NetHelper stores is lost with it. An unencrypted archive never contains the key, but it does hold device configs with their secrets.
 - **Needs** `pg_dump` and `tar`. The Docker image ships `pg_dump` 17, which dumps PostgreSQL 15–17. On bare metal, install `postgresql-client` of the server's major version or newer. The page says when the tool is missing or too old.
 
@@ -113,7 +122,7 @@ nethelper-admin upgrade
 
 Both do the same things, in this order, and change nothing until the swap:
 
-1. Find the newest release (or `--version 0.9.2` for a particular one), download it next to the current tree and check it against its published checksum.
+1. Find the newest release (or `--version 0.9.2` for a particular one), download it next to the current tree and check it against its published checksum. "Newest" follows the channel you run: a full release moves to the newest full release; a pre-release (e.g. `0.9.1-beta.5`) moves to the newest release of any kind, beta or full.
 2. Bare metal only: install the backend's dependencies in the new tree.
 3. Take an application backup with your Settings → App Backup settings (`--no-backup` skips it; a backup that fails stops the upgrade).
 4. Swap the trees. The path stays the same and the old tree is kept as `<tree>.previous` (one is kept; the next upgrade replaces it). Docker carries over `deploy/.env` and `deploy/docker-compose.override.yml`; anything else you added to the old tree stays in `<tree>.previous`.
@@ -127,7 +136,7 @@ Notes:
 - Bare metal: the command lists the unit, nginx site and security-headers files when the release changed them, since your install has its own copies. It never overwrites those.
 - Docker: a `NETHELPER_VERSION` line in `deploy/.env` would keep the old images, so the command refuses to run until it is deleted.
 - A host without internet access can point the command at a mirror: `NETHELPER_RELEASE_BASE` (a URL holding `v<version>/nethelper-<version>.tar.gz` and its `.sha256`) together with `--version`.
-- The command first shipped after 0.9.0, so the upgrade *from* 0.9.0 (or a beta) is still by hand, below.
+- The command first shipped in 0.9.1-beta.1. From 0.9.0 or older, upgrade by hand, below.
 
 ### By hand (a git checkout, or an install older than the upgrade command)
 
@@ -203,9 +212,9 @@ journalctl -u nethelper-backend -o cat | jq .
 
 **Rotation is the OS's job.** On bare metal journald keeps the journal within its own limits (`SystemMaxUse=` and `MaxRetentionSec=` in `/etc/systemd/journald.conf`; by default up to 10% of the filesystem). Docker Compose caps each container at five 10 MB files (the `local` logging driver, set in `deploy/docker-compose.yml`). To keep logs longer or elsewhere, forward them with the OS's tools: journald's `ForwardToSyslog=`, or a Docker logging driver such as `syslog` or `gelf` in `docker-compose.override.yml`.
 
-**How much is logged**: `LOG_LEVEL` (default `info`: run summaries, state changes and problems). While reproducing a problem, set `LOG_LEVEL=debug` (`deploy/.env` or `/etc/nethelper/backend.env`) and restart; set it back afterwards, since debug logs every ping sweep and device session. On bare metal, `SERVICE_LOG_LEVELS=ARUBA_CENTRAL:debug` raises one area only ([`CONFIGURATION.md`](CONFIGURATION.md#logging)).
+**How much is logged**: `LOG_LEVEL` (default `info`: run summaries, state changes and problems). While reproducing a problem, set `LOG_LEVEL=debug` (`deploy/.env` or `/etc/nethelper/backend.env`) and restart; set it back afterwards, since debug logs every ping sweep and device session. `SERVICE_LOG_LEVELS=ARUBA_CENTRAL:debug` raises one area only ([`CONFIGURATION.md`](CONFIGURATION.md#logging); in Docker it goes in the [override file](CONFIGURATION.md#setting-other-variables-in-docker)).
 
-**Log files**: `LOG_FILES=true` also writes `error.log`, `combined.log` and `services-*.log` (10 MB each, 5 kept, rotated by NetHelper; don't add a logrotate rule). On bare metal they go to `/var/log/nethelper`: create it first (`install -d -o nethelper -g nethelper -m 0750 /var/log/nethelper`). Installs from before 0.9.1 wrote these files by default; the old ones stay until you delete them.
+**Log files** (bare metal; in Docker use a logging driver instead): `LOG_FILES=true` also writes `error.log`, `combined.log` and `services-*.log` (10 MB each, 5 kept, rotated by NetHelper; don't add a logrotate rule). On bare metal they go to `/var/log/nethelper`: create it first (`install -d -o nethelper -g nethelper -m 0750 /var/log/nethelper`). Installs from before 0.9.1 wrote these files by default; the old ones stay until you delete them.
 
 ## Ping monitor capacity
 
@@ -218,7 +227,7 @@ Every device with an IP address, network gear and watched devices alike, is ping
 
 **System Status → Ping monitor** (admins) shows how long the last sweep took against the interval, the last hour of sweeps, how much of every sweep goes to devices that are already offline, how large an outage the settings keep up with, and how fast the device count is growing. The history is kept in memory and starts over when the server restarts.
 
-**When a sweep can't finish in time**, it changes its own rules instead of running late. Devices that answered last time are pinged first, so what is still up is known within seconds. Then, for the devices left, it steps through: two attempts instead of three; one attempt with a 1 s timeout; and finally up to `PING_MONITOR_MAX_CONCURRENCY` (40) at once. A device already being pinged gives up at the new rules too. A device is still marked offline only after 3 missed sweeps in a row, so the faster rules cannot take a device offline on one lost packet; they keep those 3 sweeps at about 3 minutes. Once the silent devices are marked offline they cost one ping each and the sweep returns to the normal rules by itself. Each change is in the log, and the card shows the rules in use. A device more than a second away (a slow WAN link) can read as silent while the 1 s timeout is in use. `PING_MONITOR_ADAPTIVE=false` turns all of this off.
+**When a sweep can't finish in time**, it loosens its own rules instead of running late: devices that answered last time go first, then the rest get two attempts instead of three, then one attempt with a 1 s timeout, then up to `PING_MONITOR_MAX_CONCURRENCY` (40) at once. The offline rule doesn't change (3 missed sweeps in a row), and the next sweep starts from the normal rules. While the 1 s timeout is in use, a device more than a second away (a slow WAN link) can read as silent. The card shows the rules in use; `PING_MONITOR_ADAPTIVE=false` turns this off.
 
 Two alerts cover the monitor itself (Settings → Alerts):
 
@@ -227,11 +236,11 @@ Two alerts cover the monitor itself (Settings → Alerts):
 
 Loosened rules during an outage raise no alert of their own: the devices' own offline alerts already say what happened.
 
-What to do about a standing load: delete watched devices that are gone for good, raise `PING_MONITOR_BATCH_SIZE` (each slot is one short-lived `ping` process), or lengthen `PING_MONITOR_INTERVAL` (offline is then noticed later: three intervals).
+What to do about a standing load: delete watched devices that are gone for good, raise `PING_MONITOR_BATCH_SIZE` (each slot is one short-lived `ping` process), or lengthen `PING_MONITOR_INTERVAL` (offline is then noticed later: three intervals). In Docker these go in the [override file](CONFIGURATION.md#setting-other-variables-in-docker).
 
 ## NetHelper's own alerts
 
-Once a minute NetHelper checks itself, whether or not anyone has System Status open, and raises ordinary alerts (the bell, the Alerts page, your notification channels). Each rule can be turned off or given another severity under **Settings → Alerts**; `HEALTH_WATCH_ENABLED=false` turns the checks off altogether. The two ping-monitor alerts above and the three application-backup alerts are separate from these.
+Once a minute NetHelper checks itself and raises ordinary alerts (the bell, the Alerts page, your notification channels). Each rule can be turned off or given another severity under **Settings → Alerts**; `HEALTH_WATCH_ENABLED=false` turns the checks off altogether (in Docker, in the [override file](CONFIGURATION.md#setting-other-variables-in-docker)). The two ping-monitor alerts above and the three application-backup alerts are separate from these.
 
 | Alert | Raised when | Clears when | What to do |
 |---|---|---|---|
@@ -239,10 +248,10 @@ Once a minute NetHelper checks itself, whether or not anyone has System Status o
 | **Scheduled work stopped** | The ping sweep, cloud sync, status refresh, alarm poll, topology or port client collection has not finished a run for three of its intervals (at least 10 minutes). | A run finishes. | Check Redis and the queues on System Status, then restart the backend. The alert says when a run started and never returned. |
 | **Low disk space** | A volume holding config backups, application backups, the Git mirror or logs has under 10% free (or under 1 GB on a volume of 10 GB or more). Folders on one volume share one alert. | Above 15% and 2 GB. | Free space, shorten backup retention, or move the folder to a larger volume. |
 | **NetHelper responding slowly** | For five minutes the backend's event loop has been 250 ms or more behind. | It stays under 100 ms. | System Status shows what is busy: a long run under Scheduled work, a queue backlog, CPU at its limit. |
-| **Database near connection limit** | PostgreSQL has 85% or more of `max_connections` in use (every database on the server counts). | Under 70%. | Raise `max_connections`, or add `connection_limit=<n>` to `DATABASE_URL` when other applications share the server. |
+| **Database near connection limit** | PostgreSQL has 85% or more of `max_connections` in use (every database on the server counts). | Under 70%. | Raise `max_connections`, or add `connection_limit=<n>` to `DATABASE_URL` when other applications share the server ([in Docker](CONFIGURATION.md#setting-other-variables-in-docker)). |
 | **Live monitoring at its limit** | Devices with Always monitor on are not monitored because `LIVE_MAX_CONNECTIONS` sessions are in use. | Sessions are free again. | Turn Always monitor off where it isn't needed, or raise the limit. |
 
-Notifications for these alerts, and for **Application backup overdue**, are sent straight from the backend rather than through the job queue, so a notification channel still hears about stalled work while Redis is down. They are retried three times, like other notifications, and a restart during the retries drops them.
+Notifications for these alerts, and for **Application backup overdue**, bypass the job queue, so they still go out while Redis is down.
 
 A scheduled run that would start while the previous run of the same job is still going is skipped, not run beside it. **System Status → Scheduled work** shows each job's last run against its interval, runs in the last 24 hours, and how many were skipped. The history is kept in memory and starts over when the server restarts, so "stopped" is counted from the restart.
 

@@ -191,7 +191,7 @@ upgrade() {
     target=${VERSION_OPT#v}
     up_check_version "$target"
   else
-    target=$(up_latest_version "$work")
+    target=$(up_latest_version "$work" "$current")
   fi
   if [ "$target" = "$current" ]; then
     say "This install is already NetHelper $current; nothing to do."
@@ -228,6 +228,7 @@ upgrade() {
   if [ -f docker-compose.override.yml ]; then
     cp -p docker-compose.override.yml "$new/deploy/docker-compose.override.yml"
   fi
+  # shellcheck disable=SC2154 # set by up_swap_trees (upgrade-lib.sh)
   up_swap_trees "$tree" "$new" || die "$up_swap_error"
   say "$tree is now $target; $current is kept at $tree.previous."
   cd "$tree/deploy"

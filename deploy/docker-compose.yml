@@ -5,9 +5,12 @@
 #   cp .env.example .env    # then fill in every secret
 #   docker compose up -d --build
 #
-# The images are the release images on GHCR (`docker compose pull`; needs
-# `docker login ghcr.io` while the repository is private) or built from this
-# tree (`--build`); both carry the same name and tag.
+# The images are the public release images on GHCR (`docker compose pull`) or
+# built from this tree (`--build`); both carry the same name and tag.
+#
+# The backend gets only the variables listed under its `environment:` below;
+# for any other setting use docker-compose.override.yml (docs/CONFIGURATION.md,
+# "Setting other variables in Docker").
 #
 # The UI (and the API behind it, same origin) listens on HTTP_PORT. Put a TLS
 # terminator in front of it for anything beyond a lab: see docs/INSTALL.md.

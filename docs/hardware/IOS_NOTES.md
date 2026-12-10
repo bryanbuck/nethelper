@@ -55,13 +55,9 @@ version 15.0
 - LLDP is off by default on IOS (`lldp run` turns it on); CDP is on. With CDP on and no CDP neighbor, `show cdp neighbors detail` prints nothing at all.
 - LLDP chassis ids print as `e4de.4000.2280`, port ids as the neighbor sends them (`1/1/25` from an AOS-CX switch).
 
-## For later features
-
-`show interfaces status` (fixed-width; `Vlan` is a number, `trunk` or `routed`) and `show power inline` (per-port admin/oper/watts/class and the budget line) were captured on 2026-11-11 for the live-state work, which is still to come.
-
 ## Port Identity and Network Map VLANs (run on this switch 2026-11-30)
 
-Port Identity reads IOS in one SSH session (`services/ports/parsers/ios-clients.js`): `show mac address-table`, `show ip arp`, `show interfaces status`, `show interfaces description` (the status table cuts names at 18 characters), `show etherchannel summary`, `show power inline`, `show ip dhcp snooping binding`. The topology read adds `show interfaces status`, `show interfaces trunk`, `show vlan brief` and `show ip interface brief` to the neighbor session (`services/topology/parsers/ios-vlans.js`). All of it was run through the app against this switch on 2026-11-30 (imported from a Discovery scan, uplink Te0/1 a trunk to an AOS-CX 6300F); the replies are in `backend/tests/fixtures/ios-live/` (MACs keep their vendor prefix, addresses moved to 10.0.x.x, port descriptions replaced).
+Port Identity reads IOS in one SSH session (`services/ports/parsers/ios-clients.js`): `show mac address-table`, `show ip arp`, `show interfaces status` (fixed-width; `Vlan` is a number, `trunk` or `routed`), `show interfaces description` (the status table cuts names at 18 characters), `show etherchannel summary`, `show power inline`, `show ip dhcp snooping binding`. The topology read adds `show interfaces status`, `show interfaces trunk`, `show vlan brief` and `show ip interface brief` to the neighbor session (`services/topology/parsers/ios-vlans.js`). All of it was run through the app against this switch on 2026-11-30 (imported from a Discovery scan, uplink Te0/1 a trunk to an AOS-CX 6300F); the replies are in `backend/tests/fixtures/ios-live/` (MACs keep their vendor prefix, addresses moved to 10.0.x.x, port descriptions replaced).
 
 - **MAC table**: `Vlan  Mac Address  Type  Ports`, with 20 `All … STATIC CPU` rows first (dropped). A MAC learned in several VLANs on the uplink is one sighting per port. Read now listed the one client on Gi0/6 with its IP from the switch's own ARP table, and marked Te0/1 the uplink.
 - **ARP**: the switch's own SVI and routed-port addresses appear with age `-`.

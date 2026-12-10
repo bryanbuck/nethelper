@@ -1,68 +1,25 @@
 # NetHelper — Backend
 
-Node.js backend for NetHelper, a **multi-vendor** network automation and monitoring platform. Provides REST APIs and WebSocket connections for device management, config backup, discovery, and automation across Aruba, Juniper, and Cisco — via cloud providers (Aruba Central, Juniper Mist, Cisco Meraki) or direct device access (REST / NETCONF / SSH).
+Node.js API: Express, Prisma (PostgreSQL), Bull (Redis), Socket.io. Setting up a development environment: "Developing" in the [README](../README.md#developing). Workflow and conventions: [`CONTRIBUTING.md`](../CONTRIBUTING.md), [`docs/CONVENTIONS.md`](../docs/CONVENTIONS.md). Architecture: [`docs/MULTI_VENDOR_ROADMAP.md`](../docs/MULTI_VENDOR_ROADMAP.md).
 
-> Architecture and the multi-vendor design: [`../docs/MULTI_VENDOR_ROADMAP.md`](../docs/MULTI_VENDOR_ROADMAP.md). Contributor workflow: [`../CONTRIBUTING.md`](../CONTRIBUTING.md). This README is setup/run only.
+## Scripts
 
-## Features
-
-- JWT-based authentication with refresh tokens
-- Multi-vendor cloud-provider integration (Aruba Central, Juniper Mist; Meraki planned) + direct device access
-- Configuration backup (cloud / device-REST / NETCONF / SSH) with scheduling, diffing, retention
-- Automated device discovery (nmap-based)
-- Automation workflow engine + cron scheduling
-- Real-time updates via WebSocket
-- ICMP + API device monitoring
-- Multi-channel notifications, comprehensive audit logging
-
-## Prerequisites
-
-- Node.js 22+
-- PostgreSQL 15+
-- Redis 7+
-- `nmap` on the host (device discovery)
-- Credentials for whatever you connect to: a cloud integration (Aruba Central / Mist / Meraki) and/or per-device SSH/REST credentials
-
-## Quick Start
-
-1. Clone the repository
-2. Install dependencies: `npm install`
-3. Copy `.env.example` to `.env` and configure
-4. Run database migrations: `npm run db:migrate`
-5. Create the first admin: `npm run user:manage`
-6. Start development server: `npm run dev`
-
-For production deployment (Docker Compose or systemd + nginx), see [`../docs/INSTALL.md`](../docs/INSTALL.md).
+| Command | What it does |
+|---|---|
+| `npm run dev` | Dev server with reload, port 3000 |
+| `npm test` / `npm run test:watch` | Jest. Prisma, Redis and every device transport are mocked: no database or network needed |
+| `npm run ci` | Lint + tests (what CI runs) |
+| `npm run db:migrate` | `prisma migrate dev`: apply migrations and create new ones (needs a user that may create databases) |
+| `npm run db:deploy` | Apply pending migrations only (what production runs on start) |
+| `npm run db:generate` | Regenerate the Prisma client (also runs on `npm ci`) |
+| `npm run setup` | install + generate + migrate in one go |
+| `npm run user:manage` | User admin CLI; `-- create-admin --email … --name …` creates an admin without the menu |
+| `npm run key:rotate` | Re-encrypt stored secrets under a new `ENCRYPTION_KEY` |
+| `npm run app:backup` / `app:restore` | Application backup now / restore an archive (service stopped); see [`OPERATIONS.md`](../docs/OPERATIONS.md#backup-and-restore) |
+| `npm run postman:generate` | Rebuild `NetHelper_API_Collection.postman_collection.json` from the route tables (a test fails when it's stale) |
+| `npm run oui:update` | Refresh `src/data/oui.tsv` from the IEEE registry (a release step) |
+| `node scripts/probe-cloud.js` | GET-only capture of a cloud integration's API for fixtures; see [`CONTRIBUTING.md`](../CONTRIBUTING.md#test-fixtures-from-real-equipment) |
 
 ## API
 
-REST under `/api/v1` (routes in `src/routes/`); a Postman collection is in `NetHelper_API_Collection.postman_collection.json`, generated from the route tables by `npm run postman:generate` (a unit test fails when it is out of date; set its `email`/`password` variables, then run Login). Probes: `GET /health` (liveness) and `GET /health/ready` (database + Redis).
-
-## Project Structure
-
-- `src/` - Source code
-  - `config/` - Configuration files
-  - `controllers/` - Request handlers
-  - `services/` - Business logic
-  - `models/` - Database models
-  - `middleware/` - Express middleware
-  - `routes/` - API routes
-  - `jobs/` - Background job processors
-  - `utils/` - Utility functions
-  - `websocket/` - WebSocket handlers
-
-## Development
-
-Start development server with hot reload: `npm run dev`
-
-The server will start on `http://localhost:3000` (or the port specified in `.env`)
-
-## Testing
-
-Run tests with: `npm test` (watch mode: `npm run test:watch`; lint + tests: `npm run ci`). The suite mocks Prisma, Redis, and every device transport, so it needs no database or network.
-
-Account problems (locked out, forgotten password, wrong role): `npm run user:manage`.
-
-## Deployment
-
-Docker Compose or systemd + nginx: see [`../docs/INSTALL.md`](../docs/INSTALL.md). In short, production runs `npm run db:deploy` (apply migrations) then `npm start` with `NODE_ENV=production`; `npm run user:manage` administers users from the server.
+REST under `/api/v1` (routes in `src/routes/`). To use the Postman collection, set its `email`/`password` variables and run Login. Unauthenticated probes: `GET /health` (liveness) and `GET /health/ready` (database + Redis). Polling endpoints: [`DEVICE_POLLING_API.md`](DEVICE_POLLING_API.md).
