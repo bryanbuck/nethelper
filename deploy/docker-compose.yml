@@ -65,7 +65,7 @@ services:
 
   backend:
     build: ../backend
-    image: ${NETHELPER_REGISTRY:-ghcr.io/bryanbuck}/nethelper-backend:${NETHELPER_VERSION:-0.9.1}
+    image: ${NETHELPER_REGISTRY:-ghcr.io/bryanbuck}/nethelper-backend:${NETHELPER_VERSION:-0.9.2-beta.1}
     restart: unless-stopped
     logging: *logging
     environment:
@@ -111,8 +111,8 @@ services:
     build:
       context: ../frontend
       args:
-        VITE_APP_VERSION: ${NETHELPER_VERSION:-0.9.1}
-    image: ${NETHELPER_REGISTRY:-ghcr.io/bryanbuck}/nethelper-frontend:${NETHELPER_VERSION:-0.9.1}
+        VITE_APP_VERSION: ${NETHELPER_VERSION:-0.9.2-beta.1}
+    image: ${NETHELPER_REGISTRY:-ghcr.io/bryanbuck}/nethelper-frontend:${NETHELPER_VERSION:-0.9.2-beta.1}
     restart: unless-stopped
     logging: *logging
     environment:

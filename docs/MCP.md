@@ -38,7 +38,7 @@ Revoke a token on the same page (admins can revoke anyone's). An admin resetting
 
 ## Add NetHelper to your assistant
 
-The endpoint is `https://<your NetHelper>/mcp`, on the same address as the web UI (both nginx configs and the Vite dev server forward it to the backend). The assistant must be able to reach that address, and anywhere outside a trusted management network it should be HTTPS ([TLS](INSTALL.md#tls)): the token travels in a header.
+The endpoint is `https://<your NetHelper>/mcp`, on the same address as the web UI (both nginx configs and the Vite dev server forward it to the backend). A bare-metal install set up before 0.9.2 needs the `location = /mcp` block from `deploy/nginx/nethelper.conf` added to its nginx site (upgrades don't change it). The assistant must be able to reach that address, and anywhere outside a trusted management network it should be HTTPS ([TLS](INSTALL.md#tls)): the token travels in a header.
 
 **Claude Code**
 

@@ -3,7 +3,7 @@
 # IEEE does not assert copyright in the public listing or restrict its distribution; it asks users to
 # obtain it from IEEE and update it regularly. Regenerate with `npm run oui:update` (scripts/update-oui.js).
 # downloaded: 2026-12-10
-# entries: 54068 (MA-L 40117, MA-M 6649, MA-S 7305)
+# entries: 54081 (MA-L 40127, MA-M 6650, MA-S 7307)
 000000	Xerox
 000001	Xerox
 000002	Xerox
@@ -16174,6 +16174,7 @@
 1834AF	Kaon Group
 1835D1	Commscope
 183672	Shaoxing ShunChuang Technology
+183690	Shanghai Panelmate Electronics
 1836FC	Elecsys International
 183825	Wuhan Lingjiu High-tech
 183864	CAP-Tech International
@@ -21527,6 +21528,7 @@
 3CECEF	Supermicro
 3CEF11	Huawei
 3CEF42	TCT mobile
+3CEF59	Xiaomi
 3CEF8C	Dahua
 3CEFA5	Cloud Network Technology Singapore PTE
 3CF011	Intel
@@ -26690,6 +26692,7 @@
 64B5C6	Nintendo
 64B5F2	Samsung
 64B623	Schrack Seconet Care Communication
+64B640	Bouffalo Lab (Nanjing)
 64B64A	ViVOtech
 64B708	Espressif
 64B853	Samsung
@@ -26698,6 +26701,7 @@
 64BAA4	ZTE
 64BABD	SDJ Technologies
 64BB1E	Earda Technologies
+64BB8F	NUU
 64BC0C	LG
 64BC11	CombiQ
 64BC43	Huawei
@@ -27494,6 +27498,7 @@
 6C48A6	Fiberhome Telecommunication Technologies
 6C49C1	o2ones
 6C4A39	Bita
+6C4A68	SKY UK
 6C4A74	Aerodisk
 6C4A85	Apple
 6C4B7F	Vossloh-Schwabe Deutschland
@@ -35848,6 +35853,7 @@
 8C192DE	Elcon
 8C1952	Amazon
 8C19B5	Arcadyan
+8C1A47	Liteon Technology
 8C1A50	China Mobile Group Device
 8C1ABF	Samsung
 8C1AF3	Shenzhen Gooxi Information Security
@@ -36386,6 +36392,7 @@
 8C1F642B9	Ultrasonic Engineering
 8C1F642BB	Chakra Technology
 8C1F642BC	DEUTA Werke
+8C1F642BD	Sevenstax
 8C1F642BF	Gogo Business Aviation
 8C1F642C0	Tieline Research
 8C1F642C2	TEX Computer
@@ -38200,6 +38207,7 @@
 8C1F64C38	ECO-Adapt
 8C1F64C39	Expromo Europe
 8C1F64C3A	YUSUR Technology
+8C1F64C3C	MB connect line
 8C1F64C3E	ISMA Microsolutions
 8C1F64C3F	Sonic
 8C1F64C40	Sciospec Scientific Instruments
@@ -43313,6 +43321,7 @@ AC6BAC	Jenny Science
 AC6C90	Samsung
 AC6E1A	Shenzhen Gongjin Electronics CO.,LT
 AC6F4F	Enspert
+AC6F73	Xiaomi
 AC6FBB	TATUNG Technology
 AC6FD9	Valueplus
 AC710C	China Mobile Group Device
@@ -43964,6 +43973,7 @@ B0C5932	MB
 B0C5933	Rongmeng Yueshi (Shanghai) Sports Technology
 B0C5934	LANDERT Group
 B0C5935	Lens Technology (Xiangtan)
+B0C5936	Ganzhou Lingganxin Technology
 B0C5937	Shenzhen Macloud Intelligent Technology
 B0C5938	ShenZhen Rti-Tek
 B0C5939	FlexHome.Energy
@@ -44080,6 +44090,7 @@ B0F1D8	Apple
 B0F1EC	AMPAK Technology
 B0F208	AVM Audiovisuelles Marketing und Computersysteme
 B0F2F6	Samsung
+B0F3D3	Sichuan Tianyi Comheart Telecom
 B0F3E9	PATEO CONNECT (Xiamen)
 B0F530	Hitron Technologies
 B0F5C8	AMPAK Technology
@@ -49284,6 +49295,7 @@ D89D67	HP
 D89DB9	eMegatech International
 D89E3F	Apple
 D89E61	Huawei
+D89E81	SKY UK
 D89ED4	Fiberhome Telecommunication Technologies
 D89EF3	Dell
 D8A011	WiZ
@@ -50970,6 +50982,7 @@ E82C6D	SmartRG
 E82D79	AltoBeam
 E82E0C	NETINT Technologies
 E82E24	Out of the Fog Research
+E82FC6	Sichuan Tianyi Comheart Telecom
 E831CD	Espressif
 E8330D	Xaptec
 E83381	Commscope
