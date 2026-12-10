@@ -15,7 +15,7 @@ The screenshots show a made-up inventory.
 
 ## Install
 
-You need a Linux host with Docker Engine and the Compose plugin ([installing Docker](docs/INSTALL.md#install-docker); Debian 13 is tested), and network reach from it to your devices' management addresses (ICMP, plus HTTPS or SSH).
+You need a Linux amd64 host with Docker Engine 24+ and the Compose plugin (Debian 13 is tested), and network reach from it to your devices' management addresses: ICMP, plus HTTPS (AOS-CX), NETCONF 830 (Junos) or SSH (AOS-S, Cisco IOS). The full list, sizing and a pre-install checklist: [Requirements](docs/INSTALL.md#requirements).
 
 As root, download the release, check it, unpack it, and run the installer:
 
@@ -65,16 +65,28 @@ deploy/     Installer, Docker Compose, systemd, nginx
 docs/       Install and operations guides, architecture, roadmap, configuration, support matrix
 ```
 
-Needs Node 22+, PostgreSQL 15+, Redis 7+, and `nmap` on the backend host.
+Needs Node 22+ (`.nvmrc`), PostgreSQL 15+ and Redis 7+ running locally, and on the backend host `nmap`, `iproute2`, `iputils-ping`, `git`, `openssh-client`, `postgresql-client` and `tar` (discovery, ping, the Git mirror and app backups; the rest of the app runs without them).
+
+A database user that may create databases (`npm run db:migrate` runs `prisma migrate dev`, which needs a scratch "shadow" database):
 
 ```sh
-cd backend  && npm ci && cp .env.example .env   # set DATABASE_URL and the secrets
+sudo -u postgres createuser --createdb nethelper
+sudo -u postgres psql -c "ALTER USER nethelper PASSWORD '<password>'"
+sudo -u postgres createdb -O nethelper nethelper
+```
+
+Then, in two terminals:
+
+```sh
+cd backend  && npm ci && cp .env.example .env   # set DATABASE_URL; the placeholder secrets only warn in development
 npm run db:migrate
-npm run user:manage -- create-admin --email you@example.com --name "Your Name"
+npm run user:manage -- create-admin --email you@example.com --name "Your Name"   # prints a password once
 npm run dev                                     # API on :3000
 
-cd ../frontend && npm ci && npm run dev         # UI on :5173, proxies /api to :3000
+cd frontend && npm ci && npm run dev            # UI on http://localhost:5173, proxies /api to :3000
 ```
+
+Without network gear, add a few hosts on your LAN as watched devices (Devices → Watched, or a Discovery scan of your own subnet): they need only ping. Every test runs without a database or a device (Prisma, Redis and the transports are mocked), and `e2e/` drives the whole app against a stand-in Cisco switch ([`e2e/README.md`](e2e/README.md)).
 
 `npm run ci` in each tier runs lint and tests (and, in the frontend, the production build); GitHub Actions runs both on every pull request. See [`CONTRIBUTING.md`](CONTRIBUTING.md).
 

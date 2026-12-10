@@ -15,7 +15,7 @@ that answers like the lab's Catalyst 3560E. The test starts it itself, and
 removes what it created at the end (device, credential, archive).
 
 It never starts NetHelper. CI (`.github/workflows/e2e.yml`) builds the images
-and starts the stack with `deploy/install.sh -y`; locally, point it at any
+and starts the stack with `deploy/install.sh -y --build`; locally, point it at any
 stack you run.
 
 ## Running it

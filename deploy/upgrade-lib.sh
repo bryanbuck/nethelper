@@ -10,9 +10,12 @@
 # The caller defines die(). Where releases come from can be changed (a mirror
 # for a host without internet access):
 #   NETHELPER_RELEASE_API    URL answering GitHub's "latest release" JSON
+#   NETHELPER_RELEASES_API   URL answering GitHub's release list JSON (read by
+#                            an install that runs a pre-release)
 #   NETHELPER_RELEASE_BASE   URL holding v<version>/nethelper-<version>.tar.gz(.sha256)
 
 NETHELPER_RELEASE_API=${NETHELPER_RELEASE_API:-https://api.github.com/repos/bryanbuck/nethelper/releases/latest}
+NETHELPER_RELEASES_API=${NETHELPER_RELEASES_API:-https://api.github.com/repos/bryanbuck/nethelper/releases?per_page=30}
 NETHELPER_RELEASE_BASE=${NETHELPER_RELEASE_BASE:-https://github.com/bryanbuck/nethelper/releases/download}
 
 # up_download URL FILE
@@ -43,13 +46,40 @@ up_check_version() {
   esac
 }
 
-# up_latest_version DIR: print the newest full release's version (no leading v).
+# up_latest_version DIR [CURRENT]: print the version to upgrade to (no leading v).
+# An install running a full release follows full releases (GitHub's "latest",
+# which never names a pre-release). One running a pre-release (CURRENT has a
+# dash, e.g. 0.9.1-beta.5) takes the newest release of any kind, as the in-app
+# update check offers it (update-check.service.js pickLatest).
 up_latest_version() {
+  case "${2-}" in
+    *-*) up_latest_any "$1" ;;
+    *) up_latest_full "$1" ;;
+  esac
+}
+
+up_latest_full() {
   up_download "$NETHELPER_RELEASE_API" "$1/latest.json" \
     || die "couldn't ask GitHub for the latest release. Name one with --version, or check this host's internet access."
   up_latest=$(sed -n 's/.*"tag_name"[[:space:]]*:[[:space:]]*"v\{0,1\}\([^"]*\)".*/\1/p' "$1/latest.json" | head -n 1)
   rm -f "$1/latest.json"
   [ -n "$up_latest" ] || die "couldn't read the latest release's version from GitHub's answer. Name one with --version."
+  up_check_version "$up_latest"
+  printf '%s\n' "$up_latest"
+}
+
+# The highest version in the release list, by semver: a pre-release sorts below
+# its release (sort -V puts "~" before anything, so 0.9.1-beta.5 is compared as
+# 0.9.1~beta.5). Drafts aren't listed to anonymous callers.
+up_latest_any() {
+  up_download "$NETHELPER_RELEASES_API" "$1/releases.json" \
+    || die "couldn't ask GitHub for the release list. Name one with --version, or check this host's internet access."
+  up_latest=$(grep -o '"tag_name"[[:space:]]*:[[:space:]]*"[^"]*"' "$1/releases.json" \
+    | sed 's/.*"v\{0,1\}\([^"]*\)"$/\1/' \
+    | grep -E '^[0-9][0-9A-Za-z.-]*$' \
+    | sed 's/-/~/' | sort -V | tail -n 1 | sed 's/~/-/')
+  rm -f "$1/releases.json"
+  [ -n "$up_latest" ] || die "couldn't read a release version from GitHub's release list. Name one with --version."
   up_check_version "$up_latest"
   printf '%s\n' "$up_latest"
 }
@@ -131,6 +161,7 @@ up_check_previous() {
 # up_swap_trees CURRENT NEW: CURRENT becomes CURRENT.previous, NEW becomes CURRENT.
 # One previous tree is kept; an older one is removed first. Returns non-zero with
 # the reason in $up_swap_error, so the caller can restart what it stopped first.
+# shellcheck disable=SC2034 # up_swap_error is read by the callers
 up_swap_trees() {
   up_previous="$1.previous"
   up_swap_error=
