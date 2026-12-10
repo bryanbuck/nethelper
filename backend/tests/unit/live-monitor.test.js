@@ -118,6 +118,17 @@ describe('StateMonitorService', () => {
     expect(mockEmit).toHaveBeenCalledWith('device:event', expect.objectContaining({ type: 'port.link.down', deviceName: 'sw1' }));
   });
 
+  test('a resync whose STP read failed (rows without stp) keeps the last STP state', async () => {
+    const held = { state: 'blocking', role: 'Alternate', inconsistent: ['Root Guard'], instances: ['mstp,0'] };
+    api.ports = [port('1/1/1', { stp: held }), port('1/1/2', { linkUp: false, speedMbps: null, poe: null, stp: null })];
+    await service.hold(cx(), 'always');
+    api.ports = [port('1/1/1'), port('1/1/2', { linkUp: false, speedMbps: null, poe: null })];
+    await api.handlers.onUpdate({ ...linkFrame(1, true), initial: true });
+    await api.handlers.onUpdate(linkFrame(3, true)); // gap: resync
+    expect(api.getPortState).toHaveBeenCalledTimes(2);
+    expect(service.getSnapshot('d1').ports.find((p) => p.port === '1/1/1').stp).toEqual(held);
+  });
+
   test('a skipped sequence number forces a resync, which catches the missed change', async () => {
     await service.hold(cx(), 'always');
     await api.handlers.onUpdate({ ...linkFrame(1, true), initial: true });

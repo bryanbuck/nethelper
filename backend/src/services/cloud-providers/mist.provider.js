@@ -1,4 +1,5 @@
 const axios = require('axios');
+const { parseMistStp } = require('../ports/parsers/mist-stp');
 const BaseCloudProvider = require('./base-cloud-provider');
 const { redactConfigSecrets } = require('../../utils/config-redact');
 const { CLOUD_PROVIDERS } = require('../../constants/vendors');
@@ -134,7 +135,7 @@ class MistProvider extends BaseCloudProvider {
   }
 
   supports(capability) {
-    return ['inventory', 'status', 'test', 'config-backup', 'scope-backup', 'topology', 'events', 'address-lookup', 'alarms', 'wired-clients'].includes(capability);
+    return ['inventory', 'status', 'test', 'config-backup', 'scope-backup', 'topology', 'events', 'address-lookup', 'alarms', 'wired-clients', 'port-stp'].includes(capability);
   }
 
   get orgId() {
@@ -386,6 +387,19 @@ class MistProvider extends BaseCloudProvider {
    * neighbor). `neighbor_mac=*` keeps the port search to ports that have a
    * neighbor; the parser filters again in case Mist ever ignores it.
    */
+  /**
+   * Spanning tree per switch port (ports/parsers/mist-stp.js): one org-wide
+   * port stats search, unfiltered (the neighbor read keeps only ports with an
+   * LLDP neighbor; a port BPDU protection holds may have none). Keyed by the
+   * switch's MAC, which Port Identity matches when the serial doesn't.
+   * @returns {Promise<Map<string, { ports: Map, readAt: Date }>>}
+   */
+  async listPortStp() {
+    const ports = await this.searchAll(`/api/v1/orgs/${this.orgId}/stats/ports/search`, { context: 'port_stp' });
+    const readAt = new Date();
+    return new Map([...parseMistStp(ports)].map(([mac, stp]) => [mac, { ports: stp, readAt }]));
+  }
+
   async listNeighbors() {
     const stats = await this.requestAllPages(`/api/v1/orgs/${this.orgId}/stats/devices`, {
       params: { type: 'all', fields: NEIGHBOR_FIELDS.join(',') },

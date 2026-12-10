@@ -1,0 +1,2 @@
+Port      Name               Status       Reason               Err-disabled Vlans
+Gi0/6                        err-disabled bpduguard

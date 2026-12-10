@@ -1,0 +1,5 @@
+Name                 Interface                Inconsistency
+-------------------- ------------------------ ------------------
+MST0                 GigabitEthernet0/6       Loop Inconsistent
+
+Number of inconsistent ports (segments) in the system : 1

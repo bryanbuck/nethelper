@@ -168,6 +168,13 @@ Captured while Root Guard held port 1/1/25 against a Cisco 3560E advertising bri
 - The state is in each STP instance's port table: `GET /system/stp_instances?depth=1` lists the instances (`{"mstp,0": …}`), and `GET /system/stp_instances/mstp,0/stp_instance_ports?depth=2&attributes=port_state,port_role,port_inconsistent,boundary_port` gives per port `port_state` (`Forwarding`/`Blocking`), `port_role` (`Designated`/`Root`/`Alternate`/`Disabled`), `boundary_port`, and `port_inconsistent` `{ root_guard, loop_guard, bpdu_guard, pvid_mismatch, rpvst_guard }`. The held port was `Blocking`, `Alternate`, `root_guard: true`.
 - A down port is `Blocking` with role `Disabled`; that says nothing and is ignored.
 - The instance key must go in as listed: `mstp%2C0` (encoded comma) is a 400, and so is a `*` wildcard over instances. Fixture: `backend/tests/fixtures/aos-cx-live/stp-instance-ports.json`. Parser: `services/device-api/cx-stp.js`.
+- **A guard can hold a port with role `Disabled`**: with BPDU Guard on, the port went `port_inconsistent.bpdu_guard: true`, then `port_role: "Disabled"` (2026-12-10). A Disabled role only means "down" when nothing holds the port.
+
+### On the notification socket (6300F, FL.10.16, 2026-12-10)
+
+- The wildcard topic `/rest/v10.10/system/stp_instances/mstp,0/stp_instance_ports/*?attributes=port_state,port_role,port_inconsistent` is accepted, and the subscribe ack lists every port's values. (The `*` is over ports; a wildcard over instances is still refused.)
+- Changes arrive within a second as partial updates carrying only the changed attribute, each its own message with a sequence number: BPDU Guard on the backup end of a loop gave `port_inconsistent { bpdu_guard: true }`, then `port_role: "Disabled"`; the far end `port_role: "Disabled"`, then `port_state: "Blocking"` (its link went down). Removing it gave `bpdu_guard: false`, and after the bounce both ends `Designated` again, one end then `Backup`, the other `port_state: "Forwarding"` 1.6 s later.
+- NetHelper subscribes one such topic per instance of the last port-state read and applies each partial update to the raw tables it kept (`cx-live.js` `applyStpValues()`), so the Live tab's STP chip follows without a resync. A switch that refuses the topics gets a second subscribe without them. Fixture: `aos-cx-live/stp-notifications.json`.
 
 ## MAC and ARP tables (Port Identity, 2026-11-10)
 

@@ -28,6 +28,7 @@
 
 const { normalizeMac } = require('../../../utils/device-key');
 const { normalizePortName } = require('../../topology/neighbor');
+const { parseJunosStp } = require('./junos-stp');
 const { toObservations, poeStatus, watts, IPV4 } = require('./client-common');
 
 function decode(text) {
@@ -163,6 +164,8 @@ function parseJunosClientTables(replies = {}) {
 
   return {
     observations: toObservations(parseMacTable(replies.macs), ifaces), infraPorts: new Set(), arp, ifaces, poe, bindings,
+    // null when spanning tree wasn't read: the stored state is kept.
+    stp: parseJunosStp(replies.stp),
   };
 }
 

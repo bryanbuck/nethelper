@@ -17,6 +17,7 @@
 
 const { normalizeMac } = require('../../../utils/device-key');
 const { normalizePortName } = require('../../topology/neighbor');
+const { parseAosSStp } = require('./aos-s-stp');
 const {
   isCliError, rulerRows, toObservations, poeStatus, watts, IPV4,
 } = require('./client-common');
@@ -123,6 +124,8 @@ function parseAosSClientTables(outputs = {}) {
 
   return {
     observations: toObservations(entries, ifaces), infraPorts: new Set(), arp, ifaces, poe, bindings,
+    // null when spanning tree wasn't read: the stored state is kept.
+    stp: parseAosSStp(outputs),
   };
 }
 

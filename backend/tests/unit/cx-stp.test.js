@@ -34,3 +34,33 @@ describe('parseCxStp', () => {
     expect(parseCxStp(undefined).size).toBe(0);
   });
 });
+
+describe('CXSwitchAPI.getPortState and spanning tree', () => {
+  const CXSwitchAPI = require('../../src/services/device-api/cx-switch-api');
+  const iface = { name: '1/1/25', type: 'system', link_state: 'up', user_config: { admin: 'up' } };
+
+  function api(stpReply) {
+    const a = new CXSwitchAPI({ name: 'sw', ipAddress: '10.0.0.2' }, { username: 'u', password: 'p' });
+    a.makeAuthenticatedRequest = jest.fn(async (method, path) => {
+      if (path.startsWith('/system/interfaces?')) return { '1/1/25': iface };
+      if (path.includes('poe_interface')) return {};
+      if (path.startsWith('/system/stp_instances?')) {
+        if (stpReply instanceof Error) throw stpReply;
+        return { 'mstp,0': '/rest/v10.10/system/stp_instances/mstp,0' };
+      }
+      return stpReply;
+    });
+    return a;
+  }
+
+  test('a row carries its STP state, or null when nothing holds it', async () => {
+    const rows = await api(live['mstp,0'] ? { '1/1/25': live['mstp,0']['1/1/25'] } : {}).getPortState();
+    expect(rows[0].stp).toMatchObject({ state: 'blocking', inconsistent: ['Root Guard'] });
+  });
+
+  test('a failed STP read leaves stp off the rows, so the caller keeps its last state', async () => {
+    const rows = await api(Object.assign(new Error('500'), { status: 500 })).getPortState();
+    expect(rows).toHaveLength(1);
+    expect('stp' in rows[0]).toBe(false);
+  });
+});

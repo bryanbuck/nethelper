@@ -194,7 +194,7 @@ class JunosAPI extends BaseDeviceAPI {
    * ports/parsers/junos-clients.js). The switching table is required; the
    * others are best effort (a non-PoE model or a release without
    * dhcp-security answers with an rpc-error).
-   * @returns {Promise<{macs, arp, interfaces, descriptions, poe, dhcp, errors: Object}>} rpc-reply XML per table
+   * @returns {Promise<{macs, arp, interfaces, descriptions, poe, dhcp, stp, errors: Object}>} rpc-reply XML per table
    */
   async getClientTables() {
     return this.withSession(async (client) => {
@@ -206,6 +206,7 @@ class JunosAPI extends BaseDeviceAPI {
         descriptions: '<get-interface-information><descriptions/></get-interface-information>',
         poe: '<get-poe-interface-information/>',
         dhcp: '<get-dhcp-security-binding/>',
+        stp: '<get-stp-interface-information/>',
       };
       for (const [key, rpc] of Object.entries(optional)) {
         try {

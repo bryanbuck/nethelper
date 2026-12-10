@@ -50,10 +50,14 @@ async function readCx(device, credentials) {
     arp: parseCxArp(raw.arp),
     ifaces,
     poe: parseCxPoe(raw.poe),
-    stp: parseCxStp(raw.stp),
+    // null: spanning tree wasn't read, so the stored state is kept.
+    stp: raw.stpError ? null : parseCxStp(raw.stp),
     bindings: [],
     label: 'AOS-CX REST',
-    warnings: raw.arpError ? [`ARP: ${raw.arpError}`] : [],
+    warnings: [
+      ...(raw.arpError ? [`ARP: ${raw.arpError}`] : []),
+      ...(raw.stpError ? [`Spanning tree: ${raw.stpError}`] : []),
+    ],
   };
 }
 

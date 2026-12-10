@@ -33,6 +33,10 @@ What Aruba Central (New Central) and Juniper Mist actually returned, where it di
 - 7 of 15 cleared alerts were cleared by timer (`clearedReason: "Due to clear alert timer configuration"`) and one by "Device went offline": a clear doesn't always mean the problem is gone.
 - Webhook and stream payloads (documented, not received) carry `alertId` and `impactedEntities.deviceSerial`. The alert stream (`wss://<host>/network-notifications/v1/alert-events`, protobuf in CloudEvents) is **Advance tier only**; webhooks need a public HTTPS endpoint.
 
+### Spanning tree (2026-12-10)
+
+`/network-monitoring/v1/switches/{serial}/interfaces` (the read behind the map's per-switch VLANs) carries per port `stpPortState`, `stpPortRole`, `stpPortInconsistent`, `stpInstanceId`, `stpInstanceType`. For a 6300F with a loop cable the far end was `"Blocking"`, `"Backup"`, `stpPortInconsistent: null`. For an AOS-S (2930F) all of them are null, even with STP on. Fixture `central-live/stp-interfaces-loop.json`. A guard-held CX port is covered by Central's own "Inconsistent STP Port" alarm (2026-11-30).
+
 ### Other reads
 
 - Client list (v1alpha1): `filter` rejects `ipv4`/`macAddress`, `limit=1000` is accepted, and recently disconnected clients are listed too. Device `search=` is free text.
@@ -59,6 +63,10 @@ What Aruba Central (New Central) and Juniper Mist actually returned, where it di
 
 - `alarms/search?duration=30d` returned nothing: the org's alarm template had `rules: {}`, so Mist generates nothing until rules are enabled.
 - `/const/alarm_defs` (248 types): only the marvis group's examples carry `status`, and marvis needs a VNA licence. The 157 infrastructure types are point events in pairs (`switch_down`/`switch_reconnected`, `*_down`/`*_up`), most of the clear types off by default.
+
+### Spanning tree (2026-12-10)
+
+The org port stats search (`/api/v1/orgs/:org/stats/ports/search`) carries `stp_state` and `stp_role` per switch port; the map's neighbor read filters to ports with an LLDP neighbor, so NetHelper's STP read is one unfiltered search per org. For an EX4000 with a loop cable: `stp_state: "blocking"`, `stp_role: "backup"`. With BPDU protection: `stp_state: "blocking"`, `stp_role: "disabled-bpdu-inconsistent"`, `up: false`. A port STP doesn't run on has both `""`. Ports are keyed by the switch's `mac`. The stats lag a change by about a minute. Fixture `mist-live/stp-ports-search.json`.
 
 ### Other reads
 

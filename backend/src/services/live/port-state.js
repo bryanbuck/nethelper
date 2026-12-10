@@ -5,7 +5,8 @@
  * getPortState():
  *   { port, description, adminUp, linkUp, speedMbps, duplex,
  *     poe: null | { status, pdType, pdClass, powerW },
- *     stp?: null | { state, role, inconsistent, instances } (AOS-CX, from each resync; device-api/cx-stp.js) }
+ *     stp?: null | { state, role, inconsistent, instances } (AOS-CX, from each resync; ports/stp.js;
+ *       absent when the STP read failed, and resync keeps the last value) }
  *
  * Events are raw transitions. Nothing here debounces: a PoE device
  * booting commonly bounces its link once or twice, and every bounce is
@@ -15,10 +16,12 @@
 
 const POE_FAULT = /fault|denied|error|overload|short/i;
 
-/** Apply a partial update ({ link?, poe? }) to a port snapshot. Returns a new object. */
+/** Apply a partial update ({ link?, poe?, stp? }) to a port snapshot. Returns a new object. */
 function mergePort(port, update) {
   const next = { ...port, ...(update.link || {}) };
   if (update.poe) next.poe = { status: null, pdType: null, pdClass: null, powerW: null, ...(port.poe || {}), ...update.poe };
+  // Spanning tree pushed for the port (AOS-CX): the whole state, or null when released.
+  if ('stp' in update) next.stp = update.stp;
   return next;
 }
 

@@ -60,7 +60,7 @@ export function activityInfo(item) {
 
   if (item.kind === 'alert') {
     const rule = ALERT_RULE_LABELS[item.rule] || item.rule
-    const link = alertLink({ rule: item.rule, deviceId: item.deviceId })
+    const link = alertLink({ rule: item.rule, deviceId: item.deviceId, port: item.port })
     if (item.type === 'alert.resolved') {
       return {
         icon: 'mdi-check-circle-outline',

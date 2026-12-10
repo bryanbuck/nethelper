@@ -21,6 +21,31 @@
 
 const { vlanIds } = require('../topology/vlan-membership');
 const { effective, portMembership, memberNames } = require('../topology/parsers/aos-cx-vlans');
+const { parseCxStp, STP_PORT_ATTRIBUTES } = require('./cx-stp');
+const { normalizePortName } = require('../topology/neighbor');
+
+// Spanning tree on the notification stream (checked on a 6300F, FL.10.16,
+// 2026-12-10): one wildcard topic per STP instance; each message carries only
+// the attributes that changed ({ port_role: "Disabled" }, then
+// { port_inconsistent: {...} }), so they are applied to the raw tables kept
+// from the last getPortState() and the port's state is worked out again.
+const STP_PORT_URI = /\/system\/stp_instances\/([^/]+)\/stp_instance_ports\/([^/?]+)/;
+
+/** The notification topic for one STP instance's port table (key as listed, e.g. "mstp,0"). */
+const stpTopic = (instance) => `/system/stp_instances/${instance}/stp_instance_ports/*?attributes=${STP_PORT_ATTRIBUTES.replace(',boundary_port', '')}`;
+
+/**
+ * Apply one STP port notification to the raw tables and return the port's
+ * state (ports/stp.js shape) or null when nothing holds it.
+ * @param {{ raw: Object }} stpContext  { raw: { "mstp,0": { "1/1/11": {...} } } }
+ */
+function applyStpValues(stpContext, instance, port, values) {
+  if (!stpContext.raw[instance]) stpContext.raw[instance] = {};
+  stpContext.raw[instance][port] = { ...(stpContext.raw[instance][port] || {}), ...values };
+  const only = Object.fromEntries(Object.entries(stpContext.raw)
+    .map(([key, table]) => [key, table[port] ? { [port]: table[port] } : {}]));
+  return parseCxStp(only).get(normalizePortName(port)) || null;
+}
 
 function decodePort(uriOrName) {
   const match = /\/system\/interfaces\/([^/?]+)/.exec(uriOrName);
@@ -217,7 +242,7 @@ function comparePorts(a, b) {
  * `resync: true` means the port/LAG layout changed and a snapshot is due.
  * @returns {{ type, updates: Array<{port, link?, poe?, operation, resync?}>, sequences: Array<{topic, seq}> }}
  */
-function parseNotification(message, vlanContext = null) {
+function parseNotification(message, vlanContext = null, stpContext = null) {
   const updates = [];
   const sequences = [];
   for (const topic of message?.data || []) {
@@ -225,8 +250,18 @@ function parseNotification(message, vlanContext = null) {
       sequences.push({ topic: topic.topicname, seq: topic.sequence_number });
     }
     for (const resource of topic.resources || []) {
-      const port = decodePort(resource.uri || '');
       const values = resource.values || {};
+      const stpMatch = STP_PORT_URI.exec(resource.uri || '');
+      if (stpMatch) {
+        const port = decodeURIComponent(stpMatch[2]);
+        if (stpContext) {
+          updates.push({
+            port, operation: resource.operation || '', stp: applyStpValues(stpContext, decodeURIComponent(stpMatch[1]), port, values),
+          });
+        }
+        continue;
+      }
+      const port = decodePort(resource.uri || '');
       const update = { port, operation: resource.operation || '' };
       const fanOut = [];
       if (/\/poe_interface$/.test(resource.uri)) {
@@ -282,6 +317,8 @@ function normalizeCounters(interfaces = {}) {
 
 module.exports = {
   VLAN_ATTRIBUTES,
+  stpTopic,
+  applyStpValues,
   decodePort,
   makeVlanContext,
   normalizePortState,

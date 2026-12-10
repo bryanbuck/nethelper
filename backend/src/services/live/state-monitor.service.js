@@ -260,8 +260,11 @@ class DeviceMonitor {
 
   /** Full snapshot; diff against what we had so missed changes become events. */
   async resync(reason) {
-    const next = await this.api.getPortState();
     const previous = [...this.ports.values()];
+    // A row without `stp` means spanning tree wasn't read this time: keep the last state.
+    const next = (await this.api.getPortState()).map((p) => (
+      'stp' in p ? p : { ...p, stp: this.ports.get(p.port)?.stp ?? null }
+    ));
     this.ports = new Map(next.map((p) => [p.port, p]));
     this.updatedAt = new Date();
     if (previous.length) {

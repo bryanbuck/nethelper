@@ -245,6 +245,37 @@ class AlertService extends EventEmitter {
     }
   }
 
+  /**
+   * Resolve a per-port rule's unresolved alerts on one device for every port
+   * not in `keepPorts` (subjects { subjectKey: deviceId, port }): the read
+   * that reports the device's ports clears the ones no longer held.
+   */
+  async clearPortsExcept(ruleKey, deviceId, keepPorts) {
+    try {
+      const keep = new Set([...keepPorts].map((port) => dedupKey(ruleKey, { subjectKey: deviceId, port })));
+      for (const [key, entry] of this.pending) {
+        if (entry.ruleKey === ruleKey && entry.deviceId === deviceId && !keep.has(key)) this.cancelPending(key);
+      }
+      const open = await getPrisma().alert.findMany({
+        where: { rule: ruleKey, deviceId, status: UNRESOLVED },
+        select: { id: true, openKey: true },
+      });
+      const ids = open.filter((a) => !keep.has(a.openKey)).map((a) => a.id);
+      if (!ids.length) return 0;
+      await getPrisma().alert.updateMany({
+        where: { id: { in: ids } },
+        data: { ...RESOLVE(), resolvedBy: 'auto' },
+      });
+      const alerts = await this.findByIds(ids);
+      await this.emitUpdated(alerts);
+      this.notify('resolved', alerts);
+      return ids.length;
+    } catch (error) {
+      logger.warn(`Alert clear of ${ruleKey} on device ${deviceId} failed: ${error.message}`);
+      return 0;
+    }
+  }
+
   /** Drop pending (still settling) raises for a device, e.g. before a merge deletes it. */
   forgetDevice(deviceId, ruleKeys = null) {
     for (const [key, entry] of this.pending) {

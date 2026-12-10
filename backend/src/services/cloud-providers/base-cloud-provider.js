@@ -231,6 +231,18 @@ class BaseCloudProvider {
   }
 
   /**
+   * Port Identity: spanning-tree state per switch port, one bulk answer the
+   * collector shares across a run (capability 'port-stp').
+   * @returns {Promise<Map<string, { ports: Map, readAt: Date }>>} switch serial (or
+   *   normalized MAC, where the cloud keys ports by MAC) ->
+   *   ports (services/ports/stp.js shape); a switch left out was not read, so
+   *   its stored state is kept
+   */
+  async listPortStp() {
+    this.unsupported('port-stp');
+  }
+
+  /**
    * Alarms the cloud raised since `since`, for the read-only mirror
    * (services/cloud-alarm.service.js). Device-related alarms only; types
    * that only repeat what NetHelper already records (device offline/online,
@@ -284,7 +296,7 @@ class BaseCloudProvider {
 
   /**
    * Capability probe used by transport routing and the UI.
-   * @param {string} capability - 'inventory' | 'status' | 'config-backup' | 'scope-backup' | 'topology' | 'switch-vlans' | 'events' | 'address-lookup' | 'alarms' | 'wired-clients' | 'test'
+   * @param {string} capability - 'inventory' | 'status' | 'config-backup' | 'scope-backup' | 'topology' | 'switch-vlans' | 'events' | 'address-lookup' | 'alarms' | 'wired-clients' | 'port-stp' | 'test'
    * @returns {boolean}
    */
   supports(capability) { // eslint-disable-line no-unused-vars

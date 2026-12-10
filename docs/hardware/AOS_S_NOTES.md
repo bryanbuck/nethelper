@@ -36,3 +36,13 @@ Captured from the 2930F (WC.16.11) in one SSH session as an operator; fixtures i
 - `show power-over-ethernet brief` lists only PoE ports, with `PD Pwr Draw` (`0.0 W`), `PoE Port Status` (`Searching`, `Delivering`, …) and `PLC Cls`.
 - `show dhcp-snooping binding` prints its header with no rows when snooping is off or has no leases.
 - Not seen on this switch: a trunk group, a port delivering PoE, a snooping binding, a stack (`1/1` port names). Those rows follow the management guide.
+
+## Spanning tree per port (2026-12-10)
+
+MSTP, a loop cable between ports 3 and 6. Read in the Port Identity session (`parsers/aos-s-stp.js`, fixtures `aos-s-live/stp/`):
+
+- `show spanning-tree` (the CST table) has no Role column, and wraps its Edge column onto the next line. **`show spanning-tree instance ist`** has role and state on one line per port, plus `Root Inconsistent Ports :` and `Loop Inconsistent Ports :` lists above the table. NetHelper reads that one.
+- The loop's far end: `6  100/1000T  20000  128  Backup  Blocking  <bridge>`.
+- **BPDU protection** shows as state `BpduError` (the port is disabled: `show interfaces brief` says Enabled `No`). **Loop Guard** shows as state `Inconsistent`, with the port in `Loop Inconsistent Ports`.
+- With spanning tree off, the command prints `STP Enabled : No`. In RPVST mode there is no IST and the command errors: NetHelper then keeps the stored state.
+- The switch's Central record carries no STP for AOS-S (`stpPortState` null), so a Central-managed 2930F has STP only through the SSH opt-in.

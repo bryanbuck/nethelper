@@ -12,7 +12,11 @@
  *      switch's own table first, else the cloud's), enrich, then age the
  *      stored sightings (client-aging.js) and write the changes;
  *   4. a MAC now present on one edge port ends its sightings elsewhere (moved).
+ *   5. spanning tree per port (the switch's read, else its cloud's) goes on the
+ *      port summary, and guard-held ports raise `port.stp-inconsistent`
+ *      (stp-alerts.js).
  * A failed or skipped read changes no sighting; PortReadState records it.
+ * A read without spanning tree keeps the stored STP state.
  * Between runs, a port.link.down event ends that port's sightings.
  *
  * Read-only towards devices and clouds. Single-instance, like the live monitor.
@@ -34,7 +38,35 @@ const {
   classifyPorts, presenceObservations, enrich, linkStates,
 } = require('./client-merge');
 const aging = require('./client-aging');
+const stpAlerts = require('./stp-alerts');
 const logger = require('../../utils/logger');
+
+/**
+ * Put spanning-tree state on the port summary (mutates `summary`). The
+ * switch's own read wins; a cloud's answer (Mist port stats, Central's
+ * interfaces list) counts when the switch's read had none; when neither read
+ * spanning tree this time, the state stored by the last read of this source
+ * is kept (a failed read changes nothing). A port spanning tree holds that
+ * the read listed nowhere else (an uplink with no MACs) gets an entry.
+ * @returns {Map|null} the ports read this time, or null when not read
+ */
+function applyStp(summary, { read, previous, uplinkPorts = new Set() }) {
+  const entry = (key, label) => {
+    if (!summary[key]) summary[key] = { label: label || key, macCount: 0, uplink: uplinkPorts.has(key) };
+    return summary[key];
+  };
+  const fresh = read.direct?.stp instanceof Map ? read.direct.stp
+    : read.cloudStp instanceof Map ? read.cloudStp
+      : null;
+  if (fresh) {
+    for (const [key, stp] of fresh) entry(key).stp = stp;
+    return fresh;
+  }
+  for (const [key, value] of Object.entries(previous || {})) {
+    if (value?.stp) entry(key, value.label).stp = value.stp;
+  }
+  return null;
+}
 
 const num = (value, fallback) => {
   const n = Number(value);
@@ -197,8 +229,35 @@ class PortClientService {
   }
 
   /**
+   * The cloud's spanning-tree state for one switch (capability 'port-stp'),
+   * read once per integration per run: a Map of ports, or null when the
+   * cloud has none for it (not read; the stored state is kept). Never throws.
+   */
+  async cloudStpFor(device, run) {
+    if (device.managementMode !== 'cloud' || (!device.serial && !device.macAddress)) return null;
+    try {
+      const provider = await CloudProviderFactory.forDevice(device);
+      if (!provider.supports('port-stp')) return null;
+      const key = provider.integration.id;
+      if (!run.stp) run.stp = new Map();
+      if (!run.stp.has(key)) run.stp.set(key, provider.listPortStp().catch((error) => {
+        logger.warn(`port-clients: ${provider.label} spanning-tree read failed: ${error.message}`);
+        return new Map();
+      }));
+      // Keyed by serial (Central) or switch MAC (Mist).
+      const answer = await run.stp.get(key);
+      const entry = (device.serial && answer.get(device.serial)) || answer.get(normalizeMac(device.macAddress));
+      return entry?.ports instanceof Map ? entry.ports : null;
+    } catch (error) {
+      logger.debug(`port-clients: no cloud spanning tree for ${device.name}: ${error.message}`);
+      return null;
+    }
+  }
+
+  /**
    * Read one switch. Never writes.
-   * @returns {{ direct: {observations, infraPorts, arp, ifaces, poe, bindings}|null, cloud: Object[]|null,
+   * @returns {{ direct: {observations, infraPorts, arp, ifaces, poe, stp?, bindings}|null, cloud: Object[]|null,
+   *   cloudStp?: Map|null,
    *   source: 'device-rest'|'ssh'|'cloud', label, errors: { [source]: string }, notes: { [source]: string },
    *   directWarning?: string }}
    * @throws {ReadSkip} when nothing could be read
@@ -225,6 +284,7 @@ class PortClientService {
           const cloud = await this.cloudFor(device, run);
           if (cloud) {
             out.cloud = cloud.list;
+            out.cloudStp = await this.cloudStpFor(device, run);
             if (!out.direct) {
               out.source = 'cloud';
               out.label = cloud.label;
@@ -304,10 +364,14 @@ class PortClientService {
   async applyDevice(device, read, ctx) {
     const prisma = getPrisma();
     const { now } = ctx;
-    const [links, notes, existing] = await Promise.all([
+    const [links, notes, existing, previous] = await Promise.all([
       prisma.deviceLink.findMany({ where: { deviceId: device.id, active: true } }),
       prisma.portNote.findMany({ where: { deviceId: device.id } }),
       prisma.portClient.findMany({ where: { deviceId: device.id } }),
+      prisma.portReadState.findUnique({
+        where: { deviceId_source: { deviceId: device.id, source: read.source } },
+        select: { portSummary: true },
+      }),
     ]);
 
     const raw = presenceObservations({ direct: read.direct, cloud: read.cloud });
@@ -330,10 +394,8 @@ class PortClientService {
     for (const [key, poe] of read.direct?.poe || []) {
       if (summary[key] && (poe.status === 'delivering' || poe.status === 'fault')) summary[key].poe = poe;
     }
-    // Spanning tree holding a port (AOS-CX): blocked while up, or inconsistent.
-    for (const [key, stp] of read.direct?.stp || []) {
-      if (summary[key]) summary[key].stp = stp;
-    }
+    // Spanning tree holding a port: blocked while up, or inconsistent.
+    const stp = applyStp(summary, { read, previous: previous?.portSummary, uplinkPorts });
 
     const staticPorts = new Set(notes.filter((n) => n.kind === 'static').map((n) => n.port));
     const byPort = new Map();
@@ -387,6 +449,8 @@ class PortClientService {
       changed,
       clients: clients.length,
       present: clients.map((c) => ({ mac: c.mac, port: c.port })),
+      stp,
+      summary,
     };
   }
 
@@ -479,6 +543,8 @@ class PortClientService {
       }
       try {
         const r = await this.applyDevice(device, read, { now, inventoryByMac, arpByMac });
+        // Spanning tree read this time: open/clear the guard-held port alerts.
+        await stpAlerts.reconcile(device, r.stp, r.summary);
         for (const p of r.present) {
           if (!placements.has(p.mac)) placements.set(p.mac, []);
           placements.get(p.mac).push({ deviceId: device.id, port: p.port });
@@ -570,3 +636,4 @@ module.exports.ReadSkip = ReadSkip;
 module.exports.clientSourcePlan = clientSourcePlan;
 module.exports.fleetAddresses = fleetAddresses;
 module.exports.liveArp = liveArp;
+module.exports.applyStp = applyStp;

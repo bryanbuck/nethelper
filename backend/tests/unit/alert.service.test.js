@@ -258,6 +258,18 @@ test('clearExcept resolves a rule\'s alerts for subjects no longer reporting, an
   expect(alerts.pending.has('sync.failed:int-gone')).toBe(false);
 });
 
+test('clearPortsExcept resolves one device\'s per-port alerts for ports no longer held', async () => {
+  const held = (deviceId, port) => ({ subjectKey: deviceId, deviceId, port, title: 't', message: 'm' });
+  await alerts.raise('port.stp-inconsistent', held('d1', '1/1/2'));
+  await alerts.raise('port.stp-inconsistent', held('d1', '1/1/3'));
+  await alerts.raise('port.stp-inconsistent', held('d2', '1/1/2'));
+
+  expect(await alerts.clearPortsExcept('port.stp-inconsistent', 'd1', ['1/1/3'])).toBe(1);
+  expect(mockAlerts.filter((x) => x.status !== 'resolved').map((x) => x.openKey))
+    .toEqual(['port.stp-inconsistent:d1:1/1/3', 'port.stp-inconsistent:d2:1/1/2']);
+  expect(await alerts.clearPortsExcept('port.stp-inconsistent', 'd1', [])).toBe(1);
+});
+
 test('mergeDevices resolves the sources\' open alerts and moves their history', async () => {
   await alerts.raise('device.offline', offline());
   await alerts.mergeDevices(mockPrisma, ['d1'], 'target');

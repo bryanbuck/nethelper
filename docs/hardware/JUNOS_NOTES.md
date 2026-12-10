@@ -24,6 +24,15 @@ Six RPCs in one NETCONF session, about a second in total; parser `services/ports
 - **The SSH fallback returns the same XML.** `show ethernet-switching table | display xml` (and the other five) print the same elements, indented, inside `<rpc-reply>` with a `<cli><banner>` at the end. One parser reads both. The same account could open the CLI over SSH.
 - Not seen on this switch: an aggregated Ethernet bundle (`ae-bundle-name`), a port delivering PoE, a binding row, and the older non-ELS element names. Those follow Juniper's documentation.
 
+## Spanning tree per port (2026-12-10)
+
+RSTP (Mist's default), a loop cable between ge-0/0/6 and ge-0/0/7. A seventh RPC in the same session, `<get-stp-interface-information/>` (`show spanning-tree interface | display xml` over SSH, same XML), parsed by `parsers/junos-stp.js`, fixtures `junos-live/stp/`:
+
+- One `stp-instance` per instance, `stp-interface-entry` per port: `interface-name`, `port-state` (`FWD`/`BLK`), `port-role` (`DESG`/`ROOT`/`ALT`/`BKUP`/`DIS`). The loop's far end is `BLK`, `BKUP`.
+- **BPDU protection** (Mist's port profile with BPDU guard: `rstp bpdu-block-on-edge` on an edge port) shows inside the role: `<port-role>DIS (Bpdu-Incon)</port-role>`, state `BLK`. The detail form says `Disabled (Bpdu-Inconsistent)`. A plain down port is `DIS` with no reason.
+- `get-ethernet-switching-interface-details` also has a per-VLAN `l2iff-interface-vlan-member-stp-state` (`Forwarding`/`Discarding`); not needed.
+- The same NETCONF login as the client tables runs it.
+
 ## NETCONF turned off (2026-11-29)
 
 Same switch, after `delete system services netconf`: port 830 refuses the connection (`ECONNREFUSED`) at once. NetHelper had expected the other signal, SSH on port 22 accepting the login and refusing the `netconf` subsystem, so it took the refusal for an unreachable switch and never fell back to the SSH CLI (Port Identity, polls, topology), and the config backup reported a NETCONF failure instead of "not enabled". `NetconfClient.connect()` now treats a refused NETCONF port (any port but 22) as `NETCONF_UNAVAILABLE`, the code every caller already falls back on. A refused port 22, or an unreachable host, is still a failure.

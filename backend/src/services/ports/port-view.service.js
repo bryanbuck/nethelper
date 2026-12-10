@@ -16,6 +16,7 @@ const { normalizePortName } = require('../topology/neighbor');
 const { findPort } = require('../topology/vlan-membership');
 const aging = require('./client-aging');
 const portClientService = require('./port-client.service');
+const { alarmPorts } = require('./alarm-ports');
 const { clientSourcePlan } = require('./client-sources');
 const CloudProviderFactory = require('../cloud-providers/cloud-provider-factory');
 const watchedDevices = require('../watched-device.service');
@@ -99,19 +100,6 @@ function sortClients(a, b) {
   return liveA ? t(b.lastSeen) - t(a.lastSeen) : t(b.goneAt) - t(a.goneAt);
 }
 
-// "port 1/1/25", "interface ge-0/0/3", "ports 24": the port a cloud alarm's
-// summary names (Central: "Switch X port 1/1/25 is blocked by STP …").
-const ALARM_PORT = /\b(?:port|interface)s?\s+((?:[A-Za-z]{1,20}-?)?\d+(?:\/\d+)*)\b/gi;
-
-/** Port keys a cloud alarm names in its summary or name. */
-function alarmPorts(alarm) {
-  const keys = new Set();
-  for (const text of [alarm.summary, alarm.name]) {
-    for (const m of String(text || '').matchAll(ALARM_PORT)) keys.add(normalizePortName(m[1]));
-  }
-  return keys;
-}
-
 class PortViewService {
   async loadDevice(deviceId) {
     const device = await getPrisma().device.findUnique({
@@ -168,7 +156,7 @@ class PortViewService {
       prisma.cloudAlarm.findMany({
         where: { deviceId, status: 'active' },
         select: {
-          id: true, name: true, severity: true, summary: true, provider: true, raisedAt: true,
+          id: true, name: true, severity: true, summary: true, provider: true, raisedAt: true, data: true,
         },
         orderBy: { raisedAt: 'desc' },
       }),
@@ -177,9 +165,10 @@ class PortViewService {
     // Active cloud alarms that name a port, shown on that port.
     const alarmsByPort = new Map();
     for (const alarm of alarms || []) {
+      const { data: _data, ...shown } = alarm; // data only says which port
       for (const key of alarmPorts(alarm)) {
         if (!alarmsByPort.has(key)) alarmsByPort.set(key, []);
-        alarmsByPort.get(key).push(alarm);
+        alarmsByPort.get(key).push(shown);
       }
     }
 

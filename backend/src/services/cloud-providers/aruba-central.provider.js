@@ -6,6 +6,8 @@ const { getRedis } = require('../../config/redis');
 const { detectPlatform } = require('../../utils/device-platform');
 const { parseCentralTopology } = require('../topology/parsers/central');
 const { parseCentralVlans } = require('../topology/parsers/central-vlans');
+const { parseCentralStp } = require('../ports/parsers/central-stp');
+const stpCache = require('../ports/stp-cache');
 const { normalizeMac } = require('../../utils/device-key');
 const { parseCentralWiredClients } = require('../ports/parsers/cloud-clients');
 const { debugLog, Services } = require('../../utils/debug-logger');
@@ -147,7 +149,7 @@ class ArubaCentralProvider extends BaseCloudProvider {
   }
 
   supports(capability) {
-    return ['inventory', 'status', 'test', 'scope-backup', 'topology', 'switch-vlans', 'address-lookup', 'alarms', 'wired-clients'].includes(capability);
+    return ['inventory', 'status', 'test', 'scope-backup', 'topology', 'switch-vlans', 'address-lookup', 'alarms', 'wired-clients', 'port-stp'].includes(capability);
     // NOT 'config-backup': the classic /configuration/v2 endpoint is
     // quarantined (see getDeviceConfiguration). CX configs are still backed
     // up over device REST; AOS-S over SSH.
@@ -342,8 +344,21 @@ class ArubaCentralProvider extends BaseCloudProvider {
   async getSwitchVlans(serial) {
     const base = `/network-monitoring/v1/switches/${encodeURIComponent(serial)}`;
     const interfaces = await this.listAllMonitoringItems(`${base}/interfaces`, 'switch_vlans');
+    // The same list carries spanning-tree state: kept for Port Identity
+    // (listPortStp), so it costs no call of its own.
+    const stp = parseCentralStp(interfaces);
+    if (stp) stpCache.remember(this.integration.id, serial, stp);
     const vlans = await this.listAllMonitoringItems(`${base}/vlans`, 'switch_vlans');
     return parseCentralVlans({ interfaces, vlans });
+  }
+
+  /**
+   * Spanning tree per switch port, from what the Network Map's VLAN read
+   * (getSwitchVlans) last fetched; makes no call. A switch the map hasn't
+   * read through Central since the last restart is left out.
+   */
+  async listPortStp() {
+    return stpCache.forIntegration(this.integration.id);
   }
 
   /**

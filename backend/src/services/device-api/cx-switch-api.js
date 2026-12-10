@@ -452,11 +452,15 @@ class CXSwitchAPI extends BaseDeviceAPI {
       // Non-PoE models have no poe_interface resources.
       if (error.status !== 404) throw error;
     }
-    // Spanning tree: the interface says forwarding while STP blocks it.
-    const { stp } = await this.getStpTables();
+    // Spanning tree: the interface says forwarding while STP blocks it. A
+    // failed STP read leaves `stp` off the rows, so the caller keeps what it had.
+    const { stp, stpError } = await this.getStpTables();
+    const rows = cxLive.normalizePortState(interfaces, poe, this.liveVlanContext);
+    if (stpError) return rows;
+    // The raw tables the notification stream's partial STP updates apply to.
+    this.liveStpContext = { raw: JSON.parse(JSON.stringify(stp || {})) };
     const stpPorts = cxStp.parseCxStp(stp);
-    return cxLive.normalizePortState(interfaces, poe, this.liveVlanContext)
-      .map((row) => ({ ...row, stp: stpPorts.get(normalizePortName(row.port)) || null }));
+    return rows.map((row) => ({ ...row, stp: stpPorts.get(normalizePortName(row.port)) || null }));
   }
 
   /** Current PoE draw per port, { "1/1/4": 4.24, ... }; empty on non-PoE models. */
@@ -639,7 +643,7 @@ class CXSwitchAPI extends BaseDeviceAPI {
    * @param {Function} [handlers.onError] - (error)
    * @returns {Promise<{ close: Function }>} resolves once the subscription is acknowledged
    */
-  async openNotificationStream(ports, { onUpdate, onClose, onError } = {}) {
+  async openNotificationStream(ports, handlers = {}) {
     if (!this.hasValidSession()) await this.login();
 
     const prefix = `/rest/v${this.apiVersion}`;
@@ -654,6 +658,25 @@ class CXSwitchAPI extends BaseDeviceAPI {
       )),
       `${prefix}/system/interfaces/*/poe_interface?attributes=status,pd_type`,
     ];
+    // Spanning tree, one wildcard topic per instance, so the Live tab follows a
+    // port STP blocks or a guard holds without waiting for a resync. A switch
+    // that refuses them (the whole subscribe fails) is asked again without.
+    const stpTopics = this.stpTopicsRefused ? []
+      : Object.keys(this.liveStpContext?.raw || {}).slice(0, cxStp.STP_INSTANCE_LIMIT).map((key) => `${prefix}${cxLive.stpTopic(key)}`);
+    if (!stpTopics.length) return this.subscribeNotifications(topics, handlers);
+    try {
+      return await this.subscribeNotifications([...topics, ...stpTopics], handlers);
+    } catch (error) {
+      if (!/subscribe failed/.test(error.message)) throw error;
+      this.stpTopicsRefused = true;
+      logger.warn(`CX notification: ${this.device?.name || 'switch'} refused the spanning-tree topics; live STP follows resyncs only`);
+      return this.subscribeNotifications(topics, handlers);
+    }
+  }
+
+  /** Open the notification socket and subscribe to `topics` (full names). */
+  subscribeNotifications(topics, { onUpdate, onClose, onError } = {}) {
+    const prefix = `/rest/v${this.apiVersion}`;
     const url = `${this.getBaseUrl().replace(/^https:/, 'wss:')}${prefix}/notification`;
     const headers = { Cookie: this.sessionCookie };
     if (this.csrfToken) headers['X-CSRF-Token'] = this.csrfToken;
@@ -686,9 +709,12 @@ class CXSwitchAPI extends BaseDeviceAPI {
           }
           return;
         }
-        // VLAN changes apply to the context of the latest getPortState() (a
-        // resync replaces it); the ack above is left out like the rest of its values.
-        if (message.type === 'notification') onUpdate?.(cxLive.parseNotification(message, this.liveVlanContext));
+        // VLAN and STP changes apply to the context of the latest
+        // getPortState() (a resync replaces it); the ack above is left out
+        // like the rest of its values.
+        if (message.type === 'notification') {
+          onUpdate?.(cxLive.parseNotification(message, this.liveVlanContext, this.liveStpContext));
+        }
       });
 
       ws.on('unexpected-response', (_req, res) => {

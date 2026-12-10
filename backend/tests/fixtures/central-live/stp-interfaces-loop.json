@@ -1,0 +1,313 @@
+{
+  "_note": "Central /network-monitoring/v1/switches/{serial}/interfaces items, STP fields only (6300F, FL.10.16, 2026-12-10): loop cable 1/1/10 <-> 1/1/11.",
+  "items": [
+    {
+      "name": "1/1/1",
+      "type": "System",
+      "adminStatus": "Up",
+      "operStatus": "Up",
+      "stpPortState": "Forwarding",
+      "stpPortRole": "Designated",
+      "stpPortInconsistent": null,
+      "stpInstanceId": 0,
+      "stpInstanceType": "mstp"
+    },
+    {
+      "name": "1/1/2",
+      "type": "System",
+      "adminStatus": "Up",
+      "operStatus": "Down",
+      "stpPortState": null,
+      "stpPortRole": null,
+      "stpPortInconsistent": null,
+      "stpInstanceId": 0,
+      "stpInstanceType": "mstp"
+    },
+    {
+      "name": "1/1/3",
+      "type": "System",
+      "adminStatus": "Up",
+      "operStatus": "Down",
+      "stpPortState": null,
+      "stpPortRole": null,
+      "stpPortInconsistent": null,
+      "stpInstanceId": 0,
+      "stpInstanceType": "mstp"
+    },
+    {
+      "name": "1/1/4",
+      "type": "System",
+      "adminStatus": "Up",
+      "operStatus": "Down",
+      "stpPortState": null,
+      "stpPortRole": null,
+      "stpPortInconsistent": null,
+      "stpInstanceId": 0,
+      "stpInstanceType": "mstp"
+    },
+    {
+      "name": "1/1/5",
+      "type": "System",
+      "adminStatus": "Up",
+      "operStatus": "Down",
+      "stpPortState": null,
+      "stpPortRole": null,
+      "stpPortInconsistent": null,
+      "stpInstanceId": 0,
+      "stpInstanceType": "mstp"
+    },
+    {
+      "name": "1/1/6",
+      "type": "System",
+      "adminStatus": "Up",
+      "operStatus": "Down",
+      "stpPortState": null,
+      "stpPortRole": null,
+      "stpPortInconsistent": null,
+      "stpInstanceId": 0,
+      "stpInstanceType": "mstp"
+    },
+    {
+      "name": "1/1/7",
+      "type": "System",
+      "adminStatus": "Up",
+      "operStatus": "Down",
+      "stpPortState": null,
+      "stpPortRole": null,
+      "stpPortInconsistent": null,
+      "stpInstanceId": 0,
+      "stpInstanceType": "mstp"
+    },
+    {
+      "name": "1/1/8",
+      "type": "System",
+      "adminStatus": "Up",
+      "operStatus": "Down",
+      "stpPortState": null,
+      "stpPortRole": null,
+      "stpPortInconsistent": null,
+      "stpInstanceId": 0,
+      "stpInstanceType": "mstp"
+    },
+    {
+      "name": "1/1/9",
+      "type": "System",
+      "adminStatus": "Up",
+      "operStatus": "Down",
+      "stpPortState": null,
+      "stpPortRole": null,
+      "stpPortInconsistent": null,
+      "stpInstanceId": 0,
+      "stpInstanceType": "mstp"
+    },
+    {
+      "name": "1/1/10",
+      "type": "System",
+      "adminStatus": "Up",
+      "operStatus": "Up",
+      "stpPortState": "Forwarding",
+      "stpPortRole": "Designated",
+      "stpPortInconsistent": null,
+      "stpInstanceId": 0,
+      "stpInstanceType": "mstp"
+    },
+    {
+      "name": "1/1/11",
+      "type": "System",
+      "adminStatus": "Up",
+      "operStatus": "Up",
+      "stpPortState": "Blocking",
+      "stpPortRole": "Backup",
+      "stpPortInconsistent": null,
+      "stpInstanceId": 0,
+      "stpInstanceType": "mstp"
+    },
+    {
+      "name": "1/1/12",
+      "type": "System",
+      "adminStatus": "Up",
+      "operStatus": "Down",
+      "stpPortState": null,
+      "stpPortRole": null,
+      "stpPortInconsistent": null,
+      "stpInstanceId": 0,
+      "stpInstanceType": "mstp"
+    },
+    {
+      "name": "1/1/13",
+      "type": "System",
+      "adminStatus": "Up",
+      "operStatus": "Down",
+      "stpPortState": null,
+      "stpPortRole": null,
+      "stpPortInconsistent": null,
+      "stpInstanceId": 0,
+      "stpInstanceType": "mstp"
+    },
+    {
+      "name": "1/1/14",
+      "type": "System",
+      "adminStatus": "Up",
+      "operStatus": "Down",
+      "stpPortState": null,
+      "stpPortRole": null,
+      "stpPortInconsistent": null,
+      "stpInstanceId": 0,
+      "stpInstanceType": "mstp"
+    },
+    {
+      "name": "1/1/15",
+      "type": "System",
+      "adminStatus": "Down",
+      "operStatus": "Down",
+      "stpPortState": null,
+      "stpPortRole": null,
+      "stpPortInconsistent": null,
+      "stpInstanceId": 0,
+      "stpInstanceType": "mstp"
+    },
+    {
+      "name": "1/1/16",
+      "type": "System",
+      "adminStatus": "Up",
+      "operStatus": "Down",
+      "stpPortState": null,
+      "stpPortRole": null,
+      "stpPortInconsistent": null,
+      "stpInstanceId": 0,
+      "stpInstanceType": "mstp"
+    },
+    {
+      "name": "1/1/17",
+      "type": "System",
+      "adminStatus": "Up",
+      "operStatus": "Down",
+      "stpPortState": null,
+      "stpPortRole": null,
+      "stpPortInconsistent": null,
+      "stpInstanceId": 0,
+      "stpInstanceType": "mstp"
+    },
+    {
+      "name": "1/1/18",
+      "type": "System",
+      "adminStatus": "Up",
+      "operStatus": "Down",
+      "stpPortState": null,
+      "stpPortRole": null,
+      "stpPortInconsistent": null,
+      "stpInstanceId": 0,
+      "stpInstanceType": "mstp"
+    },
+    {
+      "name": "1/1/19",
+      "type": "System",
+      "adminStatus": "Up",
+      "operStatus": "Down",
+      "stpPortState": null,
+      "stpPortRole": null,
+      "stpPortInconsistent": null,
+      "stpInstanceId": 0,
+      "stpInstanceType": "mstp"
+    },
+    {
+      "name": "1/1/20",
+      "type": "System",
+      "adminStatus": "Up",
+      "operStatus": "Down",
+      "stpPortState": null,
+      "stpPortRole": null,
+      "stpPortInconsistent": null,
+      "stpInstanceId": 0,
+      "stpInstanceType": "mstp"
+    },
+    {
+      "name": "1/1/21",
+      "type": "System",
+      "adminStatus": "Up",
+      "operStatus": "Down",
+      "stpPortState": null,
+      "stpPortRole": null,
+      "stpPortInconsistent": null,
+      "stpInstanceId": 0,
+      "stpInstanceType": "mstp"
+    },
+    {
+      "name": "1/1/22",
+      "type": "System",
+      "adminStatus": "Up",
+      "operStatus": "Down",
+      "stpPortState": null,
+      "stpPortRole": null,
+      "stpPortInconsistent": null,
+      "stpInstanceId": 0,
+      "stpInstanceType": "mstp"
+    },
+    {
+      "name": "1/1/23",
+      "type": "System",
+      "adminStatus": "Up",
+      "operStatus": "Down",
+      "stpPortState": null,
+      "stpPortRole": null,
+      "stpPortInconsistent": null,
+      "stpInstanceId": 0,
+      "stpInstanceType": "mstp"
+    },
+    {
+      "name": "1/1/24",
+      "type": "System",
+      "adminStatus": "Up",
+      "operStatus": "Down",
+      "stpPortState": null,
+      "stpPortRole": null,
+      "stpPortInconsistent": null,
+      "stpInstanceId": null,
+      "stpInstanceType": null
+    },
+    {
+      "name": "1/1/25",
+      "type": "System",
+      "adminStatus": "Up",
+      "operStatus": "Down",
+      "stpPortState": null,
+      "stpPortRole": null,
+      "stpPortInconsistent": null,
+      "stpInstanceId": 0,
+      "stpInstanceType": "mstp"
+    },
+    {
+      "name": "1/1/26",
+      "type": "System",
+      "adminStatus": "Up",
+      "operStatus": "Down",
+      "stpPortState": null,
+      "stpPortRole": null,
+      "stpPortInconsistent": null,
+      "stpInstanceId": 0,
+      "stpInstanceType": "mstp"
+    },
+    {
+      "name": "1/1/27",
+      "type": "System",
+      "adminStatus": "Up",
+      "operStatus": "Down",
+      "stpPortState": null,
+      "stpPortRole": null,
+      "stpPortInconsistent": null,
+      "stpInstanceId": 0,
+      "stpInstanceType": "mstp"
+    },
+    {
+      "name": "1/1/28",
+      "type": "System",
+      "adminStatus": "Up",
+      "operStatus": "Down",
+      "stpPortState": null,
+      "stpPortRole": null,
+      "stpPortInconsistent": null,
+      "stpInstanceId": 0,
+      "stpInstanceType": "mstp"
+    }
+  ]
+}

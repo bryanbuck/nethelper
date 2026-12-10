@@ -48,7 +48,7 @@ export function poeChip(poe) {
   return null
 }
 
-// Why spanning tree holds a port inconsistent (backend device-api/cx-stp.js labels).
+// Why spanning tree holds a port inconsistent (backend services/ports/stp.js labels; parity-tested).
 export const STP_REASONS = {
   'Root Guard': 'the device on this port claims a better spanning-tree root than the network has',
   'Loop Guard': 'BPDUs stopped arriving on a port that expects them',
@@ -58,7 +58,7 @@ export const STP_REASONS = {
 }
 
 /**
- * The spanning-tree chip for a port the switch blocks while it is up (AOS-CX),
+ * The spanning-tree chip for a port spanning tree blocks while it is up,
  * from the Ports view's `stp` ({ state, role, inconsistent[], instances[] }):
  * an error when it is held inconsistent (Root Guard, Loop Guard, ...), a quiet
  * note when it is a healthy backup path; null otherwise.
@@ -80,7 +80,7 @@ export function stpChip(stp) {
       label: 'STP backup path',
       color: 'info',
       icon: 'mdi-lan-pending',
-      title: `Spanning tree holds this port in reserve (role ${stp.role || 'unknown'}); traffic takes another link. Normal on a redundant link.`
+      title: `Spanning tree holds this port in reserve${stp.role ? ` (role ${stp.role})` : ''}; traffic takes another link. Normal on a redundant link.`
     }
   }
   return null

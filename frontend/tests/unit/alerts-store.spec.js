@@ -99,4 +99,11 @@ describe('alertLink', () => {
     expect(alertLink({ rule: 'backup.failed', deviceId: null })).toEqual({ path: '/devices/backups' })
     expect(alertLink({ rule: 'sync.failed', deviceId: null })).toEqual({ path: '/settings' })
   })
+
+  test('port rules open the device Ports tab on that port', () => {
+    expect(alertLink({ rule: 'port.stp-inconsistent', deviceId: 'd1', port: '1/1/25' }))
+      .toEqual({ path: '/devices/d1', query: { tab: 'ports', port: '1/1/25' } })
+    expect(alertLink({ rule: 'port.stp-inconsistent', deviceId: 'd1' }))
+      .toEqual({ path: '/devices/d1', query: { tab: 'ports' } })
+  })
 })
