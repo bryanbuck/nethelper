@@ -45,7 +45,10 @@
           <td data-label="Expires" class="text-no-wrap">
             <span :class="expiryInfo(token).color && `text-${expiryInfo(token).color}`">{{ expiryInfo(token).text }}</span>
           </td>
-          <td data-label="Last used" class="text-no-wrap">{{ token.lastUsedAt ? timeAgo(token.lastUsedAt) : 'Never' }}</td>
+          <td data-label="Last used" class="text-no-wrap">
+            {{ token.lastUsedAt ? timeAgo(token.lastUsedAt) : 'Never' }}
+            <div v-if="token.lastUsedIp" class="text-caption text-medium-emphasis">from {{ token.lastUsedIp }}</div>
+          </td>
           <td class="text-right">
             <v-btn icon="mdi-delete" variant="text" size="small" color="error" :aria-label="`Revoke ${token.name}`" @click="revokeTarget = token" />
           </td>
@@ -89,7 +92,10 @@
             <td data-label="Expires" class="text-no-wrap">
               <span :class="expiryInfo(token).color && `text-${expiryInfo(token).color}`">{{ expiryInfo(token).text }}</span>
             </td>
-            <td data-label="Last used" class="text-no-wrap">{{ token.lastUsedAt ? timeAgo(token.lastUsedAt) : 'Never' }}</td>
+            <td data-label="Last used" class="text-no-wrap">
+              {{ token.lastUsedAt ? timeAgo(token.lastUsedAt) : 'Never' }}
+              <div v-if="token.lastUsedIp" class="text-caption text-medium-emphasis">from {{ token.lastUsedIp }}</div>
+            </td>
             <td class="text-right text-no-wrap">
               <v-btn icon="mdi-pencil" variant="text" size="small" :aria-label="`Change what ${token.name} may read`" @click="openClasses(token)" />
               <v-btn icon="mdi-delete" variant="text" size="small" color="error" :aria-label="`Revoke ${token.name}`" @click="revokeTarget = token" />
@@ -182,6 +188,21 @@
             append-inner-icon="mdi-content-copy"
             @click:append-inner="copyToken"
           />
+          <div class="text-subtitle-2 mt-5 mb-1">Add it to your AI assistant</div>
+          <p class="text-body-2 text-medium-emphasis mb-2">
+            NetHelper's MCP server is <span class="font-mono">{{ endpoint }}</span>. The address your assistant uses must
+            reach this NetHelper; see the MCP setup guide in the docs.
+          </p>
+          <v-expansion-panels variant="accordion">
+            <v-expansion-panel v-for="item in setup" :key="item.key" :title="item.title">
+              <v-expansion-panel-text>
+                <pre class="setup-snippet font-mono text-body-2">{{ item.text }}</pre>
+                <v-btn size="small" variant="text" prepend-icon="mdi-content-copy" class="mt-1" @click="copyText(item.text)">
+                  Copy
+                </v-btn>
+              </v-expansion-panel-text>
+            </v-expansion-panel>
+          </v-expansion-panels>
         </v-card-text>
         <v-card-actions>
           <v-spacer />
@@ -249,7 +270,7 @@ import { useNotificationsStore } from '@/stores/notifications'
 import { timeAgo } from '@/models/activity'
 import {
   DATA_CLASSES, SELF_SERVICE_DATA_CLASSES, DEFAULT_DATA_CLASSES, DEFAULT_EXPIRY_DAYS, EXPIRY_OPTIONS, MAX_NAME_LENGTH,
-  rolesUpTo, roleTitle, classTitle, tokenLabel, inactiveClasses, expiryInfo
+  rolesUpTo, roleTitle, classTitle, tokenLabel, inactiveClasses, expiryInfo, mcpEndpoint, mcpSetup
 } from '@/models/api-tokens'
 
 const authStore = useAuthStore()
@@ -344,14 +365,18 @@ async function create () {
   }
 }
 
-async function copyToken () {
+const endpoint = mcpEndpoint(window.location.origin)
+const setup = computed(() => (created.value ? mcpSetup(endpoint, created.value.token) : []))
+
+async function copyText (text, what = 'Copied') {
   try {
-    await navigator.clipboard.writeText(created.value.token)
-    notifications.showSuccess('Token copied')
+    await navigator.clipboard.writeText(text)
+    notifications.showSuccess(what)
   } catch {
-    notifications.showWarning('Copy failed: select the token and copy it yourself')
+    notifications.showWarning('Copy failed: select the text and copy it yourself')
   }
 }
+const copyToken = () => copyText(created.value.token, 'Token copied')
 
 // Admin: data classes
 const classesTarget = ref(null)
@@ -402,6 +427,13 @@ onMounted(() => {
 <style scoped>
 .font-mono {
   font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+}
+.setup-snippet {
+  white-space: pre-wrap;
+  word-break: break-all;
+  padding: 8px;
+  border-radius: 4px;
+  background: rgba(var(--v-theme-on-surface), 0.05);
 }
 .field-half {
   flex: 1 1 200px;

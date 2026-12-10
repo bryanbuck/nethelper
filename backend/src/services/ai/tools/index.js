@@ -5,6 +5,7 @@
 const registry = require('./registry');
 
 require('./inventory');
+require('./history');
 require('./network');
 require('./identity');
 require('./config');

@@ -8,13 +8,25 @@ const mockPrisma = {
   alert: { findMany: jest.fn(), count: jest.fn(), groupBy: jest.fn() },
   configBackup: { findFirst: jest.fn() },
   auditLog: { create: jest.fn(async ({ data }) => data) },
+  portClient: { findMany: jest.fn() },
+  deviceLink: { findMany: jest.fn() },
+  discoveryScan: { findFirst: jest.fn() },
+  discoveredDevice: { findFirst: jest.fn() },
 };
 jest.mock('../../src/config/database', () => ({ getPrisma: () => mockPrisma }));
-jest.mock('../../src/services/topology/topology.service', () => ({ getDeviceNeighbors: jest.fn() }));
+jest.mock('../../src/services/topology/topology.service', () => ({ getDeviceNeighbors: jest.fn(), getGraph: jest.fn() }));
 jest.mock('../../src/services/ports/port-view.service', () => {
   class PortError extends Error {}
-  return { search: jest.fn(), PortError };
+  return {
+    search: jest.fn(), getPorts: jest.fn(), getPort: jest.fn(), PortError,
+  };
 });
+jest.mock('../../src/services/watched-device.service', () => ({ watchedByMac: jest.fn(async () => new Map()) }));
+jest.mock('../../src/services/activity.service', () => {
+  class ActivityError extends Error {}
+  return { list: jest.fn(), ActivityError };
+});
+jest.mock('../../src/services/device-history.service', () => ({ getHistory: jest.fn() }));
 jest.mock('../../src/services/config-backup.service', () => ({ getBackupContent: jest.fn() }));
 
 const tools = require('../../src/services/ai/tools');
@@ -22,6 +34,10 @@ const { validateArgs } = require('../../src/services/ai/tools/schema');
 const topologyService = require('../../src/services/topology/topology.service');
 const portView = require('../../src/services/ports/port-view.service');
 const configBackupService = require('../../src/services/config-backup.service');
+const activityService = require('../../src/services/activity.service');
+const historyService = require('../../src/services/device-history.service');
+const watchedDevices = require('../../src/services/watched-device.service');
+const { blastRadius } = require('../../src/services/ai/tools/blast-radius');
 
 const ALL = ['inventory', 'network', 'identity', 'config'];
 const user = { id: 'u1', role: 'admin' };
@@ -34,13 +50,17 @@ const SW2 = { id: '22222222-2222-4222-8222-222222222222', name: 'edge-2', type: 
 beforeEach(() => {
   jest.clearAllMocks();
   mockPrisma.device.findMany.mockResolvedValue([]);
+  mockPrisma.portClient.findMany.mockResolvedValue([]);
+  mockPrisma.deviceLink.findMany.mockResolvedValue([]);
+  watchedDevices.watchedByMac.mockResolvedValue(new Map());
 });
 
 describe('which tools a caller sees', () => {
   test('every tool is filtered by data class and role', () => {
     const names = (acc) => tools.visibleTools(acc).map((t) => t.name).sort();
-    expect(names(access('admin'))).toEqual(['config_diff', 'device_neighbors', 'find_devices', 'fleet_summary', 'get_device', 'list_alerts', 'where_is']);
-    expect(names(access('admin', ['inventory']))).toEqual(['find_devices', 'fleet_summary', 'get_device', 'list_alerts']);
+    expect(names(access('admin'))).toEqual(['activity', 'blast_radius', 'config_diff', 'device_history', 'device_neighbors',
+      'find_devices', 'fleet_summary', 'get_device', 'list_alerts', 'port_details', 'where_is', 'who_has_address']);
+    expect(names(access('admin', ['inventory']))).toEqual(['activity', 'device_history', 'find_devices', 'fleet_summary', 'get_device', 'list_alerts']);
     expect(names(access('viewer'))).not.toContain('config_diff');
     expect(names(access('operator', ['config']))).toEqual(['config_diff']);
     expect(names(access('admin', []))).toEqual([]);
@@ -189,4 +209,198 @@ test('an unexpected failure is a generic error, audited', async () => {
   expect(error.code).toBe('FAILED');
   expect(error.message).not.toContain('db.internal');
   expect(mockPrisma.auditLog.create.mock.calls[0][0].data.changes).toMatchObject({ ok: false, error: 'FAILED', dataClass: 'inventory' });
+});
+
+describe('blast radius (pure)', () => {
+  const dev = (id, type = 'switch') => ({ id: `device:${id}`, kind: 'device', data: { name: id, type } });
+  const link = (a, ap, b, bp) => ({ source: `device:${a}`, target: b.startsWith('ghost:') ? b : `device:${b}`, sourcePort: ap, targetPort: bp });
+  const base = () => ({
+    nodes: [dev('gw', 'gateway'), dev('core'), dev('edge1'), dev('edge2'), dev('ap1', 'access_point'), dev('lonely'),
+      { id: 'ghost:phone', kind: 'ghost', data: { name: 'SEP01', guessedType: 'phone' } }],
+    edges: [link('gw', '1', 'core', '1/1/1'), link('core', '1/1/2', 'edge1', '1/1/49'), link('core', '1/1/3', 'edge2', '1/1/49'),
+      link('edge1', '1/1/2', 'ap1', 'eth0'), link('edge2', '1/1/5', 'ghost:phone', 'Port 1')],
+  });
+
+  test('a device that fails cuts off everything behind it, measured from the gateways', () => {
+    const r = blastRadius(base(), { nodeId: 'device:core' });
+    expect(r).toMatchObject({ linked: true, removedLinks: 3, basis: 'gateways', anchors: ['device:gw'] });
+    expect(r.cutOff.sort()).toEqual(['device:ap1', 'device:edge1', 'device:edge2', 'ghost:phone']);
+    expect(r.cutOff).not.toContain('device:lonely'); // no links: says nothing about dependency
+  });
+
+  test('a port that fails cuts off only what hangs off it', () => {
+    const r = blastRadius(base(), { nodeId: 'device:edge1', port: '1/1/2' });
+    expect(r).toMatchObject({ removedLinks: 1, cutOff: ['device:ap1'] });
+    expect(blastRadius(base(), { nodeId: 'device:edge1', port: '1/1/9' }).removedLinks).toBe(0);
+  });
+
+  test('a redundant path keeps devices connected', () => {
+    const g = base();
+    g.edges.push(link('gw', '2', 'edge2', '1/1/50'), link('edge1', '1/1/50', 'edge2', '1/1/51'));
+    expect(blastRadius(g, { nodeId: 'device:core' }).cutOff).toEqual([]);
+  });
+
+  test('without a gateway left, it measures from the largest piece', () => {
+    const r = blastRadius(base(), { nodeId: 'device:gw' });
+    expect(r).toMatchObject({ basis: 'largest-piece', anchors: [], cutOff: [] });
+    expect(blastRadius(base(), { nodeId: 'device:edge2', anchors: ['device:core'] }).cutOff).toEqual(['ghost:phone']);
+  });
+});
+
+describe('blast_radius tool', () => {
+  const graph = {
+    nodes: [
+      { id: 'device:gw', kind: 'device', data: { name: 'gw', type: 'gateway' } },
+      { id: `device:${SW1.id}`, kind: 'device', data: { name: 'core-1', type: 'switch' } },
+      { id: `device:${SW2.id}`, kind: 'device', data: { name: 'edge-2', type: 'switch' } },
+      { id: 'device:hidden', kind: 'device', data: { name: 'secret-sw', type: 'switch' } },
+      { id: 'ghost:x', kind: 'ghost', data: { name: 'SEP01', guessedType: 'phone' } },
+    ],
+    edges: [
+      { source: 'device:gw', target: `device:${SW1.id}`, sourcePort: '1', targetPort: '1/1/1' },
+      { source: `device:${SW1.id}`, target: `device:${SW2.id}`, sourcePort: '1/1/2', targetPort: 'Gi0/1' },
+      { source: `device:${SW1.id}`, target: 'device:hidden', sourcePort: '1/1/3', targetPort: '1' },
+      { source: `device:${SW2.id}`, target: 'ghost:x', sourcePort: 'Gi0/5', targetPort: 'Port 1' },
+    ],
+  };
+
+  test('names cut-off devices in scope, counts the rest, and counts clients and watched devices', async () => {
+    topologyService.getGraph.mockResolvedValue(graph);
+    mockPrisma.device.findMany
+      .mockResolvedValueOnce([{ id: SW1.id }, { id: SW2.id }]) // resolveScope
+      .mockResolvedValueOnce([SW1]); // resolveDevice
+    mockPrisma.portClient.findMany.mockResolvedValue([{ mac: 'aa:aa:aa:aa:aa:01' }, { mac: 'aa:aa:aa:aa:aa:02' }]);
+    watchedDevices.watchedByMac.mockResolvedValue(new Map([
+      ['aa:aa:aa:aa:aa:01', { id: SW2.id, name: 'printer' }],
+      ['aa:aa:aa:aa:aa:02', { id: 'w-out', name: 'other' }],
+    ]));
+    const r = await call('blast_radius', { device: 'core-1' }, access('viewer', ALL, { groupIds: ['g1'] }));
+    expect(r.cutOff.devices).toEqual([{ id: SW2.id, name: 'edge-2', type: 'switch' }]);
+    expect(r.cutOff.devicesOutsideScope).toBe(1);
+    expect(r.cutOff.unmanagedNeighbors).toBe(1); // a count only, for a scoped caller
+    expect(r.cutOff.wiredClients).toBe(2);
+    expect(r.cutOff.watchedDevices).toEqual([{ id: SW2.id, name: 'printer' }]);
+    expect(r.measuredFrom).toEqual([{ outsideScope: true }]);
+    expect(mockPrisma.portClient.findMany.mock.calls[0][0].where).toEqual({
+      state: { not: 'gone' }, OR: [{ deviceId: { in: [SW2.id] } }, { deviceId: SW1.id }],
+    });
+  });
+
+  test('a port with no collected link is not found', async () => {
+    topologyService.getGraph.mockResolvedValue(graph);
+    mockPrisma.device.findMany.mockResolvedValueOnce([SW1]);
+    const error = await call('blast_radius', { device: 'core-1', port: '1/1/40' }).catch((e) => e);
+    expect(error.code).toBe('NOT_FOUND');
+  });
+});
+
+describe('who_has_address', () => {
+  test('refuses what is neither an IP nor a MAC', async () => {
+    const error = await call('who_has_address', { address: 'printer' }).catch((e) => e);
+    expect(error.code).toBe('INVALID_ARGUMENTS');
+  });
+
+  test('two MACs on one IP is a conflict; discovery is only for an unscoped caller', async () => {
+    const at = new Date('2026-12-10T10:00:00Z');
+    mockPrisma.portClient.findMany.mockResolvedValue([
+      { device: { id: SW1.id, name: 'core-1' }, port: '1/1/5', portLabel: '1/1/5', mac: 'aa:aa:aa:aa:aa:01', ip: '10.0.0.50', state: 'present', lastSeen: at },
+      { device: { id: SW1.id, name: 'core-1' }, port: '1/1/6', portLabel: '1/1/6', mac: 'aa:aa:aa:aa:aa:02', ip: '10.0.0.50', state: 'present', lastSeen: at },
+    ]);
+    mockPrisma.discoveryScan.findFirst.mockResolvedValue({ id: 's1', completedAt: at });
+    mockPrisma.discoveredDevice.findFirst.mockResolvedValue({ ipAddress: '10.0.0.50', macAddress: 'AA-AA-AA-AA-AA-01', vendor: 'Acme' });
+    const r = await call('who_has_address', { address: '10.0.0.50' });
+    expect(r.conflict).toMatch(/2 different MACs/);
+    expect(r.discovery).toMatchObject({ found: true, mac: 'aa:aa:aa:aa:aa:01', vendor: 'Acme' });
+
+    mockPrisma.device.findMany.mockResolvedValueOnce([{ id: SW1.id }]); // resolveScope
+    const scoped = await call('who_has_address', { address: '10.0.0.50' }, access('viewer', ALL, { groupIds: ['g1'] }));
+    expect(scoped.discovery).toBeUndefined();
+    expect(mockPrisma.portClient.findMany.mock.calls[1][0].where).toEqual({ deviceId: { in: [SW1.id] }, ip: '10.0.0.50' });
+  });
+
+  test('a MAC in any notation is looked up normalized', async () => {
+    await call('who_has_address', { address: 'AABB.CCDD.EEFF' });
+    expect(mockPrisma.portClient.findMany.mock.calls[0][0].where).toEqual({ mac: 'aa:bb:cc:dd:ee:ff' });
+  });
+});
+
+describe('port_details', () => {
+  const port = {
+    port: '1/1/5', label: '1/1/5', description: 'desk 12', linkUp: true, kind: 'access', uplink: false, macCount: 1,
+    poe: null, stp: null, vlan: { mode: 'access', untagged: 20 }, cloudAlarms: [],
+    note: { label: 'Desk 12', location: 'Floor 2', owner: 'Pat', notes: 'call first', kind: null },
+    expected: null, goneCount: 1,
+    clients: [{ mac: 'aa:aa:aa:aa:aa:01', ip: '10.0.0.50', hostname: 'pc-12', state: 'present', lastSeen: new Date() }],
+    neighbors: [{ sysName: 'other-sw', portId: '1', device: { id: SW2.id, name: 'edge-2' } }],
+  };
+  const view = { lastSuccessAt: null, reads: [], ports: [port], port };
+
+  test('clients and owners need the identity class; out-of-scope neighbors are names only', async () => {
+    portView.getPort.mockResolvedValue(view);
+    mockPrisma.device.findMany.mockResolvedValueOnce([{ id: SW1.id }]).mockResolvedValueOnce([SW1]);
+    const r = await call('port_details', { device: 'core-1', port: '1/1/5' }, access('viewer', ['network'], { groupIds: ['g1'] }));
+    expect(r.port.clients).toBeUndefined();
+    expect(r.port).toMatchObject({ clientsPresent: 1, clientsGone: 1, note: { label: 'Desk 12', location: 'Floor 2' } });
+    expect(r.port.note.owner).toBeUndefined();
+    expect(r.port.neighbors[0]).toMatchObject({ name: 'other-sw', device: null });
+
+    mockPrisma.device.findMany.mockResolvedValueOnce([SW1]);
+    const full = await call('port_details', { device: 'core-1', port: '1/1/5' });
+    expect(full.port.clients[0]).toMatchObject({ mac: 'aa:aa:aa:aa:aa:01', hostname: 'pc-12' });
+    expect(full.port.note.owner).toBe('Pat');
+    expect(full.port.neighbors[0].device).toEqual({ id: SW2.id, name: 'edge-2' });
+  });
+
+  test('without a port, one line per port with counts', async () => {
+    portView.getPorts.mockResolvedValue(view);
+    mockPrisma.device.findMany.mockResolvedValueOnce([SW1]);
+    const r = await call('port_details', { device: 'core-1' });
+    expect(r.ports).toEqual([expect.objectContaining({ port: '1/1/5', clients: 1, neighbors: ['other-sw'], noteLabel: 'Desk 12' })]);
+  });
+});
+
+describe('activity and device_history', () => {
+  test('a scoped caller reads only its devices, and nested references outside it are masked', async () => {
+    activityService.list.mockResolvedValue({
+      items: [{
+        id: 'event:1', kind: 'event', type: 'connection.moved', deviceId: SW1.id, device: { id: SW1.id, name: 'core-1' },
+        data: { from: { deviceId: 'out', name: 'secret-sw', port: '1' }, to: { deviceId: SW1.id, name: 'core-1', port: '2' } },
+      }],
+      nextBefore: null,
+      categories: ['watched'],
+    });
+    mockPrisma.device.findMany.mockResolvedValueOnce([{ id: SW1.id }]);
+    const r = await call('activity', { categories: ['watched'] }, access('viewer', ['inventory'], { groupIds: ['g1'] }));
+    expect(activityService.list).toHaveBeenCalledWith(expect.objectContaining({ deviceIds: [SW1.id], categories: ['watched'] }));
+    expect(r.items[0].data).toEqual({ from: { outsideScope: true }, to: { deviceId: SW1.id, name: 'core-1', port: '2' } });
+  });
+
+  test('port events need the network class', async () => {
+    const error = await call('activity', { categories: ['port'] }, access('viewer', ['inventory'])).catch((e) => e);
+    expect(error.code).toBe('INVALID_ARGUMENTS');
+  });
+
+  test('device_history keeps the newest segments and names the backup a change is measured from', async () => {
+    const t = (h) => new Date(Date.UTC(2026, 11, 10, h));
+    const segments = Array.from({ length: 120 }, (_, i) => ({ state: i % 2 ? 'online' : 'offline', from: t(0), to: t(1) }));
+    historyService.getHistory.mockResolvedValue({
+      from: t(0),
+      to: t(23),
+      availability: { uptimePct: 99 },
+      lanes: [{ key: 'ping', label: 'Ping from NetHelper', segments, events: [{ data: { anything: 1 } }] }],
+      markers: [{
+        kind: 'backup', at: t(5), id: 'b2', status: 'success', trigger: 'scheduled', changed: true, changedSinceId: 'b1',
+      }, { kind: 'restart', at: t(6), source: 'cloud' }],
+    });
+    mockPrisma.device.findMany.mockResolvedValueOnce([SW1]);
+    const r = await call('device_history', { device: 'core-1', range: '7d' });
+    expect(historyService.getHistory).toHaveBeenCalledWith(SW1.id, { range: '7d' });
+    expect(r.lanes[0].segments).toHaveLength(100);
+    expect(r.lanes[0].olderSegmentsOmitted).toBe(20);
+    expect(r.lanes[0].events).toBeUndefined();
+    expect(r.markers).toEqual([
+      { kind: 'backup', at: t(5), backupId: 'b2', status: 'success', changed: true, changedSinceBackupId: 'b1' },
+      { kind: 'restart', at: t(6) },
+    ]);
+  });
 });

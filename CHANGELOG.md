@@ -2,6 +2,11 @@
 
 All notable changes to NetHelper. Versions follow [Semantic Versioning](https://semver.org/); pre-1.0 releases may change behavior between minor versions.
 
+## [Unreleased]
+
+### Added
+- **Connect an AI assistant (MCP).** NetHelper runs an MCP server at `/mcp`, so Claude Code, Claude Desktop or another MCP client can answer questions from what NetHelper has collected, across every vendor and cloud: fleet status, alerts, a device's history, the Activity feed, LLDP/CDP neighbors, switch ports, what is plugged in where, who has an address, the blast radius of a device or uplink, and (when an admin allows it) config changes with every secret replaced by a fingerprint. It only reads. The assistant signs in with a personal **API token** (Settings → **API tokens**, every role): shown once, at most your own role, limited to the kinds of data you tick and optionally to some device groups, expiring within a year; the token dialog shows the setup for Claude Code and Claude Desktop. Every tool call is in the audit log. `MCP_ENABLED=false` turns it off. See [`docs/MCP.md`](docs/MCP.md).
+
 ## [0.9.1] — 2026-12-09
 
 Everything from `0.9.1-beta.1` to `0.9.1-beta.5`, summed up for an install coming from 0.9.0; the beta sections in [`CHANGELOG.md`](https://github.com/bryanbuck/nethelper/blob/master/CHANGELOG.md) keep the detail. It is still pre-1.0, so behavior may change between minor versions; automations remain experimental and Cisco Meraki is a preview. What has been tested on real equipment: [`docs/SUPPORT.md`](docs/SUPPORT.md).

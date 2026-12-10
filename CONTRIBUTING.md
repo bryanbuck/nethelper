@@ -47,6 +47,7 @@ Update the docs in the same pull request as the change; when new work replaces o
 | The rights NetHelper needs on a device, or the first-run steps | `docs/GETTING_STARTED.md` (the only copy of the device-account table) |
 | What NetHelper supports, what was tested on real equipment, or a known limitation | `docs/SUPPORT.md` (the only record of what ran on real equipment) |
 | A rule other code must follow | `docs/CONVENTIONS.md` |
+| An AI tool or MCP prompt (`backend/src/services/ai/`) | the tool table in `docs/MCP.md` |
 | Something you learned on real hardware | `docs/hardware/` |
 
 And three rules:

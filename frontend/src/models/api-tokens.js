@@ -57,3 +57,36 @@ export function expiryInfo (token, now = Date.now()) {
   const days = Math.ceil(left / DAY_MS)
   return { text: days === 1 ? 'in 1 day' : `in ${days} days`, color: days <= 7 ? 'warning' : undefined }
 }
+
+/** The MCP endpoint: same origin as the app (nginx and the Vite dev server proxy /mcp). */
+export const mcpEndpoint = (origin) => `${String(origin || '').replace(/\/+$/, '')}/mcp`
+
+/** Ways to add NetHelper to an MCP client with a token (docs/MCP.md has the rest). */
+export function mcpSetup (endpoint, token) {
+  return [
+    {
+      key: 'claude-code',
+      title: 'Claude Code',
+      text: `claude mcp add --transport http nethelper ${endpoint} --header "Authorization: Bearer ${token}"`
+    },
+    {
+      // Through the mcp-remote bridge; the header in env, so spaces survive on Windows.
+      key: 'claude-desktop',
+      title: 'Claude Desktop (claude_desktop_config.json)',
+      text: JSON.stringify({
+        mcpServers: {
+          nethelper: {
+            command: 'npx',
+            args: ['mcp-remote', endpoint, '--header', 'Authorization:${AUTH_HEADER}'],
+            env: { AUTH_HEADER: `Bearer ${token}` }
+          }
+        }
+      }, null, 2)
+    },
+    {
+      key: 'other',
+      title: 'Other clients (Streamable HTTP)',
+      text: `URL: ${endpoint}\nHeader: Authorization: Bearer ${token}`
+    }
+  ]
+}

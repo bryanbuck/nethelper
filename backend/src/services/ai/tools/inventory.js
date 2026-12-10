@@ -137,21 +137,25 @@ defineTool({
   name: 'list_alerts',
   title: 'List alerts',
   description: 'NetHelper alerts, newest activity first: conditions it detected itself (device offline, PoE fault, '
-    + 'spanning tree holding a port, backups failing, ...). Unresolved ones by default.',
+    + 'spanning tree holding a port, backups failing, ...). Unresolved ones by default; `id` fetches one alert whatever its status.',
   dataClass: 'inventory',
   minRole: 'viewer',
   inputSchema: {
     type: 'object',
     properties: {
+      id: { type: 'string', maxLength: 64, description: 'One alert by its id (ignores status)' },
       status: { type: 'string', enum: ['active', 'resolved', 'all'], default: 'active', description: 'active = open or acknowledged (default)' },
       severity: { type: 'string', enum: ['critical', 'warning', 'info'], description: 'Only this severity' },
       device: { ...DEVICE_ARG, description: 'Only alerts on this device (id, name, IP, serial or MAC)' },
       limit: limitArg(25, 100),
     },
   },
-  async run({ status, severity, device, limit }, { scope }) {
+  async run({
+    id, status, severity, device, limit,
+  }, { scope }) {
     const where = { ...alertScope(scope) };
-    if (status === 'active') where.status = UNRESOLVED;
+    if (id) where.id = id;
+    else if (status === 'active') where.status = UNRESOLVED;
     else if (status === 'resolved') where.status = 'resolved';
     if (severity) where.severity = severity;
     if (device) where.deviceId = (await resolveDevice(device, scope, { select: { id: true, name: true, ipAddress: true } })).id;

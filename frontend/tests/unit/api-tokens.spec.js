@@ -97,7 +97,24 @@ describe('api tokens: the card', () => {
       name: 'Laptop', role: 'admin', expiresInDays: 90, dataClasses: ['inventory', 'network'], deviceScope: { groupIds: ['g1'] }
     })
     expect(wrapper.vm.created.token).toBe('nh_secretvalue')
+    // The dialog offers ready-made setup for the token, against this origin's /mcp.
+    expect(wrapper.vm.endpoint).toBe(`${window.location.origin}/mcp`)
+    expect(wrapper.vm.setup[0].text).toContain('Bearer nh_secretvalue')
     expect(apiTokenService.list).toHaveBeenCalledTimes(2)
     wrapper.unmount()
+  })
+})
+
+describe('MCP setup snippets', () => {
+  it('builds the endpoint from the origin and puts the token in each snippet', async () => {
+    const { mcpEndpoint, mcpSetup } = await import('@/models/api-tokens')
+    const endpoint = mcpEndpoint('https://nethelper.example.com/')
+    expect(endpoint).toBe('https://nethelper.example.com/mcp')
+    const setup = mcpSetup(endpoint, 'nh_TOKEN')
+    expect(setup.map((s) => s.key)).toEqual(['claude-code', 'claude-desktop', 'other'])
+    expect(setup[0].text).toBe('claude mcp add --transport http nethelper https://nethelper.example.com/mcp --header "Authorization: Bearer nh_TOKEN"')
+    const desktop = JSON.parse(setup[1].text).mcpServers.nethelper
+    expect(desktop.args).toEqual(['mcp-remote', endpoint, '--header', 'Authorization:${AUTH_HEADER}'])
+    expect(desktop.env.AUTH_HEADER).toBe('Bearer nh_TOKEN')
   })
 })

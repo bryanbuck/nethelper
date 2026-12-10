@@ -58,6 +58,12 @@ export default defineConfig(({ mode }) => {
           ws: true,
           changeOrigin: true,
           secure: false
+        },
+        // The MCP server for LLM clients (like the nginx configs' /mcp block).
+        '^/mcp$': {
+          target: proxyTarget,
+          changeOrigin: true,
+          secure: false
         }
       }
     },
