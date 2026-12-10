@@ -501,6 +501,11 @@ class SystemStatusService {
       jobs: require('./run-stats').stats(),
       deviceSessions: require('../utils/device-gate').stats(),
       checks: require('./checks/check.service').stats(),
+      // Automation AI steps: tokens against the budgets (null = no provider set up).
+      ai: await read('ai', async () => {
+        const config = await require('./ai/ai-config.service').current();
+        return config ? require('./ai/usage').stats(config) : null;
+      }),
     };
   }
 

@@ -3,6 +3,7 @@ const router = express.Router();
 const settingsController = require('../controllers/settings.controller');
 const notificationChannels = require('../controllers/notification-channel.controller');
 const emailServer = require('../controllers/email-server.controller');
+const aiSettings = require('../controllers/ai-settings.controller');
 const portController = require('../controllers/port.controller');
 const monitoring = require('../controllers/monitoring.controller');
 const reports = require('../controllers/report.controller');
@@ -143,6 +144,13 @@ router.put('/monitoring', authorize('admin'), monitoring.save);
 // The time zone report days follow: every role reads, admins change.
 router.get('/reports', reports.getConfig);
 router.put('/reports', authorize('admin'), reports.saveConfig);
+
+// LLM provider for automation AI steps (admin only)
+router.get('/ai', authorize('admin'), aiSettings.get);
+router.put('/ai', authorize('admin'), aiSettings.save);
+router.delete('/ai', authorize('admin'), aiSettings.remove);
+router.post('/ai/test', authorize('admin'), aiSettings.test);
+router.get('/ai/usage', authorize('admin'), aiSettings.usage);
 
 // The mail server email channels send through (admin only; SMTP_HOST in the
 // environment takes precedence and makes these read-only).
