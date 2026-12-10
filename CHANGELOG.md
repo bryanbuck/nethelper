@@ -4,8 +4,21 @@ All notable changes to NetHelper. Versions follow [Semantic Versioning](https://
 
 ## [Unreleased]
 
+## [0.9.2-beta.1] — 2026-12-10
+
+The first beta of 0.9.2, for early testing: spanning-tree state on every switch platform, with an alert for a port a guard holds, and a preview of the MCP server that lets an AI assistant read NetHelper. Installs on 0.9.1 are not told about it (the update notice offers betas only to installs already running one).
+
 ### Added
-- **Connect an AI assistant (MCP).** NetHelper runs an MCP server at `/mcp`, so Claude Code, Claude Desktop or another MCP client can answer questions from what NetHelper has collected, across every vendor and cloud: fleet status, alerts, a device's history, the Activity feed, LLDP/CDP neighbors, switch ports, what is plugged in where, who has an address, the blast radius of a device or uplink, and (when an admin allows it) config changes with every secret replaced by a fingerprint. It only reads. The assistant signs in with a personal **API token** (Settings → **API tokens**, every role): shown once, at most your own role, limited to the kinds of data you tick and optionally to some device groups, expiring within a year; the token dialog shows the setup for Claude Code and Claude Desktop. Every tool call is in the audit log. `MCP_ENABLED=false` turns it off. See [`docs/MCP.md`](docs/MCP.md).
+- **Spanning tree on every switch platform.** 0.9.1 showed it on AOS-CX only; the Ports tab now also marks the ports spanning tree blocks on AOS-S and Cisco IOS (SSH) and Junos (NETCONF, or SSH when NETCONF is off), and reads it from Juniper Mist and Aruba Central (AOS-CX switches) for a switch its cloud manages. A port a guard holds shows **Blocked by STP** with the reason (Root Guard, Loop Guard, BPDU Guard, PVID mismatch; on Cisco IOS also a port BPDU Guard has err-disabled), a redundant link held in reserve **STP backup path**. On AOS-CX the Live tab follows spanning-tree changes as the switch pushes them. Checked on a lab switch of each platform with a loop cable and then a guard holding a port. Cisco Meraki is not read yet.
+- **Alert: Port held by spanning tree** (warning). Opens when a guard holds a switch port and resolves when it lets go, one alert per port, from each Port Identity collection (every 30 minutes by default). A backup port never alerts, and a port the cloud already raised a spanning-tree alarm for is left to that alarm. Checked opening on three switches at once and resolving once the loops were removed.
+- **Connect an AI assistant (MCP, preview).** NetHelper runs an MCP server at `/mcp`, so Claude Code, Claude Desktop or another MCP client can answer questions from what NetHelper has collected, across every vendor and cloud: fleet status, alerts, a device's history, the Activity feed, LLDP/CDP neighbors, switch ports, what is plugged in where, who has an address, the blast radius of a device or uplink, and (when an admin allows it) config changes with every secret replaced by a fingerprint. It only reads. The assistant signs in with a personal **API token** (Settings → **API tokens**, every role): shown once, at most your own role, limited to the kinds of data you tick and optionally to some device groups, expiring within a year; the token dialog shows the setup for Claude Code and Claude Desktop. Every tool call is in the audit log. What a tool returns goes to your assistant's model provider. `MCP_ENABLED=false` turns it off. So far checked with Claude Code. See [`docs/MCP.md`](docs/MCP.md).
+
+### Changed
+- A failed spanning-tree read keeps the state last read instead of clearing it, on the Ports and Live tabs alike.
+
+### Upgrading from 0.9.1
+- One database migration (API tokens), applied automatically when the backend starts. Take a backup first (Settings → App Backup → Run now). A 0.9.1 install moves to a beta only when you name it: `./install.sh --upgrade --version 0.9.2-beta.1` (Docker Compose) or `nethelper-admin upgrade --version 0.9.2-beta.1` (bare metal). See [`docs/OPERATIONS.md`](docs/OPERATIONS.md#upgrading).
+- **Bare metal**: the upgrade doesn't change your nginx site. To use the MCP server, copy the `location = /mcp` block from `deploy/nginx/nethelper.conf` into it and reload nginx. Docker Compose needs nothing.
 
 ## [0.9.1] — 2026-12-09
 
