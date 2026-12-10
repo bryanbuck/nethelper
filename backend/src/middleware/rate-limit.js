@@ -6,7 +6,8 @@
  *
  * The token is only read to pick the bucket; `authenticate` still decides
  * whether the request is allowed. An invalid or expired token counts against
- * the IP, like an anonymous request.
+ * the IP, like an anonymous request. So does an API token (nh_…): it is not a
+ * JWT, and keying it by user would take a database read before every request.
  */
 
 const jwt = require('jsonwebtoken');

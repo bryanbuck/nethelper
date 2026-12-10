@@ -26,6 +26,9 @@ Rules the code depends on that aren't obvious from reading one file. Workflow is
 ## Data and secrets
 
 - **Secrets are field-encrypted** (`utils/encryption.js`) and returned masked. A new stored secret is also added to `scripts/rotate-encryption-key.js`. A masked value keeps the stored secret only while its destination host is unchanged (`utils/url-destination.js`).
+- **API tokens (`nh_…`) are for the MCP endpoint only.** `authenticate` refuses them on the REST API, where they would bypass the token's data classes and device scope; the MCP endpoint uses `authenticateApiToken`. Only the token's SHA-256 is stored, and the token is returned once.
+- **AI tools** (`backend/src/services/ai/tools/`) are read-only and declare a data class and a minimum role. Every query filters by `ctx.scope` (a device outside it is "not found"), lists are capped, and nothing returns a credential. Config content goes through `utils/config-scrub.js`, which refuses what it has no rules for.
+- **Audit with `services/audit.service.js` `record()`**, never `auditLog.create` directly. It never throws, and `changes` never carries a secret.
 - **Never `prisma.user.delete`.** Use `deleteUserPreservingData` (`services/user-lifecycle.js`); a model with a required creator relation goes in its `OWNED_MODELS`.
 - **Email addresses** are stored trimmed and lowercased (`utils/email.js`), never through validator's `normalizeEmail()`.
 - **Migrations that rename an enum or column** need hand-written SQL (Prisma's diff drops and recreates). An index is added only with a measurement on a seeded database. Large deletes go in batches; a list of ids goes to raw SQL as one array parameter.

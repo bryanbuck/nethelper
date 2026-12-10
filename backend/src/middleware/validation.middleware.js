@@ -252,6 +252,26 @@ const validateSavedFilter = {
   ],
 };
 
+// Personal API tokens (routes/api-token.routes.js). The service checks the
+// values against the caller's role; these only check the shapes.
+const apiTokenId = param('id').isUUID().withMessage('Invalid API token ID');
+const validateApiToken = {
+  create: [
+    body('name').isString().trim().isLength({ min: 1, max: 60 }).withMessage('A name of 1 to 60 characters is required'),
+    body('role').optional().isIn(['admin', 'operator', 'viewer']).withMessage('Invalid role'),
+    body('dataClasses').optional().isArray({ min: 1 }).withMessage('dataClasses must be a non-empty list'),
+    body('deviceScope').optional({ values: 'null' }).isObject().withMessage('deviceScope must be null or { groupIds }'),
+    body('expiresInDays').optional().isInt({ min: 1, max: 365 }).withMessage('Tokens expire after 1 to 365 days'),
+    handleValidationErrors,
+  ],
+  setDataClasses: [
+    apiTokenId,
+    body('dataClasses').isArray({ min: 1 }).withMessage('dataClasses must be a non-empty list'),
+    handleValidationErrors,
+  ],
+  revoke: [apiTokenId, handleValidationErrors],
+};
+
 // Port Identity (routes under /devices/:deviceId/ports, /devices/ports/search).
 // A port name arrives URL-encoded (1%2F1%2F4) and is decoded by Express.
 const portParam = param('port').isString().trim().isLength({ min: 1, max: 64 }).withMessage('Invalid port')
@@ -543,6 +563,7 @@ module.exports = {
   validateSchedule,
   validateDeviceGroup,
   validateSavedFilter,
+  validateApiToken,
   validatePorts,
   validateApiCredential,
   validateDiscovery,

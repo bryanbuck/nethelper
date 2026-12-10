@@ -26,6 +26,7 @@ const ROUTERS = {
   activity: require('../../src/routes/activity.routes'),
   system: require('../../src/routes/system.routes'),
   'app-backups': require('../../src/routes/app-backup.routes'),
+  'api-tokens': require('../../src/routes/api-token.routes'),
 };
 
 // Reads that are still restricted, because the response carries secrets or
@@ -50,6 +51,7 @@ const RESTRICTED_READS = [
   'GET /devices/:deviceId/address-lookup',
   'GET /app-backups/',
   'GET /app-backups/:name/download',
+  'GET /api-tokens/all',
 ];
 
 // Operator-level actions that only admins may take.
@@ -93,6 +95,8 @@ const ADMIN_ONLY = [
   'POST /app-backups/remote/test',
   'GET /app-backups/:name/download',
   'DELETE /app-backups/:name',
+  'GET /api-tokens/all',
+  'PATCH /api-tokens/:id/data-classes',
 ];
 
 // Mutating routes on the caller's own records, open to every role (viewers
@@ -102,6 +106,8 @@ const SELF_SERVICE = [
   'POST /devices/saved-filters',
   'PUT /devices/saved-filters/:filterId',
   'DELETE /devices/saved-filters/:filterId',
+  'POST /api-tokens/',
+  'DELETE /api-tokens/:id',
 ];
 
 const UUID = '00000000-0000-4000-8000-000000000000';
@@ -149,7 +155,7 @@ test('the sweep found the routers', () => {
 test.each(SELF_SERVICE.map((k) => [k]))('%s is open to a viewer', async (k) => {
   const [method, path] = k.split(' ');
   const res = await call({ method, path }, viewerToken);
-  // An empty body is invalid and the UUID names no filter: 400/404, never 401/403
+  // An empty body is invalid and the UUID names no record: 400/404, never 401/403
   expect([400, 404]).toContain(res.status);
 });
 

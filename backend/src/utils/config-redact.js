@@ -59,4 +59,4 @@ function redactConfigSecrets(node) {
   return out;
 }
 
-module.exports = { redactConfigSecrets, isConfigSecretKey };
+module.exports = { redactConfigSecrets, isConfigSecretKey, fingerprint };

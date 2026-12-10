@@ -27,6 +27,10 @@
               <v-icon start>mdi-bell</v-icon>
               Alerts
             </v-tab>
+            <v-tab value="api-tokens">
+              <v-icon start>mdi-robot-outline</v-icon>
+              API tokens
+            </v-tab>
             <v-tab v-if="authStore.isAdmin" value="notifications">
               <v-icon start>mdi-send</v-icon>
               Notifications
@@ -84,6 +88,15 @@
             </v-window-item>
 
             <!-- Email / webhook channels for alerts (admin only, like its API) -->
+            <!-- API tokens (MCP server), every role -->
+            <v-window-item value="api-tokens">
+              <v-card-text>
+                <ErrorBoundary :show-details="isDevelopment">
+                  <ApiTokenSettings />
+                </ErrorBoundary>
+              </v-card-text>
+            </v-window-item>
+
             <v-window-item v-if="authStore.isAdmin" value="notifications">
               <v-card-text>
                 <ErrorBoundary :show-details="isDevelopment">
@@ -136,6 +149,7 @@ import AlertRules from '@/components/settings/AlertRules.vue'
 import NotificationChannels from '@/components/settings/NotificationChannels.vue'
 import AppBackupSettings from '@/components/settings/AppBackupSettings.vue'
 import DataCollectionSettings from '@/components/settings/DataCollectionSettings.vue'
+import ApiTokenSettings from '@/components/settings/ApiTokenSettings.vue'
 import DeviceApiTestingView from '@/views/settings/DeviceApiTestingView.vue'
 import { useAuthStore } from '@/stores/auth'
 import debugLog, { DebugCategory } from '@/utils/debug'
@@ -151,7 +165,7 @@ const canTest = computed(() => ['admin', 'operator'].includes(authStore.userRole
 // Active tab state - defaults to 'credentials' or route query param (an old
 // or unavailable tab, e.g. the removed General/Advanced, falls back)
 const tabs = computed(() => [
-  'credentials', 'alerts', ...(authStore.isAdmin ? ['notifications', 'app-backup', 'data-collection'] : []), ...(canTest.value ? ['testing'] : [])
+  'credentials', 'alerts', 'api-tokens', ...(authStore.isAdmin ? ['notifications', 'app-backup', 'data-collection'] : []), ...(canTest.value ? ['testing'] : [])
 ])
 const activeTab = ref(tabs.value.includes(route.query.tab) ? route.query.tab : 'credentials')
 
