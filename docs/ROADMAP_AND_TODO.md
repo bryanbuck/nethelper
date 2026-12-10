@@ -110,6 +110,7 @@ Checks that need real equipment, a real host or a browser. Each names the item t
 - ⏳ S3-compatible and NFS export targets.
 - ⏳ SSH key authentication to devices; richer `show version` parsing. (Privilege escalation exists for Cisco IOS only.)
 - ⏳ Central: per-device effective config (`view-type=EFFECTIVE` answers 400) and device-level scopes.
+- ⏳ Remove the deprecated `/settings/aruba-central` routes at 1.0 (kept until then; decided 2026-12-09).
 
 ### 6. Multi-tenancy
 Not started. Tenant isolation, per-tenant credentials and roles, per-tenant dashboards.
