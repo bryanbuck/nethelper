@@ -16,28 +16,15 @@
  * Live capture: tests/fixtures/aos-cx-live/stp-instance-ports.json.
  */
 
-const { normalizePortName } = require('../topology/neighbor');
+const { INCONSISTENT_LABELS, reasonLabel, addStp } = require('../ports/stp');
 
 const STP_PORT_ATTRIBUTES = 'port_state,port_role,port_inconsistent,boundary_port';
 // RPVST has one instance per VLAN; read at most this many.
 const STP_INSTANCE_LIMIT = 64;
 
-const INCONSISTENT_LABELS = {
-  root_guard: 'Root Guard',
-  loop_guard: 'Loop Guard',
-  bpdu_guard: 'BPDU Guard',
-  pvid_mismatch: 'PVID mismatch',
-  rpvst_guard: 'RPVST Guard',
-};
-
-const reasonLabel = (key) => INCONSISTENT_LABELS[key] || key.replace(/_/g, ' ');
-
 /**
  * Instance port tables -> Map port key -> { state, role, inconsistent, instances }
- * for the ports worth showing: blocked or discarding in some instance with a
- * role other than Disabled (a down port is Disabled and blocking, which says
- * nothing), or held inconsistent. `inconsistent` lists the reasons by label;
- * `instances` names the instances that block the port.
+ * (the shared shape and inclusion rule in ports/stp.js).
  * @param {Object} byInstance { "mstp,0": { "1/1/25": {...} }, ... }
  */
 function parseCxStp(byInstance) {
@@ -45,22 +32,12 @@ function parseCxStp(byInstance) {
   for (const [instance, table] of Object.entries(byInstance || {})) {
     for (const [port, entry] of Object.entries(table || {})) {
       if (!entry || typeof entry !== 'object') continue;
-      const state = String(entry.port_state || '').toLowerCase();
-      const role = entry.port_role ? String(entry.port_role) : null;
-      const reasons = Object.entries(entry.port_inconsistent || {}).filter(([, on]) => on === true).map(([k]) => reasonLabel(k));
-      const blocking = (state === 'blocking' || state === 'discarding') && role !== 'Disabled';
-      if (!blocking && !reasons.length) continue;
-      const key = normalizePortName(port);
-      const p = ports.get(key) || {
-        state: 'forwarding', role: null, inconsistent: [], instances: [],
-      };
-      if (blocking) {
-        p.state = 'blocking';
-        p.role = p.role || role;
-        p.instances.push(instance);
-      }
-      for (const r of reasons) if (!p.inconsistent.includes(r)) p.inconsistent.push(r);
-      ports.set(key, p);
+      addStp(ports, port, {
+        state: entry.port_state,
+        role: entry.port_role ? String(entry.port_role) : null,
+        reasons: Object.entries(entry.port_inconsistent || {}).filter(([, on]) => on === true).map(([k]) => reasonLabel(k)),
+        instance,
+      });
     }
   }
   return ports;

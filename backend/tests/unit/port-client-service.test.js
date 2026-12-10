@@ -43,8 +43,12 @@ const mockPrisma = {
     findMany: jest.fn(async () => []), update: jest.fn(async () => ({})), updateMany: jest.fn(), createMany: jest.fn(),
   },
   portReadState: {
-    upsert: jest.fn(async () => ({})), deleteMany: jest.fn(async () => ({ count: 0 })), updateMany: jest.fn(async () => ({ count: 0 })),
+    upsert: jest.fn(async () => ({})),
+    deleteMany: jest.fn(async () => ({ count: 0 })),
+    updateMany: jest.fn(async () => ({ count: 0 })),
+    findUnique: jest.fn(async () => null),
   },
+  cloudAlarm: { findMany: jest.fn(async () => []) },
   $executeRaw: jest.fn(async () => 0),
 };
 mockPrisma.$transaction = jest.fn(async (fn) => fn(mockPrisma));
@@ -74,6 +78,8 @@ jest.mock('../../src/services/cloud-providers/cloud-provider-factory', () => ({
 jest.mock('../../src/services/discovery.service', () => ({ lookupVendor: () => null }));
 const mockQueue = { getWaiting: jest.fn(async () => []), add: jest.fn(async () => ({ id: 'j1' })) };
 jest.mock('../../src/config/bull', () => ({ getQueue: () => mockQueue }));
+const mockAlerts = { raise: jest.fn(async () => null), clearPortsExcept: jest.fn(async () => 0) };
+jest.mock('../../src/services/alert.service', () => mockAlerts);
 
 const { parseCentralWiredClients } = require('../../src/services/ports/parsers/cloud-clients');
 const devicePoller = require('../../src/services/device-poller.service');
@@ -183,6 +189,117 @@ describe('collectAll', () => {
       where: { id: 'old' },
       data: expect.objectContaining({ state: 'gone', goneReason: 'moved', goneDetail: { deviceId: 'd-studio', port: '1/1/4' } }),
     });
+  });
+});
+
+describe('spanning tree per port', () => {
+  const direct = { ...studio, id: 'd-cx', managementMode: 'direct' };
+  // Invented: Root Guard holds 1/1/2, 1/1/3 is a healthy backup path.
+  const STP = {
+    'mstp,0': {
+      '1/1/2': { port_state: 'Blocking', port_role: 'Alternate', port_inconsistent: { root_guard: true } },
+      '1/1/3': { port_state: 'Blocking', port_role: 'Alternate', port_inconsistent: {} },
+      '1/1/5': { port_state: 'Blocking', port_role: 'Disabled', port_inconsistent: {} },
+    },
+  };
+  const stored = () => mockPrisma.portReadState.upsert.mock.calls.map(([a]) => a.create).find((c) => c.deviceId === direct.id);
+
+  it('puts the switch\'s STP on its ports and alerts only on the guard-held one', async () => {
+    setDevices([direct]);
+    mockCx.getClientTables.mockResolvedValueOnce({
+      interfaces: swStudioIfaces, macs: swStudioMacs, arp: swStudioArp, stp: STP,
+    });
+    await service.collectAll();
+
+    const summary = stored().portSummary;
+    expect(summary['1/1/2'].stp).toMatchObject({ state: 'blocking', inconsistent: ['Root Guard'] });
+    expect(summary['1/1/3'].stp).toMatchObject({ state: 'blocking', role: 'Alternate', inconsistent: [] });
+    expect(summary['1/1/5'].stp).toBeUndefined();
+    expect(mockAlerts.raise).toHaveBeenCalledTimes(1);
+    expect(mockAlerts.raise).toHaveBeenCalledWith('port.stp-inconsistent', expect.objectContaining({
+      subjectKey: 'd-cx', deviceId: 'd-cx', port: '1/1/2', title: expect.stringContaining('Root Guard'),
+    }), { bump: false });
+    expect(mockAlerts.clearPortsExcept).toHaveBeenCalledWith('port.stp-inconsistent', 'd-cx', ['1/1/2']);
+  });
+
+  it('a failed STP read keeps the stored state, says so, and leaves the alerts alone', async () => {
+    setDevices([direct]);
+    mockPrisma.portReadState.findUnique.mockResolvedValueOnce({
+      portSummary: { '1/1/2': { label: '1/1/2', macCount: 0, stp: { state: 'blocking', role: 'Alternate', inconsistent: ['Root Guard'], instances: [] } } },
+    });
+    mockCx.getClientTables.mockResolvedValueOnce({
+      interfaces: swStudioIfaces, macs: swStudioMacs, arp: swStudioArp, stp: {}, stpError: '500 Internal Server Error',
+    });
+    await service.collectAll();
+
+    const call = mockPrisma.portReadState.upsert.mock.calls.find(([a]) => a.create.deviceId === direct.id)[0];
+    expect(call.create.portSummary['1/1/2'].stp.inconsistent).toEqual(['Root Guard']);
+    expect(call.update.error).toContain('Spanning tree: 500');
+    expect(mockAlerts.raise).not.toHaveBeenCalled();
+    expect(mockAlerts.clearPortsExcept).not.toHaveBeenCalled();
+  });
+
+  it('a cloud\'s STP fills a switch read only from the cloud, with an entry for a port that had no client', async () => {
+    setDevices([mgmt]);
+    const ports = new Map([['49', { state: 'blocking', role: 'Alternate', inconsistent: ['Loop Guard'], instances: [] }]]);
+    const provider = {
+      ...mockProvider,
+      supports: (c) => c === 'wired-clients' || c === 'port-stp',
+      listPortStp: jest.fn(async () => new Map([[mgmt.serial, { ports, readAt: new Date() }]])),
+    };
+    const factory = require('../../src/services/cloud-providers/cloud-provider-factory');
+    factory.forDevice.mockResolvedValue(provider);
+    try {
+      await service.collectAll();
+    } finally {
+      factory.forDevice.mockResolvedValue(mockProvider);
+    }
+    const summary = mockPrisma.portReadState.upsert.mock.calls.map(([a]) => a.create).find((c) => c.deviceId === 'no-cred').portSummary;
+    expect(summary['49']).toMatchObject({ macCount: 0, stp: { inconsistent: ['Loop Guard'] } });
+    expect(provider.listPortStp).toHaveBeenCalledTimes(1);
+    expect(mockAlerts.raise).toHaveBeenCalledWith('port.stp-inconsistent', expect.objectContaining({ port: '49' }), { bump: false });
+  });
+
+  it('a port an active cloud STP alarm names is left to that alarm', async () => {
+    setDevices([direct]);
+    mockCx.getClientTables.mockResolvedValueOnce({
+      interfaces: swStudioIfaces, macs: swStudioMacs, arp: swStudioArp, stp: STP,
+    });
+    mockPrisma.cloudAlarm.findMany.mockResolvedValueOnce([
+      { name: 'Inconsistent STP Port', type: 'Inconsistent STP Port', summary: 'Switch Sw-Lab port 1/1/2 is blocked by STP due to inconsistent state, reason: Root Guard.', data: null },
+    ]);
+    await service.collectAll();
+
+    expect(mockAlerts.raise).not.toHaveBeenCalled();
+    expect(mockAlerts.clearPortsExcept).toHaveBeenCalledWith('port.stp-inconsistent', 'd-cx', []);
+  });
+});
+
+describe('applyStp', () => {
+  const { applyStp } = service;
+  const held = { state: 'blocking', role: 'Root', inconsistent: [], instances: [] };
+
+  it('the switch\'s own read beats the cloud\'s', () => {
+    const summary = {};
+    const out = applyStp(summary, {
+      read: { direct: { stp: new Map([['1/1/1', held]]) }, cloudStp: new Map([['1/1/9', held]]) },
+    });
+    expect([...out.keys()]).toEqual(['1/1/1']);
+    expect(Object.keys(summary)).toEqual(['1/1/1']);
+  });
+
+  it('a switch read without STP (no reader yet) takes the cloud\'s', () => {
+    const summary = {};
+    applyStp(summary, { read: { direct: { stp: undefined }, cloudStp: new Map([['ge-0/0/1', held]]) } });
+    expect(summary['ge-0/0/1'].stp).toBe(held);
+  });
+
+  it('no read at all keeps the previous state and returns null', () => {
+    const summary = { '1/1/1': { label: '1/1/1', macCount: 2 } };
+    const out = applyStp(summary, { read: { direct: { stp: null } }, previous: { '1/1/1': { stp: held }, '1/1/7': { label: 'p7' } } });
+    expect(out).toBeNull();
+    expect(summary['1/1/1']).toMatchObject({ macCount: 2, stp: held });
+    expect(summary['1/1/7']).toBeUndefined();
   });
 });
 

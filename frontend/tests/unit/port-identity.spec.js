@@ -119,8 +119,14 @@ describe('stpChip and cloudAlarmChips', () => {
     expect(stpChip(null)).toBeNull()
   })
 
-  test('every reason the backend names has an explanation (parity with cx-stp.js)', () => {
-    const { INCONSISTENT_LABELS } = require('../../../backend/src/services/device-api/cx-stp.js')
+  test('a platform that reports no role still gets a plain backup-path note', () => {
+    const chip = stpChip({ state: 'blocking', role: null, inconsistent: [], instances: [] })
+    expect(chip).toMatchObject({ label: 'STP backup path', color: 'info' })
+    expect(chip.title).not.toMatch(/role|unknown/)
+  })
+
+  test('every reason the backend names has an explanation (parity with ports/stp.js)', () => {
+    const { INCONSISTENT_LABELS } = require('../../../backend/src/services/ports/stp.js')
     for (const label of Object.values(INCONSISTENT_LABELS)) expect(STP_REASONS[label]).toBeTruthy()
   })
 

@@ -111,6 +111,13 @@ const ALERT_RULES = {
     severity: 'warning',
     settleSeconds: 30,
   },
+  'port.stp-inconsistent': {
+    label: 'Port held by spanning tree',
+    description: 'Spanning tree holds a switch port inconsistent (Root Guard, Loop Guard, BPDU Guard, PVID mismatch), so no traffic crosses it. Read by Port Identity; a port the cloud already raised an STP alarm for is left to that alarm. A port blocked as the backup path of a redundant link is normal and never alerts.',
+    severity: 'warning',
+    // Read every Port Identity interval (30 min by default): one read is enough.
+    settleSeconds: 0,
+  },
   'live.monitor-down': {
     label: 'Live monitor lost',
     description: 'The live monitor lost its session to a device with Always monitor on.',

@@ -5,7 +5,8 @@
  * getPortState():
  *   { port, description, adminUp, linkUp, speedMbps, duplex,
  *     poe: null | { status, pdType, pdClass, powerW },
- *     stp?: null | { state, role, inconsistent, instances } (AOS-CX, from each resync; device-api/cx-stp.js) }
+ *     stp?: null | { state, role, inconsistent, instances } (AOS-CX, from each resync; ports/stp.js;
+ *       absent when the STP read failed, and resync keeps the last value) }
  *
  * Events are raw transitions. Nothing here debounces: a PoE device
  * booting commonly bounces its link once or twice, and every bounce is

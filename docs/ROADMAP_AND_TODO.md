@@ -84,7 +84,7 @@ Checks that need real equipment, a real host or a browser. Each names the item t
 
 ### 3a. Network Map
 ✅ In `v0.9.0-beta.1`; cloud neighbors (Mist, Central) since 2026-10-19; VLAN overlay in `v0.9.0-beta.4`; VXLAN overlay in `v0.9.0-beta.8`; Cisco IOS VLANs and AOS-CX STP state in `v0.9.1-beta.4`. Design: `MULTI_VENDOR_ROADMAP.md` §8d.
-- ⏳ **0.9.2: spanning-tree state on every switch platform**, each built from a captured blocked port (reproduce on the 3560E with a second cable between two ports, or Root Guard behind a better priority):
+- ⏳ **0.9.2: spanning-tree state on every switch platform**, each built from a captured blocked port (reproduce on the 3560E with a second cable between two ports, or Root Guard behind a better priority). Built on `feat/stp-0.9.2` (2026-12-10, no hardware yet): the shared shape (`ports/stp.js`), keep-last on a failed STP read, the cloud path (`listPortStp()`; Central from the map's interfaces read, values beyond Forwarding unconfirmed), and the alert rule `port.stp-inconsistent`. Still per platform:
   - Cisco IOS: `show spanning-tree inconsistentports` and `blockedports` in the Port Identity session (only their empty form is captured, `ios-live/`).
   - Mist-managed EX: `stp_state`/`stp_role` from the port stats the map already reads.
   - AOS-S (`show spanning-tree`) and direct Junos (NETCONF STP interface RPC): nothing captured yet; capture on the 2930F and EX4000.

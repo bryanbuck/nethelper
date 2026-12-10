@@ -28,6 +28,7 @@ export const ALERT_RULE_LABELS = {
   'device.cloud-offline': 'Offline (cloud)',
   'device.cloud-config': 'Config out of sync (cloud)',
   'live.poe-fault': 'PoE fault',
+  'port.stp-inconsistent': 'Port held by spanning tree',
   'live.monitor-down': 'Live monitor lost',
   'backup.failed': 'Backup failed',
   'sync.failed': 'Cloud sync failed',
@@ -49,9 +50,11 @@ export function alertLink(alert) {
     return { path: `/automations/builder/${alert.data.automationId}` }
   }
   if (alert.deviceId) {
-    return alert.rule?.startsWith('live.')
-      ? { path: `/devices/${alert.deviceId}`, query: { tab: 'live' } }
-      : { path: `/devices/${alert.deviceId}` }
+    if (alert.rule?.startsWith('live.')) return { path: `/devices/${alert.deviceId}`, query: { tab: 'live' } }
+    if (alert.rule?.startsWith('port.')) {
+      return { path: `/devices/${alert.deviceId}`, query: { tab: 'ports', ...(alert.port && { port: alert.port }) } }
+    }
+    return { path: `/devices/${alert.deviceId}` }
   }
   if (alert.rule === 'backup.failed') return { path: '/devices/backups' }
   if (alert.rule === 'sync.failed') return { path: '/settings' }

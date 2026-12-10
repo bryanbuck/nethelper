@@ -97,6 +97,11 @@ describe('getPorts', () => {
     expect(keys('Switch X CPU above 90%')).toEqual([]);
   });
 
+  it('alarmPorts also takes the ports an alarm lists in data.ports (Meraki)', () => {
+    expect([...portView.alarmPorts({ name: 'BPDU guard', data: { ports: ['7', 'Port 8'] } })].sort()).toEqual(['7', '8']);
+    expect([...portView.alarmPorts({ name: 'x', data: null })]).toEqual([]);
+  });
+
   it('merges read summaries, sightings, notes, neighbors and VLANs per port', async () => {
     mockPrisma.portReadState.findMany.mockResolvedValue([{
       source: 'device-rest', readAt: ago(5), lastSuccessAt: ago(5), createdAt: ago(60 * 24 * 40), error: null,

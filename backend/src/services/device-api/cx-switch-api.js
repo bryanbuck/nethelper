@@ -452,11 +452,13 @@ class CXSwitchAPI extends BaseDeviceAPI {
       // Non-PoE models have no poe_interface resources.
       if (error.status !== 404) throw error;
     }
-    // Spanning tree: the interface says forwarding while STP blocks it.
-    const { stp } = await this.getStpTables();
+    // Spanning tree: the interface says forwarding while STP blocks it. A
+    // failed STP read leaves `stp` off the rows, so the caller keeps what it had.
+    const { stp, stpError } = await this.getStpTables();
+    const rows = cxLive.normalizePortState(interfaces, poe, this.liveVlanContext);
+    if (stpError) return rows;
     const stpPorts = cxStp.parseCxStp(stp);
-    return cxLive.normalizePortState(interfaces, poe, this.liveVlanContext)
-      .map((row) => ({ ...row, stp: stpPorts.get(normalizePortName(row.port)) || null }));
+    return rows.map((row) => ({ ...row, stp: stpPorts.get(normalizePortName(row.port)) || null }));
   }
 
   /** Current PoE draw per port, { "1/1/4": 4.24, ... }; empty on non-PoE models. */
