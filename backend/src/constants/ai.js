@@ -36,4 +36,89 @@ const API_TOKEN = {
   TOUCH_INTERVAL_MS: 60 * 1000,
 };
 
-module.exports = { DATA_CLASSES, SELF_SERVICE_DATA_CLASSES, CONFIG_ROLES, ROLE_RANK, API_TOKEN };
+/**
+ * The LLM provider automation AI steps call (Settings → AI, services/ai/).
+ * Mirrored by frontend/src/models/ai.js (parity-tested).
+ */
+const AI_PROVIDERS = ['anthropic', 'openai-compatible'];
+
+// Claude models NetHelper knows the request options of: `effort` is sent
+// only where the model takes it, server-side refusal fallbacks only where the
+// model has them. Any other model id is called without either.
+const ANTHROPIC_MODELS = [
+  { id: 'claude-opus-5-5', label: 'Claude Opus 5.5', effort: true, fallbacks: true },
+  { id: 'claude-sonnet-5-5', label: 'Claude Sonnet 5.5', effort: true, fallbacks: true },
+  { id: 'claude-haiku-5-5', label: 'Claude Haiku 5.5', effort: true, fallbacks: false },
+];
+
+const AI_EFFORTS = ['low', 'medium', 'high', 'xhigh', 'max'];
+
+const AI_DEFAULTS = {
+  provider: 'anthropic',
+  model: 'claude-opus-5-5',
+  fastModel: 'claude-sonnet-5-5',
+  effort: 'medium',
+  maxOutputTokens: 8000,
+  maxContextChars: 60000,
+  timeoutSeconds: 120,
+  concurrency: 1,
+  callsPerHour: 30,
+  dataClasses: ['inventory', 'network'],
+};
+
+// [min, max] of each number setting.
+const AI_LIMITS = {
+  maxOutputTokens: [256, 16000],
+  maxContextChars: [2000, 400000],
+  timeoutSeconds: [10, 600],
+  concurrency: [1, 4],
+  callsPerHour: [1, 1000],
+  dailyTokenBudget: [1000, 1000000000],
+  monthlyTokenBudget: [1000, 1000000000],
+};
+
+// What an AI Analyze step can put in front of the model, each read through a
+// tool of the registry (so the provider's data classes, scope and audit
+// apply). `dataClass` is the class the section needs.
+const AI_CONTEXT_SECTIONS = {
+  device: { dataClass: 'inventory', needsDevice: true },
+  alert: { dataClass: 'inventory', needsAlert: true },
+  history: { dataClass: 'inventory', needsDevice: true },
+  activity: { dataClass: 'inventory' },
+  fleet: { dataClass: 'inventory' },
+  neighbors: { dataClass: 'network', needsDevice: true },
+  'config-diff': { dataClass: 'config', needsDevice: true },
+};
+const AI_HISTORY_RANGES = ['24h', '7d', '30d'];
+
+// The AI Analyze step's answer (services/ai/analyze.js).
+const AI_ANALYSIS = {
+  CONFIDENCE: ['low', 'medium', 'high'],
+  MAX_LABELS: 12,
+  MAX_LABEL_LENGTH: 40,
+  MAX_SUMMARY_CHARS: 1500,
+  MAX_FINDINGS: 6,
+  MAX_FINDING_CHARS: 300,
+  MAX_PROMPT_CHARS: 4000,
+  OUTPUT_KEY_RE: /^[a-z][a-z0-9_]{0,31}$/,
+  DEFAULT_COOLDOWN_MINUTES: 15,
+  MAX_COOLDOWN_MINUTES: 1440,
+  // Fields a Step Output condition can test.
+  FIELDS: ['severity', 'label', 'confidence', 'summary'],
+};
+
+module.exports = {
+  DATA_CLASSES,
+  SELF_SERVICE_DATA_CLASSES,
+  CONFIG_ROLES,
+  ROLE_RANK,
+  API_TOKEN,
+  AI_PROVIDERS,
+  ANTHROPIC_MODELS,
+  AI_EFFORTS,
+  AI_DEFAULTS,
+  AI_LIMITS,
+  AI_CONTEXT_SECTIONS,
+  AI_HISTORY_RANGES,
+  AI_ANALYSIS,
+};

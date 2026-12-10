@@ -155,6 +155,18 @@ const ALERT_RULES = {
     severity: 'warning',
     settleSeconds: 0,
   },
+  'ai.budget-exhausted': {
+    label: 'AI token budget spent',
+    description: 'Automation AI steps have used the daily or monthly token budget set in Settings → AI; they fail until it resets (UTC) or is raised. Clears on the first AI step under the budget.',
+    severity: 'warning',
+    settleSeconds: 0,
+  },
+  'ai.provider-failed': {
+    label: 'AI provider call failed',
+    description: 'An automation AI step could not use the model: the provider refused the API key, could not be reached, or did not answer in time. Clears on the next successful call.',
+    severity: 'warning',
+    settleSeconds: 0,
+  },
   'automation.raised': {
     label: 'Raised by automation',
     description: 'An automation\'s Raise alert step. The step may set its own severity; this one is the default.',

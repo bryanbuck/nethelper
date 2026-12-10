@@ -7,9 +7,14 @@
  * run(ctx, config) -> result }. Conditions return true or false (the branch
  * taken); a thrown error fails the node.
  *
- * ctx: { automation: {id, name}, device?, alert?, configChange?, executionId }
- * (configChange: { backupId, previousBackupId, changedKinds } on a
- * Configuration Change run)
+ * ctx: { automation: {id, name}, device?, alert?, configChange?, executionId,
+ * steps } (configChange: { backupId, previousBackupId, changedKinds } on a
+ * Configuration Change run; steps: what earlier steps answered, by name)
+ *
+ * Optional: output(config) → the name the step's answer is kept under
+ * (ctx.steps), exposes(result) → what of it later steps see, reads(config) →
+ * the name of an earlier step's answer this one needs (engine.js checks both
+ * across the graph). run() gets a third argument { nodeId }.
  *
  * Nothing here writes to a device or a cloud. Services a step calls are
  * required inside run(), so loading this registry stays cheap (the frontend
@@ -22,6 +27,7 @@ const alertService = require('../alert.service');
 const { effectiveStatus } = require('../../utils/device-status');
 const { ALERT_RULES, SEVERITIES } = require('../../constants/alert-rules');
 const { isStored } = require('./secrets');
+const { AI_ANALYSIS } = require('../../constants/ai');
 
 const AUTOMATION_RULE = 'automation.raised';
 const ALERT_EVENTS = ['opened', 'resolved'];
@@ -39,6 +45,9 @@ const DEVICE_PROPERTIES = {
   name: (d) => d.name,
 };
 const STRING_OPERATORS = ['=', '!=', 'contains'];
+const RANKED_OPERATORS = ['=', '!=', '>=', '<='];
+// Step Output fields compared by rank rather than as text.
+const RANKED_FIELDS = { severity: SEVERITIES, confidence: AI_ANALYSIS.CONFIDENCE };
 const SEVERITY_OPERATORS = ['=', '>=', '<='];
 
 const severityRank = (s) => SEVERITIES.indexOf(s);
@@ -63,11 +72,15 @@ function runLink(ctx) {
   return `${base}/automations/executions`;
 }
 
+/** A step answer's list (AI findings) as one "- item" per line. */
+const listText = (value) => (value.every((v) => v == null || typeof v !== 'object') ? value.filter((v) => v != null && v !== '').map((v) => `- ${v}`).join('\n') : null);
+
 /**
  * Fill {{device.name}} (any stored device field), {{alert.title}},
- * {{alert.severity}}, {{automation.name}}, {{change.kinds}} and {{link}}.
- * A value that isn't there renders empty. `escape` fits the value to where
- * it lands (a JSON string, a URL).
+ * {{alert.severity}}, {{automation.name}}, {{change.kinds}}, {{link}} and
+ * {{steps.<name>.<field>}} (an earlier step's answer, e.g. an AI Analyze
+ * step's summary). A value that isn't there renders empty. `escape` fits the
+ * value to where it lands (a JSON string, a URL).
  */
 function render(text, ctx, escape = (value) => value) {
   const scopes = {
@@ -76,8 +89,12 @@ function render(text, ctx, escape = (value) => value) {
     automation: ctx.automation,
     change: ctx.configChange && { kinds: (ctx.configChange.changedKinds || []).join(', ') },
   };
-  return String(text || '').replace(/\{\{\s*(?:(device|alert|automation|change)\.(\w+)|(link))\s*\}\}/g, (_, scope, field, link) => {
-    const value = link ? runLink(ctx) : scopes[scope]?.[field];
+  const pattern = /\{\{\s*(?:steps\.(\w+)\.(\w+)|(device|alert|automation|change)\.(\w+)|(link))\s*\}\}/g;
+  return String(text || '').replace(pattern, (_, step, stepField, scope, field, link) => {
+    let value;
+    if (step) value = ctx.steps?.[step]?.[stepField];
+    else value = link ? runLink(ctx) : scopes[scope]?.[field];
+    if (Array.isArray(value)) value = listText(value);
     return value == null || typeof value === 'object' ? '' : escape(String(value));
   });
 }
@@ -451,6 +468,55 @@ const NODES = {
       const { subject, text } = composeMessage(ctx, config);
       await notifier.sendEmail(recipients, subject, text);
       return { sentTo: recipients.length, subject };
+    },
+  },
+
+  // One model call over context NetHelper gathers (services/ai/analyze.js).
+  // Its answer is data for later steps; it never acts.
+  'action:ai-analyze': {
+    validate: (config) => require('../ai/analyze').validateConfig(config),
+    output: (config) => config.outputKey,
+    exposes: (result) => require('../ai/analyze').exposed(result),
+    run: (ctx, config, step) => require('../ai/analyze').run(ctx, config, step),
+  },
+
+  // Branch on an earlier step's answer (an AI Analyze step's severity,
+  // label, confidence or summary).
+  'condition:step-output': {
+    validate(config) {
+      const errors = required(config, ['step', 'field']);
+      if (config.field && !AI_ANALYSIS.FIELDS.includes(config.field)) errors.push(`field must be one of ${AI_ANALYSIS.FIELDS.join(', ')}`);
+      const ranked = RANKED_FIELDS[config.field];
+      const operator = config.operator || '=';
+      if (ranked) {
+        if (!RANKED_OPERATORS.includes(operator)) errors.push(`operator must be one of ${RANKED_OPERATORS.join(', ')}`);
+        if (!ranked.includes(config.value)) errors.push(`value must be one of ${ranked.join(', ')}`);
+      } else if (!STRING_OPERATORS.includes(operator)) errors.push(`operator must be one of ${STRING_OPERATORS.join(', ')}`);
+      return errors;
+    },
+    reads: (config) => config.step,
+    run(ctx, config) {
+      const answer = ctx.steps?.[config.step];
+      if (!answer) throw new Error(`Step "${config.step}" has no answer in this run`);
+      const ranked = RANKED_FIELDS[config.field];
+      const operator = config.operator || '=';
+      if (ranked) {
+        const diff = ranked.indexOf(answer[config.field]) - ranked.indexOf(config.value);
+        if (ranked.indexOf(answer[config.field]) < 0) return false;
+        switch (operator) {
+          case '!=': return diff !== 0;
+          case '>=': return diff >= 0;
+          case '<=': return diff <= 0;
+          default: return diff === 0;
+        }
+      }
+      const actual = String(answer[config.field] ?? '').toLowerCase();
+      const expected = String(config.value ?? '').toLowerCase();
+      switch (operator) {
+        case '!=': return actual !== expected;
+        case 'contains': return actual.includes(expected);
+        default: return actual === expected;
+      }
     },
   },
 

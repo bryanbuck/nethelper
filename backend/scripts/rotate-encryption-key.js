@@ -6,7 +6,8 @@
  * CloudIntegration.credentials (per constants/vendors.js), the secret
  * fields inside GitBackupConfig.credentials (per git-backup.service.js), a
  * webhook NotificationChannel's URL and header values, AppBackupConfig's
- * passphrase and SFTP secrets, EmailServerConfig's password, and the header
+ * passphrase and SFTP secrets, EmailServerConfig's password, AiConfig's API
+ * key, and the header
  * values of HTTP Request steps inside Automation.elements (services/automation/secrets.js).
  *
  * Usage (from backend/, with the NEW key already in .env as ENCRYPTION_KEY):
@@ -196,6 +197,16 @@ async function main() {
       record('EmailServerConfig.password', result);
       if (result.status === 'rotate') {
         updates.push((tx) => tx.emailServerConfig.update({ where: { id: config.id }, data: { password: result.value } }));
+      }
+    }
+
+    // AiConfig.apiKey: the LLM provider key saved in Settings → AI
+    for (const config of await prisma.aiConfig.findMany()) {
+      if (!config.apiKey) continue;
+      const result = planValue(config.apiKey);
+      record('AiConfig.apiKey', result);
+      if (result.status === 'rotate') {
+        updates.push((tx) => tx.aiConfig.update({ where: { id: config.id }, data: { apiKey: result.value } }));
       }
     }
 

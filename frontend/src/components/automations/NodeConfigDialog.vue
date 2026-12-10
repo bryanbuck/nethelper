@@ -338,6 +338,54 @@
               </p>
             </div>
             
+            <!-- Step Output Condition: branch on an AI Analyze step's answer -->
+            <div v-if="nodeConfig.conditionType === 'step-output'">
+              <v-combobox
+                v-model="nodeConfig.config.step"
+                label="AI step's answer name"
+                :items="aiStepKeys"
+                variant="outlined"
+                :rules="[rules.required]"
+                :hint="aiStepKeys.length ? 'An AI Analyze step that runs before this one' : 'Add an AI Analyze step before this one first'"
+                persistent-hint
+                class="mb-4"
+              />
+              <v-select
+                v-model="nodeConfig.config.field"
+                label="Field"
+                :items="STEP_OUTPUT_FIELDS"
+                variant="outlined"
+                :rules="[rules.required]"
+                @update:model-value="onStepFieldChange"
+              />
+              <v-select
+                v-model="nodeConfig.config.operator"
+                label="Operator"
+                :items="stepOutputField?.ranked ? RANKED_OPERATORS : TEXT_OPERATORS"
+                variant="outlined"
+                :rules="[rules.required]"
+              />
+              <v-select
+                v-if="stepOutputField?.ranked"
+                v-model="nodeConfig.config.value"
+                label="Value"
+                :items="stepOutputField.ranked"
+                variant="outlined"
+                :rules="[rules.required]"
+              />
+              <v-text-field
+                v-else
+                v-model="nodeConfig.config.value"
+                label="Value"
+                variant="outlined"
+                hint="Compared without regard to case. For a label, one of the AI step's labels."
+                persistent-hint
+              />
+              <p class="text-caption text-medium-emphasis mt-2">
+                Connect the green output for a match and the red one for no match.
+              </p>
+            </div>
+
             <!-- User Approval Condition -->
             <div v-if="nodeConfig.conditionType === 'user-approval'">
               <v-select
@@ -591,6 +639,103 @@
                 after a per-device step, or each device's run tries to start one.
               </p>
             </div>
+
+            <!-- AI Analyze Action: one model call; its answer feeds later steps -->
+            <div v-if="nodeConfig.actionType === 'ai-analyze'">
+              <v-alert type="info" variant="tonal" density="compact" class="mb-4">
+                Sends the data you pick to the model set up in Settings → AI and keeps its answer
+                (summary, severity, label, findings) for later steps. The model takes no action:
+                use the answer in a message as <code v-text="'{{steps.' + (nodeConfig.config.outputKey || 'name') + '.summary}}'" />
+                or branch on it with a Step Output condition.
+              </v-alert>
+              <v-text-field
+                v-model="nodeConfig.config.outputKey"
+                label="Answer name"
+                variant="outlined"
+                :rules="[rules.required, rules.outputKey]"
+                hint="How later steps refer to the answer, e.g. triage"
+                persistent-hint
+                class="mb-4"
+              />
+              <v-textarea
+                v-model="nodeConfig.config.prompt"
+                label="What should the model work out?"
+                variant="outlined"
+                rows="4"
+                auto-grow
+                :counter="AI_ANALYSIS.MAX_PROMPT_CHARS"
+                :rules="[rules.required, rules.promptLength]"
+                placeholder="Explain the most likely cause of this alert and what to check first."
+              />
+              <v-select
+                v-model="nodeConfig.config.context"
+                label="Data to send"
+                :items="AI_CONTEXT_SECTIONS"
+                item-title="title"
+                item-value="value"
+                variant="outlined"
+                multiple
+                chips
+                closable-chips
+                :rules="[rules.someContext]"
+                hint="Read with the data classes and device scope set in Settings → AI; a section they don't allow is left out and noted in the run."
+                persistent-hint
+                class="mb-4"
+              >
+                <template #item="{ props: itemProps, item }">
+                  <v-list-item v-bind="itemProps" :subtitle="item.raw.hint" />
+                </template>
+              </v-select>
+              <v-select
+                v-if="(nodeConfig.config.context || []).includes('history')"
+                v-model="nodeConfig.config.historyRange"
+                label="History window"
+                :items="AI_HISTORY_RANGES"
+                variant="outlined"
+              />
+              <v-combobox
+                v-model="nodeConfig.config.labels"
+                label="Labels the model picks from (optional)"
+                variant="outlined"
+                multiple
+                chips
+                closable-chips
+                :rules="[rules.labels]"
+                hint="e.g. hardware, upstream, config, unknown. The answer's label is one of these, for a Step Output condition."
+                persistent-hint
+                class="mb-4"
+              />
+              <div class="d-flex flex-wrap ga-2">
+                <v-select
+                  v-model="nodeConfig.config.maxSeverity"
+                  label="Highest severity it may give"
+                  :items="ALERT_SEVERITIES"
+                  item-title="title"
+                  item-value="value"
+                  variant="outlined"
+                  class="ai-field"
+                />
+                <v-select
+                  v-model="nodeConfig.config.modelTier"
+                  label="Model"
+                  :items="AI_MODEL_TIERS"
+                  variant="outlined"
+                  class="ai-field"
+                />
+                <v-text-field
+                  v-model.number="nodeConfig.config.cooldownMinutes"
+                  label="Cooldown (minutes)"
+                  type="number"
+                  min="0"
+                  :max="AI_ANALYSIS.MAX_COOLDOWN_MINUTES"
+                  variant="outlined"
+                  :rules="[rules.cooldown]"
+                  hint="Per device: a run within this time is held back, not sent again"
+                  persistent-hint
+                  class="ai-field"
+                />
+              </div>
+            </div>
           </div>
           
           <!-- Notification Node Configuration -->
@@ -749,6 +894,16 @@ import {
   WEEKDAYS,
   NOTIFICATION_CHANNEL_TYPES
 } from '@/models/automation-nodes'
+import {
+  AI_ANALYSIS,
+  AI_CONTEXT_SECTIONS,
+  AI_HISTORY_RANGES,
+  AI_MODEL_TIERS,
+  OUTPUT_KEY_PATTERN,
+  STEP_OUTPUT_FIELDS,
+  RANKED_OPERATORS,
+  TEXT_OPERATORS
+} from '@/models/ai'
 
 const props = defineProps({
   modelValue: {
@@ -830,6 +985,7 @@ const conditionTypes = markRunnable('condition', [
   { title: 'Device Property', value: 'device-property' },
   { title: 'Alert Severity', value: 'alert-severity' },
   { title: 'Time Window', value: 'time-window' },
+  { title: 'Step Output (AI answer)', value: 'step-output' },
   { title: 'User Approval', value: 'user-approval' },
   { title: 'Custom Script', value: 'custom-script' },
   { title: 'Device Count', value: 'device-count' }
@@ -846,7 +1002,8 @@ const actionTypes = markRunnable('action', [
   { title: 'Create Backup', value: 'create-backup' },
   { title: 'Generate Report', value: 'generate-report' },
   { title: 'Run Script', value: 'run-script' },
-  { title: 'HTTP Request', value: 'http-request' }
+  { title: 'HTTP Request', value: 'http-request' },
+  { title: 'AI Analyze', value: 'ai-analyze' }
 ])
 
 // Slack, Teams and webhooks go through a Notification Channel. The old
@@ -869,6 +1026,23 @@ const notificationTypes = computed(() => markRunnable('notification', [
 const alertRuleItems = Object.entries(ALERT_RULE_LABELS)
   .filter(([value]) => value !== 'automation.raised')
   .map(([value, title]) => ({ value, title }))
+
+// Answer names of this workflow's AI Analyze steps (for Step Output conditions)
+const aiStepKeys = computed(() => [...new Set(props.nodes
+  .filter((n) => n.data?.actionType === 'ai-analyze' && n.data.config?.outputKey)
+  .map((n) => n.data.config.outputKey))])
+
+const stepOutputField = computed(() => STEP_OUTPUT_FIELDS.find((f) => f.value === nodeConfig.value.config?.field))
+
+// A ranked field (severity, confidence) takes a value from its list and a rank operator
+function onStepFieldChange() {
+  const config = nodeConfig.value.config
+  const ranked = stepOutputField.value?.ranked
+  if (ranked && !ranked.includes(config.value)) config.value = ranked[1] ?? ranked[0]
+  if (!ranked && typeof config.value !== 'string') config.value = ''
+  const operators = ranked ? RANKED_OPERATORS : TEXT_OPERATORS
+  if (!operators.some((o) => o.value === config.operator)) config.operator = '='
+}
 
 // Keys this workflow's Raise Alert steps use
 const raiseKeys = computed(() => [...new Set(props.nodes
@@ -1032,6 +1206,18 @@ const rules = {
     const bad = list.find((r) => !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(r))
     return bad ? `"${bad}" is not an email address` : true
   },
+  outputKey: value => OUTPUT_KEY_PATTERN.test(value || '') || 'Lowercase letters, digits and _; starts with a letter',
+  promptLength: value => String(value || '').length <= AI_ANALYSIS.MAX_PROMPT_CHARS || `At most ${AI_ANALYSIS.MAX_PROMPT_CHARS} characters`,
+  someContext: value => (Array.isArray(value) && value.length > 0) || 'Pick at least one',
+  labels: value => {
+    const list = (value || []).map((l) => String(l).trim())
+    if (list.length > AI_ANALYSIS.MAX_LABELS) return `At most ${AI_ANALYSIS.MAX_LABELS} labels`
+    if (list.some((l) => !l || l.length > AI_ANALYSIS.MAX_LABEL_LENGTH)) return `Each at most ${AI_ANALYSIS.MAX_LABEL_LENGTH} characters`
+    if (new Set(list.map((l) => l.toLowerCase())).size !== list.length) return 'The labels repeat'
+    return true
+  },
+  cooldown: value => (value === '' || value == null || (Number.isInteger(Number(value)) && value >= 0 && value <= AI_ANALYSIS.MAX_COOLDOWN_MINUTES))
+    || `0 to ${AI_ANALYSIS.MAX_COOLDOWN_MINUTES}`,
   subnets: value => {
     const bad = (value || []).find((s) => !/^(\d{1,3}\.){3}\d{1,3}\/(1[6-9]|2\d|3[0-2])$/.test(String(s).trim()))
     return bad ? `"${bad}" is not a CIDR between /16 and /32` : true
@@ -1066,6 +1252,20 @@ function applyDefaults() {
   }
   if (nodeConfig.value.conditionType === 'time-window') {
     config.timezone ||= Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC'
+  }
+  if (nodeConfig.value.actionType === 'ai-analyze') {
+    if (!Array.isArray(config.context)) config.context = ['device']
+    if (!Array.isArray(config.labels)) config.labels = []
+    config.maxSeverity ||= 'warning'
+    config.modelTier ||= 'default'
+    config.historyRange ||= '24h'
+    config.cooldownMinutes ??= AI_ANALYSIS.DEFAULT_COOLDOWN_MINUTES
+  }
+  if (nodeConfig.value.conditionType === 'step-output') {
+    config.field ||= 'severity'
+    config.operator ||= '>='
+    config.value ??= 'warning'
+    if (!config.step && aiStepKeys.value.length === 1) config.step = aiStepKeys.value[0]
   }
 }
 
@@ -1150,6 +1350,11 @@ watch(() => props.modelValue, async (newValue) => {
 
 .http-header-name {
   max-width: 220px;
+}
+
+.ai-field {
+  min-width: 180px;
+  flex: 1 1 180px;
 }
 
 @media (max-width: 599.98px) {

@@ -35,6 +35,8 @@ export const ALERT_RULE_LABELS = {
   'app-backup.failed': 'App backup failed',
   'app-backup.overdue': 'App backup overdue',
   'app-backup.upload-failed': 'App backup not copied',
+  'ai.budget-exhausted': 'AI token budget spent',
+  'ai.provider-failed': 'AI provider call failed',
   'automation.raised': 'Raised by automation'
 }
 
@@ -58,5 +60,6 @@ export function alertLink(alert) {
   }
   if (alert.rule === 'backup.failed') return { path: '/devices/backups' }
   if (alert.rule === 'sync.failed') return { path: '/settings' }
+  if (alert.rule?.startsWith('ai.')) return { path: '/settings', query: { tab: 'ai' } }
   return null
 }

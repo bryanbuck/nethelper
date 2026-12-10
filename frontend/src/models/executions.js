@@ -21,7 +21,9 @@ export const STEP_STATUSES = {
   failed: { title: 'Failed', color: 'error', icon: 'mdi-close' },
   skipped: { title: 'Not reached', color: 'grey', icon: 'mdi-minus' },
   disabled: { title: 'Disabled', color: 'grey', icon: 'mdi-pause' },
-  cancelled: { title: 'Cancelled', color: 'warning', icon: 'mdi-cancel' }
+  cancelled: { title: 'Cancelled', color: 'warning', icon: 'mdi-cancel' },
+  // A step that chose not to go on (an AI step on cooldown): its branch stopped, the run did not fail
+  held: { title: 'Held back', color: 'info', icon: 'mdi-timer-sand' }
 }
 
 export const executionStatusMeta = (status) =>

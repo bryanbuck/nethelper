@@ -348,6 +348,13 @@
                     </dd>
                     <dt>Live tabs</dt><dd>{{ subsystems.liveView.devices }} device(s), {{ subsystems.liveView.viewers }} viewer(s)</dd>
                     <dt>Alert settles</dt><dd>{{ subsystems.alertSettles }} pending</dd>
+                    <dt>AI steps</dt>
+                    <dd v-if="!subsystems.ai" class="text-medium-emphasis">Not set up</dd>
+                    <dd v-else-if="subsystems.ai.error" class="text-medium-emphasis">{{ subsystems.ai.error }}</dd>
+                    <dd v-else>
+                      {{ subsystems.ai.enabled ? 'On' : 'Off' }} · today {{ budgetText(subsystems.ai.today.tokens, subsystems.ai.budgets.daily) }}
+                      · {{ subsystems.ai.lastHour.calls }}/{{ subsystems.ai.lastHour.cap }} calls this hour
+                    </dd>
                   </template>
                 </dl>
                 <SectionError :value="current.sockets" />
@@ -574,6 +581,7 @@
 
 <script setup>
 import { computed, h, ref, onMounted, onBeforeUnmount } from 'vue'
+import { budgetText } from '@/models/ai'
 import { useSystemStore } from '@/stores/system'
 import { useWebSocket } from '@/composables/useWebSocket'
 import LiveSparkline from '@/components/devices/LiveSparkline.vue'

@@ -52,7 +52,8 @@ const nodeLabel = computed(() => {
     'generate-report': 'Generate Report',
     'run-script': 'Run Script',
     'http-request': 'HTTP Request',
-    'run-discovery': 'Run Discovery'
+    'run-discovery': 'Run Discovery',
+    'ai-analyze': 'AI Analyze'
   }
   
   return actionTypes[props.data.actionType] || 'Action'
@@ -88,6 +89,8 @@ const nodeSubtitle = computed(() => {
       return props.data.config.url || 'Enter URL'
     case 'run-discovery':
       return props.data.config.subnets?.length ? props.data.config.subnets.join(', ') : 'Local subnets'
+    case 'ai-analyze':
+      return props.data.config.outputKey ? `Answer: ${props.data.config.outputKey}` : 'Name the answer'
     default:
       return 'Configure action'
   }
@@ -121,6 +124,8 @@ const nodeDescription = computed(() => {
       return `${props.data.config.method || 'POST'} ${props.data.config.url || ''}`
     case 'run-discovery':
       return 'Start a discovery scan'
+    case 'ai-analyze':
+      return props.data.config.prompt || ''
     default:
       return ''
   }
@@ -141,7 +146,8 @@ const nodeIcon = computed(() => {
     'generate-report': 'mdi-file-document',
     'run-script': 'mdi-script-text',
     'http-request': 'mdi-web',
-    'run-discovery': 'mdi-radar'
+    'run-discovery': 'mdi-radar',
+    'ai-analyze': 'mdi-creation'
   }
   
   return actionIcons[props.data.actionType] || 'mdi-cog'
@@ -180,6 +186,11 @@ const validationErrors = computed(() => {
     }
   }
   
+  if (props.data?.actionType === 'ai-analyze') {
+    if (!props.data.config?.outputKey) errors.push('Answer name is required')
+    if (!props.data.config?.prompt) errors.push('Prompt is required')
+  }
+
   if (props.data?.actionType === 'http-request') {
     if (!props.data.config?.url) {
       errors.push('URL is required')

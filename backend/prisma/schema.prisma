@@ -1033,6 +1033,47 @@ model EmailServerConfig {
   updatedAt   DateTime @updatedAt
 }
 
+// LLM provider for automation AI steps (ROADMAP item 25, Settings → AI, admin
+// only). One row. `enabled` is the kill switch. The key is field-encrypted.
+// What the model may read is limited like an API token's: data classes and an
+// optional device-group scope (constants/ai.js).
+model AiConfig {
+  id                 String   @id @default(uuid())
+  enabled            Boolean  @default(false)
+  provider           String   @default("anthropic") // anthropic | openai-compatible
+  baseUrl            String? // openai-compatible only
+  apiKey             String? // field-encrypted
+  model              String
+  fastModel          String?
+  effort             String   @default("medium") // Anthropic models that take it
+  maxOutputTokens    Int      @default(8000)
+  maxContextChars    Int      @default(60000)
+  timeoutSeconds     Int      @default(120)
+  concurrency        Int      @default(1)
+  callsPerHour       Int      @default(30)
+  dailyTokenBudget   Int?
+  monthlyTokenBudget Int?
+  dataClasses        String[] @default(["inventory", "network"])
+  deviceScope        Json? // null = every device; { groupIds: [...] }
+  updatedById        String? // plain column: nothing to hand over when the user is deleted
+  createdAt          DateTime @default(now())
+  updatedAt          DateTime @updatedAt
+}
+
+// Tokens spent per day and model (services/ai/usage.js): the daily and
+// monthly budgets are checked against it, so they survive a restart.
+model AiUsage {
+  day          DateTime @db.Date
+  model        String
+  calls        Int      @default(0)
+  failures     Int      @default(0)
+  inputTokens  Int      @default(0)
+  outputTokens Int      @default(0)
+  updatedAt    DateTime @updatedAt
+
+  @@id([day, model])
+}
+
 model PortClientConfig {
   id          String   @id @default(uuid())
   enabled     Boolean  @default(true)

@@ -47,6 +47,7 @@ Without Docker, NetHelper runs on Debian or Ubuntu with systemd, nginx, PostgreS
 | Know what is supported and what has been tested on real equipment | [`docs/SUPPORT.md`](docs/SUPPORT.md) |
 | Change a setting | [`docs/CONFIGURATION.md`](docs/CONFIGURATION.md) |
 | Let an AI assistant (Claude Code, Claude Desktop, other MCP clients) read NetHelper | [`docs/MCP.md`](docs/MCP.md) |
+| Have automations ask a model (alert triage, config change explanations, shift reports) | [`docs/AI_STEPS.md`](docs/AI_STEPS.md) |
 | Report a problem | [`docs/SUPPORT.md`](docs/SUPPORT.md#reporting-a-problem) |
 | Report a vulnerability, or read the security model | [`SECURITY.md`](SECURITY.md) |
 | See what changed in a release | [`CHANGELOG.md`](CHANGELOG.md) |

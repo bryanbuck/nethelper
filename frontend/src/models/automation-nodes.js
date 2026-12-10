@@ -12,12 +12,14 @@ export const RUNNABLE_NODES = new Set([
   'condition:device-property',
   'condition:alert-severity',
   'condition:time-window',
+  'condition:step-output',
   'action:create-backup',
   'action:raise-alert',
   'action:clear-alert',
   'action:acknowledge-alert',
   'action:run-discovery',
   'action:http-request',
+  'action:ai-analyze',
   'notification:channel',
   'notification:email'
 ])
@@ -60,8 +62,9 @@ export const CONFIG_CHANGE_KINDS = [
 ]
 
 // Placeholders the templated fields accept (backend render()): any stored
-// device field, the triggering alert, what changed, and a link to it in NetHelper
-export const TEMPLATE_HINT = '{{device.name}}, {{device.ipAddress}}, {{alert.title}}, {{alert.severity}}, {{change.kinds}}, {{automation.name}}, {{link}}'
+// device field, the triggering alert, what changed, a link to it in NetHelper,
+// and an earlier AI Analyze step's answer by its name
+export const TEMPLATE_HINT = '{{device.name}}, {{device.ipAddress}}, {{alert.title}}, {{alert.severity}}, {{change.kinds}}, {{automation.name}}, {{link}}, and an AI step\'s answer: {{steps.<name>.summary}}, .severity, .label, .findings'
 
 export const HTTP_METHODS = ['POST', 'GET', 'PUT', 'PATCH', 'DELETE']
 export const HTTP_MAX_HEADERS = 10
