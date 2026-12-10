@@ -162,6 +162,22 @@ describe('list', () => {
     });
   });
 
+  test('deviceIds (an AI caller\'s scope) narrows every source and drops site-level alarms', async () => {
+    mockPrisma.device.findMany.mockResolvedValueOnce([{ id: 'd9' }, { id: 'd2' }]);
+    await list({ vendor: 'juniper', deviceIds: ['d1', 'd2'] });
+    expect(mockPrisma.deviceEvent.findMany.mock.calls[0][0].where.deviceId).toEqual({ in: ['d2'] });
+    expect(mockPrisma.cloudAlarm.findMany.mock.calls[0][0].where).toEqual({ deviceId: { in: ['d2'] } });
+
+    jest.clearAllMocks();
+    await list({ deviceId: 'd9', deviceIds: ['d1'] });
+    expect(mockPrisma.deviceEvent.findMany.mock.calls[0][0].where.deviceId).toEqual({ in: [] });
+    expect(mockPrisma.alert.findMany.mock.calls[0][0].where.deviceId).toEqual({ in: [] });
+
+    jest.clearAllMocks();
+    await list({ deviceIds: ['d1'] });
+    expect(mockPrisma.configBackup.findMany.mock.calls[0][0].where.deviceId).toEqual({ in: ['d1'] });
+  });
+
   test('cloud alarms: raised and cleared items; repeats on one subject fold', async () => {
     const row = (id, at, extra = {}) => ({
       id, provider: 'aruba_central', name: 'OSPF Peer Down', category: 'Routing', severity: 'warning', stateful: true,

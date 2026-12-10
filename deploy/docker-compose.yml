@@ -85,6 +85,9 @@ services:
       PING_MONITOR_ENABLED: ${PING_MONITOR_ENABLED:-true}
       # Daily look at the public release list for a newer version; see docs/CONFIGURATION.md
       UPDATE_CHECK_ENABLED: ${UPDATE_CHECK_ENABLED:-true}
+      # MCP server at /mcp for AI assistants (API tokens only); see docs/MCP.md
+      MCP_ENABLED: ${MCP_ENABLED:-true}
+      MCP_RATE_LIMIT_MAX: ${MCP_RATE_LIMIT_MAX:-120}
       # Alert notifications by email (Settings -> Notifications); see docs/CONFIGURATION.md
       SMTP_HOST: ${SMTP_HOST:-}
       SMTP_PORT: ${SMTP_PORT:-587}

@@ -11,6 +11,7 @@ const { body, param, validationResult } = require('express-validator');
 const { getPrisma } = require('../config/database');
 const { authenticate, authorize } = require('../middleware/auth.middleware');
 const { deleteUserPreservingData } = require('../services/user-lifecycle');
+const apiTokenService = require('../services/api-token.service');
 const logger = require('../utils/logger');
 const { endSocketSessions } = require('../websocket/socket.handler');
 
@@ -83,6 +84,8 @@ router.put('/:id', [
 // Set a new password for someone else (e.g. they forgot theirs). Signs them
 // out everywhere at once: the stored refresh token is revoked and the
 // tokenVersion bump rejects their access tokens and drops their sockets.
+// Their API tokens are revoked too: a reset often means a lost or misused
+// account, and a token created by whoever held it would outlive the reset.
 router.post('/:id/reset-password', [
   idParam,
   body('password').isLength({ min: 12 }).withMessage('Password must be at least 12 characters'),
@@ -99,7 +102,8 @@ router.post('/:id/reset-password', [
       select: { tokenVersion: true },
     });
     endSocketSessions(user.id, tokenVersion);
-    logger.info('Password reset by admin', { userId: user.id, resetBy: req.user.id });
+    const revokedTokens = await apiTokenService.revokeAllForUser(user.id, req.user.id, req);
+    logger.info('Password reset by admin', { userId: user.id, resetBy: req.user.id, revokedTokens });
     res.json({ success: true, message: 'Password reset' });
   } catch (error) {
     next(error);

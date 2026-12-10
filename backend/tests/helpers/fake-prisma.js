@@ -70,6 +70,62 @@ function createFakePrisma() {
     async findFirst() { return null; },
     async count() { return 0; },
   };
+  // API tokens (routes/api-token.routes.js, the MCP token check) and the
+  // audit rows they write. Device groups only answer the scope check.
+  const tokens = [];
+  const withSelect = (row, { select, include } = {}) => {
+    if (!row) return null;
+    const out = pick(row, select);
+    const join = include?.user || select?.user;
+    if (join) out.user = pick(users.find((u) => u.id === row.userId), join.select);
+    return out;
+  };
+  client.apiToken = {
+    rows: tokens,
+    async findUnique(args) { return withSelect(tokens.find((t) => matches(t, args.where)), args); },
+    async findMany(args = {}) { return tokens.filter((t) => matches(t, args.where)).map((t) => withSelect(t, args)); },
+    async count({ where } = {}) { return tokens.filter((t) => matches(t, where)).length; },
+    async create(args) {
+      const now = new Date();
+      const row = { id: crypto.randomUUID(), deviceScope: null, lastUsedAt: null, lastUsedIp: null, createdAt: now, updatedAt: now, ...args.data };
+      tokens.push(row);
+      return withSelect(row, args);
+    },
+    async update(args) {
+      const row = tokens.find((t) => matches(t, args.where));
+      if (!row) throw new Error('Record to update not found');
+      Object.assign(row, args.data, { updatedAt: new Date() });
+      return withSelect(row, args);
+    },
+    async delete({ where }) {
+      const index = tokens.findIndex((t) => matches(t, where));
+      if (index === -1) throw new Error('Record to delete does not exist');
+      return tokens.splice(index, 1)[0];
+    },
+    async deleteMany({ where } = {}) {
+      const keep = tokens.filter((t) => !matches(t, where));
+      const count = tokens.length - keep.length;
+      tokens.splice(0, tokens.length, ...keep);
+      return { count };
+    },
+  };
+  const auditRows = [];
+  client.auditLog = {
+    rows: auditRows,
+    async create({ data }) {
+      const row = { id: crypto.randomUUID(), createdAt: new Date(), ...data };
+      auditRows.push(row);
+      return row;
+    },
+  };
+  const groups = [];
+  client.deviceGroup = {
+    rows: groups,
+    async findMany({ where } = {}) {
+      const ids = where?.id?.in;
+      return groups.filter((g) => !ids || ids.includes(g.id)).map((g) => ({ id: g.id }));
+    },
+  };
   client.$transaction = async (fn) => fn(client);
   return client;
 }

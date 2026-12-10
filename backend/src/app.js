@@ -3,7 +3,8 @@ const cors = require('cors');
 const helmet = require('helmet');
 const compression = require('compression');
 const rateLimit = require('express-rate-limit');
-const { apiLimiter } = require('./middleware/rate-limit');
+const { apiLimiter, mcpTokenLimiter } = require('./middleware/rate-limit');
+const { authenticateApiToken } = require('./middleware/auth.middleware');
 const { requestMetrics } = require('./middleware/request-metrics');
 
 // Import routes
@@ -24,6 +25,7 @@ const alertRoutes = require('./routes/alert.routes');
 const systemRoutes = require('./routes/system.routes');
 const activityRoutes = require('./routes/activity.routes');
 const appBackupRoutes = require('./routes/app-backup.routes');
+const apiTokenRoutes = require('./routes/api-token.routes');
 
 // Import middleware
 // This section imports custom middleware functions that will be applied to requests.
@@ -191,6 +193,32 @@ app.use(`${apiPrefix}/alerts`, alertRoutes);
 app.use(`${apiPrefix}/system`, systemRoutes);
 app.use(`${apiPrefix}/activity`, activityRoutes);
 app.use(`${apiPrefix}/app-backups`, appBackupRoutes);
+app.use(`${apiPrefix}/api-tokens`, apiTokenRoutes);
+
+// MCP server (ROADMAP item 25): read-only AI tools for the user's own LLM
+// client, signed in with an API token (never a JWT). Failed sign-ins are
+// limited per IP like logins; signed-in requests per token.
+if (process.env.MCP_ENABLED !== 'false') {
+  const mcpServer = require('./services/ai/mcp-server'); // eslint-disable-line global-require
+  const mcpAuthLimiter = rateLimit({
+    windowMs,
+    max: Number(process.env.AUTH_RATE_LIMIT_MAX || 10),
+    skipSuccessfulRequests: true,
+    requestWasSuccessful: (req, res) => res.statusCode !== 401,
+    standardHeaders: true,
+    legacyHeaders: false,
+    message: { jsonrpc: '2.0', error: { code: -32000, message: 'Too many failed sign-ins, please try again later.' }, id: null },
+  });
+  app.post(
+    '/mcp',
+    mcpAuthLimiter,
+    authenticateApiToken,
+    mcpTokenLimiter({ windowMs: 60 * 1000, max: Number(process.env.MCP_RATE_LIMIT_MAX || 120) }),
+    mcpServer.handlePost,
+  );
+  app.get('/mcp', mcpServer.handleUnsupported);
+  app.delete('/mcp', mcpServer.handleUnsupported);
+}
 
 // 404 handler
 // Catch-all middleware that handles requests to undefined routes by returning a standardized

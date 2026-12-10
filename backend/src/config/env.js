@@ -50,6 +50,10 @@ const schema = Joi.object({
   RATE_LIMIT_WINDOW: Joi.number().integer().min(1).default(15),
   RATE_LIMIT_MAX_REQUESTS: Joi.number().integer().min(1).default(1000),
   AUTH_RATE_LIMIT_MAX: Joi.number().integer().min(1).default(10),
+  // The MCP endpoint (/mcp) for the user's own LLM client: on/off, and
+  // requests per minute per API token.
+  MCP_ENABLED: Joi.string().valid('true', 'false').default('true'),
+  MCP_RATE_LIMIT_MAX: Joi.number().integer().min(1).default(120),
 
   LOG_LEVEL: Joi.string().valid('error', 'warn', 'info', 'http', 'verbose', 'debug', 'silly').default('info'),
   // File logging (utils/log-transports.js), off by default: logs go to stdout,

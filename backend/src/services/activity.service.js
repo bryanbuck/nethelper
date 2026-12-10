@@ -117,7 +117,9 @@ function collapse(items, windowMs = FLAP_WINDOW_MS) {
   return out;
 }
 
-function parseOptions({ categories, deviceId, vendor, before, limit } = {}) {
+function parseOptions({
+  categories, deviceId, vendor, deviceIds, before, limit,
+} = {}) {
   const cats = categories?.length ? categories : DEFAULT_CATEGORIES;
   const unknown = cats.filter((c) => !CATEGORIES.includes(c));
   if (unknown.length) throw new ActivityError(`Unknown categories: ${unknown.join(', ')}`);
@@ -131,6 +133,8 @@ function parseOptions({ categories, deviceId, vendor, before, limit } = {}) {
     categories: cats,
     deviceId: deviceId || null,
     vendor: vendor || null,
+    // Only these devices (an AI caller's device scope); site-level cloud alarms are left out.
+    deviceIds: Array.isArray(deviceIds) ? deviceIds : null,
     before: beforeDate,
     limit: Math.min(Math.max(n, 1), MAX_LIMIT),
   };
@@ -324,6 +328,15 @@ async function list(options) {
     // A site-level alarm belongs to the vendor of the cloud that raised it.
     const providers = Object.values(CLOUD_PROVIDERS).filter((p) => p.vendor === opts.vendor).map((p) => p.id);
     alarmWhere = { OR: [deviceWhere, { deviceId: null, provider: { in: providers } }] };
+  }
+  if (opts.deviceIds) {
+    const allowed = new Set(opts.deviceIds);
+    const current = deviceWhere.deviceId;
+    let ids = [...allowed];
+    if (typeof current === 'string') ids = allowed.has(current) ? [current] : [];
+    else if (current?.in) ids = current.in.filter((id) => allowed.has(id));
+    deviceWhere = { deviceId: { in: ids } };
+    alarmWhere = deviceWhere;
   }
   const timeWhere = opts.before ? { lt: opts.before } : null;
 

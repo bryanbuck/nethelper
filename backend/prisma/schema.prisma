@@ -149,6 +149,7 @@ model User {
   savedDeviceFilters   SavedDeviceFilter[]
   portNotes            PortNote[]            @relation("PortNoteUpdatedBy")
   portNoteRevisions    PortNoteRevision[]
+  apiTokens            ApiToken[]
 }
 
 model Device {
@@ -495,6 +496,34 @@ model Execution {
   @@index([status])
   @@index([startedAt])
   @@index([createdAt])
+}
+
+// A personal API token for the MCP server (ROADMAP item 25). Only the SHA-256
+// of the token is stored; the token itself is shown once, at creation. The
+// token acts as its owner with at most `role` (the lower of it and the owner's
+// current role wins), may use only the tools in `dataClasses`
+// (constants/ai.js), and sees only the devices in `deviceScope` (null = every
+// device, { groupIds: [...] } = those groups; a deleted group matches
+// nothing). Revoking deletes the row. Private: cascades with its owner and is
+// deliberately not in OWNED_MODELS.
+model ApiToken {
+  id          String    @id @default(uuid())
+  userId      String
+  user        User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  name        String
+  tokenHash   String    @unique
+  // The first characters after nh_, shown to tell tokens apart.
+  prefix      String
+  role        UserRole
+  dataClasses String[]
+  deviceScope Json?
+  expiresAt   DateTime
+  lastUsedAt  DateTime?
+  lastUsedIp  String?
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+
+  @@index([userId])
 }
 
 model AuditLog {

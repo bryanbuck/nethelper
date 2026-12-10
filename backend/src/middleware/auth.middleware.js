@@ -1,6 +1,7 @@
 const jwt = require('jsonwebtoken');
 const { getPrisma } = require('../config/database');
 const { debugLog, Services } = require('../utils/debug-logger');
+const apiTokenService = require('../services/api-token.service');
 
 // Create service-specific logger
 const logger = debugLog.createLogger(Services.AUTH);
@@ -39,6 +40,15 @@ async function authenticate(req, res, next) {
     }
 
     const token = authHeader.substring(7);
+    // API tokens are for the MCP endpoint only: on the REST API they would
+    // bypass the token's data classes and device scope.
+    if (apiTokenService.looksLikeApiToken(token)) {
+      return res.status(401).json({
+        success: false,
+        error: 'API tokens are accepted only by the MCP endpoint',
+        code: 'API_TOKEN_NOT_ACCEPTED',
+      });
+    }
     logger.debug('Token extracted', {
       tokenLength: token.length,
       tokenPrefix: token.substring(0, 10) + '...'
@@ -128,6 +138,33 @@ async function authenticate(req, res, next) {
   }
 }
 
+/**
+ * Authentication for the MCP endpoint (ROADMAP item 25): a personal API token
+ * (`Authorization: Bearer nh_…`), never a session JWT. Sets `req.user` (the
+ * owner, with the token's effective role) and `req.apiToken` ({ id, name,
+ * role, dataClasses, deviceScope }). Every failure is the same 401, so the
+ * reply never says whether a token exists.
+ */
+async function authenticateApiToken(req, res, next) {
+  const header = req.headers.authorization || '';
+  const token = header.startsWith('Bearer ') ? header.substring(7).trim() : '';
+  const refuse = (error) => res.status(401)
+    .set('WWW-Authenticate', 'Bearer realm="NetHelper"')
+    .json({ success: false, error });
+  if (!apiTokenService.looksLikeApiToken(token)) return refuse('An API token is required');
+  try {
+    const result = await apiTokenService.verify(token, { ip: req.ip });
+    if (!result) return refuse('Invalid API token');
+    if (result.expired) return refuse('API token expired');
+    req.user = result.user;
+    req.apiToken = result.apiToken;
+    return next();
+  } catch (error) {
+    logger.error('API token check failed', { message: error.message });
+    return res.status(500).json({ success: false, error: 'Authentication failed' });
+  }
+}
+
 function authorize(...roles) {
   return (req, res, next) => {
     if (!req.user) {
@@ -150,6 +187,7 @@ function authorize(...roles) {
 
 module.exports = {
   authenticate,
+  authenticateApiToken,
   authorize,
   tokenVersionMatches,
 };

@@ -56,7 +56,9 @@ Generate secrets with `openssl rand -hex 32`.
 | `JWT_REFRESH_EXPIRES_IN` | `7d` | Refresh token lifetime. Logout and password changes revoke it earlier. |
 | `RATE_LIMIT_WINDOW` | `15` | Minutes. |
 | `RATE_LIMIT_MAX_REQUESTS` | `1000` | Requests per window across `/api`, per signed-in user (per client IP without a valid token); all of a user's tabs share it. Catches a runaway client; failed logins have their own limit below. Over it: a JSON 429 with `Retry-After`. |
-| `AUTH_RATE_LIMIT_MAX` | `10` | **Failed** login, refresh, and change-password attempts per IP per window. |
+| `AUTH_RATE_LIMIT_MAX` | `10` | **Failed** login, refresh, and change-password attempts per IP per window. Also failed sign-ins on the MCP endpoint. |
+| `MCP_ENABLED` | `true` | The MCP server at `/mcp` for AI assistants ([MCP.md](MCP.md)). It answers only requests with an API token; `false` turns it off. |
+| `MCP_RATE_LIMIT_MAX` | `120` | MCP requests per minute per API token. Over it: a 429 with a JSON-RPC error and `Retry-After`. |
 
 ### Logging
 

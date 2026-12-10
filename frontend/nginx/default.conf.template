@@ -46,6 +46,18 @@ server {
         proxy_read_timeout 300s;
     }
 
+    # MCP server for LLM clients (API token in the Authorization header).
+    # Plain JSON request/response; keep in step with the other nginx config.
+    location = /mcp {
+        proxy_pass http://nethelper_backend;
+        proxy_http_version 1.1;
+        proxy_set_header Host $host;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $scheme;
+        proxy_read_timeout 120s;
+    }
+
     location /socket.io/ {
         proxy_pass http://nethelper_backend;
         proxy_http_version 1.1;

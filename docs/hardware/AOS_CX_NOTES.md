@@ -176,6 +176,10 @@ Captured while Root Guard held port 1/1/25 against a Cisco 3560E advertising bri
 - Changes arrive within a second as partial updates carrying only the changed attribute, each its own message with a sequence number: BPDU Guard on the backup end of a loop gave `port_inconsistent { bpdu_guard: true }`, then `port_role: "Disabled"`; the far end `port_role: "Disabled"`, then `port_state: "Blocking"` (its link went down). Removing it gave `bpdu_guard: false`, and after the bounce both ends `Designated` again, one end then `Backup`, the other `port_state: "Forwarding"` 1.6 s later.
 - NetHelper subscribes one such topic per instance of the last port-state read and applies each partial update to the raw tables it kept (`cx-live.js` `applyStpValues()`), so the Live tab's STP chip follows without a resync. A switch that refuses the topics gets a second subscribe without them. Fixture: `aos-cx-live/stp-notifications.json`.
 
+## Secrets in the REST configuration (6200F ML.10.16, 6300F FL.10.16, 2026-12-10)
+
+The full-config JSON (the `aoscx-json` backup artifact) carries the SNMP community in three places: `System.snmp_communities` (a plain value), and as the **key** of `SNMP_Community_ACL` and `SNMP_Community_Attributes`, whose entries repeat it in `name`. Local user and TACACS/RADIUS keys are ciphertext values under `password`/`passkey`-style keys. `utils/config-scrub.js` covers all of these; a scrubber that only looks at values misses the community.
+
 ## MAC and ARP tables (Port Identity, 2026-11-10)
 
 GET-only reads of Sw-CoreA (6300F), Sw-Studio (6200F) and Lab-Edge0/1 (6300F).
