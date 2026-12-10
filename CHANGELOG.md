@@ -10,7 +10,7 @@ Planned as **0.9.1**: everything from `0.9.1-beta.1` to `0.9.1-beta.5` (their se
 - **Port Identity: what is plugged into each switch port.** Switch pages get a **Ports** tab listing each port's connected devices (vendor from the bundled IEEE MAC registry, IP, hostname, the cloud's classification, 802.1X user, PoE draw or fault) and how fresh each sighting is. Read from the switch's own MAC and ARP tables on AOS-CX (REST), Junos (NETCONF, or SSH when NETCONF is off), AOS-S and Cisco IOS (SSH), and from the client lists of Aruba Central, Juniper Mist and Cisco Meraki; DHCP snooping bindings fill in addresses where the router isn't managed. Operators label ports (location, owner, notes, with history); labels also show on the Live and Neighbors tabs. **Where is…** on the Devices page finds a MAC, IP or hostname across every switch. Settings → **Data collection** (admins) turns collection on or off and sets how often it runs. A switch its cloud manages is read through the cloud; its own tables can also be read over SSH, per switch (**Also read its own tables over SSH** on its Ports tab, off by default). Read-only: nothing is written to switches or clouds.
 - **Watched devices.** Printers, cameras, IoT devices, servers and other non-network gear can be watched: ping only, no credential. Each gets a status, a History tab and availability over 24 hours, 7 days and 30 days. Watch from a Discovery scan, a switch's Ports tab, **Where is…** or by hand. A watched device with a known MAC shows the switch port it is on (and what it announces over LLDP/CDP), follows its MAC to a new IP address, and records port moves. Offline alerts are opt-in per device, with their own delay. The Devices page has a **Network / Watched** switch; fleet counts, backups, the Network Map and credentials keep meaning network gear.
 - **Cisco IOS and IOS-XE switches, managed directly over SSH**: connection test, config backups with diffs and schedules, firmware/model/serial from `show version`, CDP/LLDP neighbors and VLANs on the Network Map (including the VLAN overlay), and Port Identity. A device credential can carry an **Enable Secret** for a login that lands at `>`. Checked on a Catalyst 3560E (IOS 15.0(1)SE2), including `enable`, a Cisco IP phone and PoE; IOS-XE has not met hardware yet. See [`docs/hardware/IOS_NOTES.md`](docs/hardware/IOS_NOTES.md).
-- **Cisco Meraki (preview).** Add a Meraki organization under Settings → Cloud Integrations with a read-only API key: device sync and status, JSON snapshots of device, organization, network and template settings (Meraki has no running-config; secrets are replaced by fingerprints), LLDP/CDP links on the Network Map, Meraki alerts in Activity, and switch clients on the Ports tab. It only reads. Checked on one live organization; appliances, stacks and templates haven't been seen yet. Details: [`docs/MERAKI.md`](docs/MERAKI.md).
+- **Cisco Meraki (preview).** Add a Meraki organization under Settings → API Credentials → Cloud Integrations with a read-only API key: device sync and status, JSON snapshots of device, organization, network and template settings (Meraki has no running-config; secrets are replaced by fingerprints), LLDP/CDP links on the Network Map, Meraki alerts in Activity, and switch clients on the Ports tab. It only reads. Checked on one live organization; appliances, stacks and templates haven't been seen yet. Details: [`docs/MERAKI.md`](docs/MERAKI.md).
 - **Ports blocked by spanning tree are visible** on AOS-CX switches: the Ports and Live tabs mark a port STP holds while it is up ("Blocked by STP: Root Guard", Loop Guard, BPDU Guard, PVID mismatch) and a redundant link held in reserve ("STP backup path"). An active cloud alarm that names a port also shows on that port.
 - **Email set up in the app**: Settings → Notifications → **Email server** (admins), with Gmail and Microsoft 365 presets, **Check sign-in** and **Send test** before saving, and failures explained in terms of what to change. The password is stored encrypted. `SMTP_HOST` in the environment still works and shows read-only.
 - **Turn ping off for a device or a whole site**: **Ping this device** on the edit form, or **Ping → Stop pinging** for a selection. Its status then comes from its cloud alone and its ping alert closes. Watched devices are always pinged.
@@ -47,6 +47,7 @@ Planned as **0.9.1**: everything from `0.9.1-beta.1` to `0.9.1-beta.5` (their se
   - Merging duplicate devices could keep a watched device in place of a switch, access point or gateway, which the next cloud sync then turned back into network gear. A mixed merge now keeps the network device, and a merge keeps the settings added in this release (offline alerts and their delay, category, SSH client reads).
   - A watched device whose address or MAC couldn't be updated stopped the rest of that run's updates.
   - The upgrade commands (new in this release, and the ones that will upgrade 0.9.1 itself): bare metal starts the old version again when the trees can't be swapped; after an upgrade that didn't come up healthy, the next one is refused instead of deleting `<tree>.previous`, the last version that worked; the health check reads a quoted, `::` or IPv6 `BIND_ADDRESS`. See [`docs/OPERATIONS.md`](docs/OPERATIONS.md#upgrading).
+  - On an install running a beta, `./install.sh --upgrade` and `nethelper-admin upgrade` without `--version` picked GitHub's latest full release (0.9.0), older than the install, and stopped. A pre-release install now moves to the newest release of any kind, as the update notice already offers.
 - The automation builder opened a saved workflow as an empty canvas, and **Save** could send a stale copy.
 
 ### Security
@@ -288,6 +289,7 @@ The first 0.9 release without a pre-release suffix: everything from `0.9.0-beta.
 
 ### Removed
 - Frontend: the unused FullCalendar packages (left over from the removed Schedule page).
+
 ### Upgrading from 0.9.0-beta.4
 - Take a database backup first: migrations are forward-only. **Docker Compose**: run `deploy/install.sh` from the new tree (it keeps your `.env` values). **Bare metal**: follow "Upgrading" in [`deploy/README.md`](deploy/README.md).
 - Two migrations, both adding columns with defaults: `20261025120000_user_token_version` adds `User.tokenVersion`, and `20261025180000_notification_cloud_alarms` adds `cloudAlarms`/`cloudAlarmNames` to `NotificationChannel` (off for existing channels). No new settings or environment variables.
@@ -332,7 +334,7 @@ The first 0.9 release without a pre-release suffix: everything from `0.9.0-beta.
 
 ## [0.9.0-beta.3] — 2026-10-22
 
-A device History tab and "who has this address?" lookup, a System Status page for admins, a Configuration Change automation trigger, a per-user API rate limit, and fixes from a review of the changes since beta.2. Scope and limitations are unchanged: see [`docs/BETA_NOTES.md`](docs/BETA_NOTES.md).
+A device History tab and "who has this address?" lookup, a System Status page for admins, a Configuration Change automation trigger, a per-user API rate limit, and fixes from a review of the changes since beta.2. Scope and limitations are unchanged: see the beta notes (now [`docs/SUPPORT.md`](docs/SUPPORT.md)).
 
 ### Added
 - **Device History tab**: a timeline per point of view (ping from NetHelper, the device's cloud) and a combined lane that shows when they disagreed (answers ping while the cloud says offline, or the reverse), over 24 hours, 7 days or 30 days. Config backups are marked across all lanes; a backup that found a change shades the window the change happened in. Cloud-reported restarts are marked too. Ping states are recorded from this release on, so earlier time shows as no data. `GET /devices/:id/history`.
@@ -363,7 +365,7 @@ A device History tab and "who has this address?" lookup, a System Status page fo
 
 ## [0.9.0-beta.2] — 2026-10-21
 
-Fixes from the first round of beta feedback, a one-step Docker Compose installer, and the first release with prebuilt images and a release tarball. Scope and limitations are unchanged from 0.9.0-beta.1: see [`docs/BETA_NOTES.md`](docs/BETA_NOTES.md).
+Fixes from the first round of beta feedback, a one-step Docker Compose installer, and the first release with prebuilt images and a release tarball. Scope and limitations are unchanged from 0.9.0-beta.1: see the beta notes (now [`docs/SUPPORT.md`](docs/SUPPORT.md)).
 
 ### Upgrading from 0.9.0-beta.1
 - Take a database backup first: migrations are forward-only. One migration, `20261021120000_device_api_test_status`, adds four columns to `Device` and runs on start.
@@ -410,7 +412,7 @@ Fixes from the first round of beta feedback, a one-step Docker Compose installer
 
 ## [0.9.0-beta.1] — 2026-10-20
 
-First packaged release, for a private in-house beta. Covers everything built so far, hardened and packaged for deployment. See [`docs/BETA_NOTES.md`](docs/BETA_NOTES.md) for scope and known limitations.
+First packaged release, for a private in-house beta. Covers everything built so far, hardened and packaged for deployment. See the beta notes (now [`docs/SUPPORT.md`](docs/SUPPORT.md)) for scope and known limitations.
 
 ### Features
 - Multi-vendor inventory and status across cloud planes (Aruba Central, Juniper Mist; several integrations at once, including several tenants of one provider) and directly managed devices (AOS-CX REST, AOS-S SSH, Junos NETCONF with SSH fallback).
@@ -451,11 +453,6 @@ First packaged release, for a private in-house beta. Covers everything built so 
 - Aruba Central inventory: devices are read with the field names the live API actually uses. Before, every device came back offline with no serial, so cloud status was always "offline" and sync couldn't match devices. Switch platform is also taken from the firmware version.
 - Cloud sync no longer clears a device's last-seen time when Central doesn't report one, and skips (rather than crashes on) an item without a serial.
 - Cloud integration tests show the provider's own error (request, HTTP status, error code and message, suggested fixes) on the integration card, not just a toast.
-
-### Removed
-- Demo and mock data (fake devices, simulated WebSocket events, random dashboard series), placeholder pages, and the non-functional forgot-password flow.
-
-### Fixed
 - `GET /devices/groups` was unreachable (shadowed by `GET /devices/:deviceId`).
 - The API-credential "Test" button reported success without contacting the device.
 - Device serial numbers are optional; several devices without one can coexist.
@@ -472,3 +469,6 @@ Found on real equipment and clean installs (2026-10-20):
 - Discovery: importing a host with no known serial stored its MAC as the serial (a later cloud sync then added a duplicate); routed hosts without a MAC are matched to cloud inventory by IP.
 - `POST /devices` without a model returned a 500.
 - A cloud-managed device its cloud reports offline, but whose address answers ping, showed `online`; it is now `warning`, with the reason on hover. A cloud can keep an offline device's old IP after another device took it.
+
+### Removed
+- Demo and mock data (fake devices, simulated WebSocket events, random dashboard series), placeholder pages, and the non-functional forgot-password flow.

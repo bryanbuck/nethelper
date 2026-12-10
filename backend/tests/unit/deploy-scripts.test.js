@@ -283,6 +283,7 @@ printf '%s\\n' "$url" >> "$FAKE_CURL_LOG"
 case "$url" in
   */health/ready) [ -z "\${FAKE_HEALTH_FAIL:-}" ]; exit ;;
   */releases/latest) src="$FAKE_RELEASES/latest.json" ;;
+  */releases\\?per_page=*) src="$FAKE_RELEASES/releases.json" ;;
   *) src="$FAKE_RELEASES/$(basename "$url")" ;;
 esac
 [ -f "$src" ] || exit 22
@@ -443,6 +444,52 @@ describe('upgrade commands', () => {
       expect(leftovers()).toEqual([]);
     });
 
+    test('a pre-release install follows the newest release of any kind', () => {
+      fs.writeFileSync(path.join(tree, 'VERSION'), '1.3.0-beta.1\n');
+      // "latest" (full releases only) is older than the install: it must not be asked
+      fs.writeFileSync(path.join(releases, 'latest.json'), '{ "tag_name": "v1.2.3" }\n');
+      fs.writeFileSync(path.join(releases, 'releases.json'), JSON.stringify([
+        { tag_name: 'v1.3.0-beta.9', prerelease: true, assets: [{ name: 'x' }] },
+        { tag_name: 'v1.3.0-beta.10', prerelease: true },
+        { tag_name: 'v1.2.3', prerelease: false },
+      ], null, 2));
+      publish(releases, '1.3.0-beta.10', ['001_init', '002_more']);
+      const r = upgrade();
+      expect(r.stderr).toBe('');
+      expect(r.status).toBe(0);
+      expect(version(tree)).toBe('1.3.0-beta.10');
+      const asked = lines(path.join(tmp, 'curl.log'));
+      expect(asked.some((u) => u.includes('/releases?per_page='))).toBe(true);
+      expect(asked.some((u) => u.endsWith('/releases/latest'))).toBe(false);
+    });
+
+    test('a pre-release install takes a full release over its betas', () => {
+      fs.writeFileSync(path.join(tree, 'VERSION'), '1.3.0-beta.1\n');
+      fs.writeFileSync(path.join(releases, 'releases.json'),
+        '[{"tag_name":"v1.3.0-beta.2","prerelease":true},{"tag_name":"v1.3.0","prerelease":false}]');
+      const r = upgrade();
+      expect(r.status).toBe(0);
+      expect(version(tree)).toBe('1.3.0');
+    });
+
+    test('a full-release install never reads the release list', () => {
+      fs.writeFileSync(path.join(releases, 'releases.json'), '[{"tag_name":"v9.0.0-beta.1","prerelease":true}]');
+      const r = upgrade();
+      expect(r.status).toBe(0);
+      expect(version(tree)).toBe('1.3.0');
+      expect(lines(path.join(tmp, 'curl.log')).some((u) => u.includes('/releases?'))).toBe(false);
+    });
+
+    test('a release list with no usable version fails with the --version hint', () => {
+      fs.writeFileSync(path.join(tree, 'VERSION'), '1.3.0-beta.1\n');
+      fs.writeFileSync(path.join(releases, 'releases.json'), '{"message":"API rate limit exceeded"}');
+      const r = upgrade();
+      expect(r.status).not.toBe(0);
+      expect(r.stderr).toContain('Name one with --version');
+      expect(version(tree)).toBe('1.3.0-beta.1');
+      expect(leftovers()).toEqual([]);
+    });
+
     test('--version picks a release; a version that is not one is refused', () => {
       publish(releases, '1.4.0-beta.1', ['001_init']);
       let r = upgrade(['--version', 'v1.4.0-beta.1']);
@@ -590,6 +637,16 @@ describe('upgrade commands', () => {
       // The unit file differs between the two releases; the others don't
       expect(r.stdout).toContain(`${tree}/deploy/systemd/nethelper-backend.service`);
       expect(r.stdout).not.toContain(`${tree}/deploy/nginx/nethelper.conf`);
+    });
+
+    test('a pre-release install follows the newest release of any kind', () => {
+      fs.writeFileSync(path.join(tree, 'VERSION'), '1.3.0-beta.1\n');
+      fs.writeFileSync(path.join(releases, 'latest.json'), '{ "tag_name": "v1.2.3" }\n');
+      fs.writeFileSync(path.join(releases, 'releases.json'), '[{"tag_name":"v1.3.0-beta.2"},{"tag_name":"v1.2.3"}]');
+      publish(releases, '1.3.0-beta.2', ['001_init']);
+      const r = upgrade();
+      expect(r.status).toBe(0);
+      expect(version(tree)).toBe('1.3.0-beta.2');
     });
 
     test('a dependency install that fails leaves the running tree alone', () => {
