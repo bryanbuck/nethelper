@@ -51,6 +51,10 @@
               <v-icon start>mdi-chart-timeline-variant</v-icon>
               Monitoring
             </v-tab>
+            <v-tab v-if="authStore.isAdmin" value="ai">
+              <v-icon start>mdi-creation</v-icon>
+              AI
+            </v-tab>
             <v-tab v-if="canTest" value="testing">
               <v-icon start>mdi-test-tube</v-icon>
               Connection Test
@@ -142,6 +146,15 @@
               </v-card-text>
             </v-window-item>
 
+            <!-- LLM provider for automation AI steps (admin only, like its API) -->
+            <v-window-item v-if="authStore.isAdmin" value="ai">
+              <v-card-text>
+                <ErrorBoundary :show-details="isDevelopment">
+                  <AiSettings />
+                </ErrorBoundary>
+              </v-card-text>
+            </v-window-item>
+
             <!-- Manual connection test (POST /device-api/test-manual is operator+) -->
             <v-window-item v-if="canTest" value="testing">
               <v-card-text>
@@ -170,6 +183,7 @@ import AppBackupSettings from '@/components/settings/AppBackupSettings.vue'
 import DataCollectionSettings from '@/components/settings/DataCollectionSettings.vue'
 import MonitoringSettings from '@/components/settings/MonitoringSettings.vue'
 import ApiTokenSettings from '@/components/settings/ApiTokenSettings.vue'
+import AiSettings from '@/components/settings/AiSettings.vue'
 import DeviceApiTestingView from '@/views/settings/DeviceApiTestingView.vue'
 import { useAuthStore } from '@/stores/auth'
 import debugLog, { DebugCategory } from '@/utils/debug'
@@ -186,7 +200,7 @@ const canTest = computed(() => ['admin', 'operator'].includes(authStore.userRole
 // or unavailable tab, e.g. the removed General/Advanced, falls back)
 const tabs = computed(() => [
   'credentials', 'alerts', 'mcp',
-  ...(authStore.isAdmin ? ['notifications', 'git-mirror', 'app-backup', 'data-collection', 'monitoring'] : []),
+  ...(authStore.isAdmin ? ['notifications', 'git-mirror', 'app-backup', 'data-collection', 'monitoring', 'ai'] : []),
   ...(canTest.value ? ['testing'] : [])
 ])
 // Renamed tabs keep their old links working

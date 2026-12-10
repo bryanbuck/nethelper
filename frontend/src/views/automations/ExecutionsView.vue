@@ -176,6 +176,22 @@
                 <span class="text-caption text-medium-emphasis">· {{ stepMeta(step.status).title }}</span>
               </v-list-item-title>
               <v-list-item-subtitle v-if="step.error" class="text-error step-detail">{{ step.error }}</v-list-item-subtitle>
+              <v-list-item-subtitle v-else-if="step.reason" class="step-detail">{{ step.reason }}</v-list-item-subtitle>
+              <div v-else-if="step.result?.ai" class="ai-answer mt-1">
+                <p class="text-body-2 mb-1">{{ step.result.summary }}</p>
+                <div class="d-flex flex-wrap ga-1 mb-1">
+                  <v-chip size="x-small" :color="severityColor(step.result.severity)" variant="tonal">{{ step.result.severity }}</v-chip>
+                  <v-chip v-if="step.result.label" size="x-small" variant="outlined">{{ step.result.label }}</v-chip>
+                  <v-chip size="x-small" variant="text">confidence: {{ step.result.confidence }}</v-chip>
+                </div>
+                <ul v-if="step.result.findings?.length" class="text-caption mb-1 ai-findings">
+                  <li v-for="(finding, i) in step.result.findings" :key="i">{{ finding }}</li>
+                </ul>
+                <div class="text-caption text-medium-emphasis">{{ aiRunText(step.result.ai) }}</div>
+                <div class="text-caption text-medium-emphasis">
+                  Sent: {{ sentText(step.result.ai.sections) }}
+                </div>
+              </div>
               <v-list-item-subtitle v-else-if="step.result !== undefined" class="step-detail">
                 {{ describeResult(step.result) }}
               </v-list-item-subtitle>
@@ -197,6 +213,7 @@
 import { ref, computed, watch, onMounted } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useExecutionsStore } from '@/stores/executions'
+import { aiRunText } from '@/models/ai'
 import { useAutomationsStore } from '@/stores/automations'
 import { useAuthStore } from '@/stores/auth'
 import { useNotificationsStore } from '@/stores/notifications'
@@ -324,6 +341,13 @@ function stepMeta(status) {
   return STEP_STATUSES[status] || { title: status, color: 'grey', icon: 'mdi-help' }
 }
 
+const severityColor = (severity) => ({ critical: 'error', warning: 'warning' })[severity] || 'info'
+
+// Which context sections went to the model, and why any were left out
+function sentText(sections = []) {
+  return sections.map((s) => (s.note ? `${s.name} (${s.note})` : `${s.name}${s.cut ? ' (cut)' : ''}`)).join(' · ') || 'nothing'
+}
+
 function describeResult(result) {
   if (result === 'true') return 'Condition matched'
   if (result === 'false') return 'Condition did not match'
@@ -371,6 +395,14 @@ function timeAgo(value) {
     max-width: none;
     white-space: normal;
   }
+}
+
+.ai-answer {
+  white-space: normal;
+}
+
+.ai-findings {
+  padding-left: 1.2em;
 }
 
 .step-detail {

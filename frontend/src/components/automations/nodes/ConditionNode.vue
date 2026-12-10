@@ -71,6 +71,7 @@ const nodeLabel = computed(() => {
     'device-property': 'Device Property',
     'alert-severity': 'Alert Severity',
     'time-window': 'Time Window',
+    'step-output': 'Step Output',
     'user-approval': 'User Approval',
     'custom-script': 'Custom Script',
     'device-count': 'Device Count'
@@ -93,6 +94,10 @@ const nodeSubtitle = computed(() => {
       return props.data.config.startTime && props.data.config.endTime
         ? `${props.data.config.startTime} - ${props.data.config.endTime}`
         : 'Set time window'
+    case 'step-output':
+      return props.data.config.step && props.data.config.field
+        ? `${props.data.config.step}.${props.data.config.field} ${props.data.config.operator || '='} ${props.data.config.value ?? ''}`
+        : 'Pick an AI step\'s answer'
     case 'user-approval':
       return props.data.config.approver || 'Set approver'
     case 'custom-script':
@@ -116,6 +121,8 @@ const nodeDescription = computed(() => {
       return 'Checks the triggering alert'
     case 'time-window':
       return `Only between ${props.data.config.startTime} and ${props.data.config.endTime}`
+    case 'step-output':
+      return 'Checks an AI Analyze step\'s answer'
     case 'user-approval':
       return `Requires approval from ${props.data.config.approver}`
     case 'custom-script':
@@ -134,6 +141,7 @@ const nodeIcon = computed(() => {
     'alert-severity': 'mdi-alert',
     'device-property': 'mdi-cog',
     'time-window': 'mdi-clock-outline',
+    'step-output': 'mdi-creation',
     'user-approval': 'mdi-account-check',
     'custom-script': 'mdi-code-braces',
     'device-count': 'mdi-counter'
@@ -174,6 +182,11 @@ const validationErrors = computed(() => {
     }
   }
   
+  if (props.data?.conditionType === 'step-output') {
+    if (!props.data.config?.step) errors.push('The AI step\'s answer name is required')
+    if (!props.data.config?.field) errors.push('Field is required')
+  }
+
   if (props.data?.conditionType === 'user-approval') {
     if (!props.data.config?.approver) {
       errors.push('Approver is required')
