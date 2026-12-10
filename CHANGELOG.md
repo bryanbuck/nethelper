@@ -334,7 +334,7 @@ The first 0.9 release without a pre-release suffix: everything from `0.9.0-beta.
 
 ## [0.9.0-beta.3] — 2026-10-22
 
-A device History tab and "who has this address?" lookup, a System Status page for admins, a Configuration Change automation trigger, a per-user API rate limit, and fixes from a review of the changes since beta.2. Scope and limitations are unchanged: see [`docs/BETA_NOTES.md`](docs/BETA_NOTES.md).
+A device History tab and "who has this address?" lookup, a System Status page for admins, a Configuration Change automation trigger, a per-user API rate limit, and fixes from a review of the changes since beta.2. Scope and limitations are unchanged: see the beta notes (now [`docs/SUPPORT.md`](docs/SUPPORT.md)).
 
 ### Added
 - **Device History tab**: a timeline per point of view (ping from NetHelper, the device's cloud) and a combined lane that shows when they disagreed (answers ping while the cloud says offline, or the reverse), over 24 hours, 7 days or 30 days. Config backups are marked across all lanes; a backup that found a change shades the window the change happened in. Cloud-reported restarts are marked too. Ping states are recorded from this release on, so earlier time shows as no data. `GET /devices/:id/history`.
@@ -365,7 +365,7 @@ A device History tab and "who has this address?" lookup, a System Status page fo
 
 ## [0.9.0-beta.2] — 2026-10-21
 
-Fixes from the first round of beta feedback, a one-step Docker Compose installer, and the first release with prebuilt images and a release tarball. Scope and limitations are unchanged from 0.9.0-beta.1: see [`docs/BETA_NOTES.md`](docs/BETA_NOTES.md).
+Fixes from the first round of beta feedback, a one-step Docker Compose installer, and the first release with prebuilt images and a release tarball. Scope and limitations are unchanged from 0.9.0-beta.1: see the beta notes (now [`docs/SUPPORT.md`](docs/SUPPORT.md)).
 
 ### Upgrading from 0.9.0-beta.1
 - Take a database backup first: migrations are forward-only. One migration, `20261021120000_device_api_test_status`, adds four columns to `Device` and runs on start.
@@ -412,7 +412,7 @@ Fixes from the first round of beta feedback, a one-step Docker Compose installer
 
 ## [0.9.0-beta.1] — 2026-10-20
 
-First packaged release, for a private in-house beta. Covers everything built so far, hardened and packaged for deployment. See [`docs/BETA_NOTES.md`](docs/BETA_NOTES.md) for scope and known limitations.
+First packaged release, for a private in-house beta. Covers everything built so far, hardened and packaged for deployment. See the beta notes (now [`docs/SUPPORT.md`](docs/SUPPORT.md)) for scope and known limitations.
 
 ### Features
 - Multi-vendor inventory and status across cloud planes (Aruba Central, Juniper Mist; several integrations at once, including several tenants of one provider) and directly managed devices (AOS-CX REST, AOS-S SSH, Junos NETCONF with SSH fallback).
