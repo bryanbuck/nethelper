@@ -405,7 +405,13 @@ class TopologyService {
     });
   }
 
-  async getGraph({ site = null, includeDiscovered = false } = {}) {
+  /**
+   * @param {object} [opts]
+   * @param {boolean} [opts.edge=true] read the VLAN overlay's edge (wired
+   *   clients, watched devices; loadVlanEdge). Callers that only walk links
+   *   (the blast_radius tool) pass false to skip those queries.
+   */
+  async getGraph({ site = null, includeDiscovered = false, edge: withEdge = true } = {}) {
     const prisma = getPrisma();
     const [devices, links, states, discovered] = await Promise.all([
       prisma.device.findMany({ select: DEVICE_FIELDS, orderBy: { name: 'asc' } }),
@@ -413,7 +419,7 @@ class TopologyService {
       prisma.deviceTopologyState.findMany(),
       this.loadDiscovered(),
     ]);
-    const edge = await this.loadVlanEdge({ devices, links });
+    const edge = withEdge ? await this.loadVlanEdge({ devices, links }) : {};
     return buildGraph({
       devices, links, states, discovered, site, includeDiscovered, edge,
     });

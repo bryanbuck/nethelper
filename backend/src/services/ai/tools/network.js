@@ -195,7 +195,8 @@ defineTool({
     const select = { id: true, name: true, ipAddress: true };
     const row = await resolveDevice(device, scope, { select });
     const anchorRow = anchor ? await resolveDevice(anchor, scope, { select }) : null;
-    const graph = await topologyService.getGraph();
+    // Links only: the VLAN edge isn't needed (clients are counted below).
+    const graph = await topologyService.getGraph({ edge: false });
     const nodeId = `device:${row.id}`;
     const result = blastRadius(graph, { nodeId, port, anchors: anchorRow ? [`device:${anchorRow.id}`] : null });
     if (!result.linked) {

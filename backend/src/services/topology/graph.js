@@ -430,9 +430,10 @@ function inferVlans(graph, snapshots, deviceById, input) {
   }
   const stateById = new Map((input.states || []).map((st) => [`device:${st.deviceId}`, st]));
   const inferred = inferVlanSnapshots(graph, snapshots, { identity, sightings: input.edge?.sightings || [] });
+  const nodeById = new Map(graph.nodes.map((n) => [n.id, n]));
   for (const [id, { snapshot, inferred: how }] of inferred) {
     snapshots.set(id, snapshot);
-    const node = graph.nodes.find((n) => n.id === id);
+    const node = nodeById.get(id);
     node.data.vlans = {
       ids: snapshot.vlans.map((v) => v.id),
       routed: [],
