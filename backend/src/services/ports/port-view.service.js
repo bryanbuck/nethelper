@@ -17,6 +17,7 @@ const { findPort } = require('../topology/vlan-membership');
 const aging = require('./client-aging');
 const portClientService = require('./port-client.service');
 const { alarmPorts } = require('./alarm-ports');
+const expectedAlerts = require('./expected-alerts');
 const { clientSourcePlan } = require('./client-sources');
 const CloudProviderFactory = require('../cloud-providers/cloud-provider-factory');
 const watchedDevices = require('../watched-device.service');
@@ -339,6 +340,8 @@ class PortViewService {
       return saved;
     });
     emit('ports:updated', { deviceId });
+    // A pin set, changed or removed: resolve an alert it no longer explains (never opens one).
+    if (existing?.expectedMac || note.expectedMac) await expectedAlerts.reconcile([deviceId], { raise: false });
     return noteView(note);
   }
 
@@ -357,6 +360,7 @@ class PortViewService {
       }),
     ]);
     emit('ports:updated', { deviceId });
+    if (existing.expectedMac) await expectedAlerts.reconcile([deviceId], { raise: false });
     return true;
   }
 

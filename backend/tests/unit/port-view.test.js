@@ -19,6 +19,8 @@ mockPrisma.$transaction = jest.fn(async (arg) => (typeof arg === 'function' ? ar
 
 jest.mock('../../src/config/database', () => ({ getPrisma: () => mockPrisma }));
 jest.mock('../../src/services/ports/port-client.service', () => ({ intervalMs: 30 * 60 * 1000 }));
+const mockExpected = { reconcile: jest.fn(async () => ({ missing: 0 })) };
+jest.mock('../../src/services/ports/expected-alerts', () => mockExpected);
 const mockForDevice = jest.fn();
 jest.mock('../../src/services/cloud-providers/cloud-provider-factory', () => ({ forDevice: (...args) => mockForDevice(...args) }));
 
@@ -194,6 +196,20 @@ describe('notes', () => {
     expect(mockPrisma.portNote.upsert).not.toHaveBeenCalled();
     expect(mockPrisma.portNote.delete).toHaveBeenCalledWith({ where: { id: 'n1' } });
     expect(mockPrisma.portNoteRevision.create).toHaveBeenCalledWith({ data: expect.objectContaining({ action: 'clear' }) });
+  });
+
+  it('a pin set, changed or removed resolves the alerts it no longer explains, never opening one', async () => {
+    mockPrisma.portNote.upsert.mockImplementation(async ({ create }) => ({ ...create, updatedAt: NOW, updatedBy: null }));
+    await portView.setNote('d1', '1/1/4', { label: 'Desk 3' }, 'u1');
+    expect(mockExpected.reconcile).not.toHaveBeenCalled();
+
+    await portView.setNote('d1', '1/1/4', { expectedMac: 'AA-BB-CC-00-00-01' }, 'u1');
+    expect(mockExpected.reconcile).toHaveBeenCalledWith(['d1'], { raise: false });
+
+    mockExpected.reconcile.mockClear();
+    mockPrisma.portNote.findUnique.mockResolvedValue({ id: 'n1', kind: 'auto', expectedMac: 'aa:bb:cc:00:00:01' });
+    await portView.clearNote('d1', '1/1/4', 'u1');
+    expect(mockExpected.reconcile).toHaveBeenCalledWith(['d1'], { raise: false });
   });
 
   it('clearNote on a port without a note does nothing', async () => {

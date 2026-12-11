@@ -27,6 +27,8 @@ const mockQueue = {
 jest.mock('../../src/config/database', () => ({ getPrisma: () => mockPrisma }));
 jest.mock('../../src/config/bull', () => ({ getQueue: () => mockQueue }));
 jest.mock('../../src/services/discovery.service', () => ({ lookupVendor: () => null }));
+const mockAlerts = { clearExcept: jest.fn(async () => 0) };
+jest.mock('../../src/services/alert.service', () => mockAlerts);
 
 const config = require('../../src/services/ports/port-client-config.service');
 const collector = require('../../src/services/ports/port-client.service');
@@ -69,6 +71,7 @@ describe('save()', () => {
     expect(mockQueue.removeRepeatableByKey).toHaveBeenCalledTimes(1);
     expect(mockQueue.removeRepeatableByKey).toHaveBeenCalledWith('old');
     expect(mockQueue.add).toHaveBeenCalledWith('collect', {}, expect.objectContaining({ repeat: { every: 600000 } }));
+    expect(mockAlerts.clearExcept).not.toHaveBeenCalled();
     expect(collector.intervalMs).toBe(600000);
     expect(collector.collection).toEqual({ enabled: true, reason: null });
     expect(saved).toMatchObject({
@@ -81,6 +84,9 @@ describe('save()', () => {
     expect(mockQueue.removeRepeatableByKey).toHaveBeenCalledWith('old');
     expect(mockQueue.add).not.toHaveBeenCalled();
     expect(collector.collection).toEqual({ enabled: false, reason: 'settings' });
+    // No read will clear the alerts only reads clear: resolved now.
+    expect(mockAlerts.clearExcept).toHaveBeenCalledWith('port.stp-inconsistent', []);
+    expect(mockAlerts.clearExcept).toHaveBeenCalledWith('port.expected-client', []);
   });
 
   test('saved on, server off: stays off and says so', async () => {
@@ -98,4 +104,5 @@ test('purgeClients() drops sightings and read states, never notes', async () => 
   expect(mockPrisma.portReadState.deleteMany).toHaveBeenCalledWith({});
   expect(mockPrisma.portNote.deleteMany).not.toHaveBeenCalled();
   expect(mockPrisma.portNoteRevision.deleteMany).not.toHaveBeenCalled();
+  expect(mockAlerts.clearExcept).toHaveBeenCalledWith('port.expected-client', []);
 });

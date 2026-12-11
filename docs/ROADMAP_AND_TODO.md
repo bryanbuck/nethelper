@@ -26,13 +26,13 @@ Checks that need real equipment, a real host or a browser. Each names the item t
 
 **Released**: `0.9.0` (2026-11-10), the first without a pre-release suffix; the 0.9.0 betas ran from 2026-10-20 (the repository went public with beta.6, 2026-10-29). Then `v0.9.1-beta.1` (2026-11-11) to `v0.9.1-beta.5` (2026-12-04), and `0.9.1` (2026-12-09); after 0.9.1-beta.5 the maintainer dropped the click-through and the Docker checks as release gates (few users, pre-1.0: reports from users instead). Then `0.9.2-beta.1` (2026-12-10): spanning-tree state on every switch platform with an STP alert rule (item 3a), and the MCP server as a preview (item 25, phases 0 and 1).
 
-**Next: `0.9.2-beta.2`**: the Network Map's VLAN edge, VLANs inferred from the switch port, and a 3D view (item 3a, merged 2026-12-11). Then `0.9.2`.
+**Next: `0.9.2-beta.2`**: the Network Map's VLAN edge, VLANs inferred from the switch port, and a 3D view (item 3a, merged 2026-12-11); an alert for a pinned device missing from its port (item 19, 2026-12-11). Then `0.9.2`.
 
 **Major-feature targets** (decided 2026-11-12; the version is the earliest, not a promise):
 
 | Version | Feature | Item |
 |---|---|---|
-| 0.9.2 | Spanning-tree state per port on every switch platform, plus an STP alert rule (chosen 2026-11-30); the MCP server as a preview (added 2026-12-10); the Network Map's VLAN edge and a 3D view (added 2026-12-11) | 3a, 25 |
+| 0.9.2 | Spanning-tree state per port on every switch platform, plus an STP alert rule (chosen 2026-11-30); the MCP server as a preview (added 2026-12-10); the Network Map's VLAN edge and a 3D view, and the expected-device alert (added 2026-12-11) | 3a, 19, 25 |
 | 0.9.3 or later | Config restore and rollback (direct AOS-CX and Junos first) | 20 |
 | 0.9.4 or later | Compliance and drift engine | 10 |
 | 1.0.0 or later | Scale-out (several backend instances) | 12 |
@@ -175,7 +175,8 @@ Not started. **Target 1.0.0 or later**; start when a concrete fleet-size need ap
 - Known limits: an SSH platform is signed in to once per interval (visible in its AAA logs); Junos and IOS trunk ports have no untagged VLAN in the read, so a MAC learned in several VLANs keeps the lowest; Central's client list stops at 20,000 clients; aging has run on real data for two days only.
 - ⏳ The map's collector on/off and interval in Settings → Data collection (today `TOPOLOGY_ENABLED`/`TOPOLOGY_INTERVAL`); labels on the Network Map.
 - ⏳ 802.1X/MAC-auth sessions from directly managed switches; whether viewers should see 802.1X user names (today every role does).
-- ⏳ Alert rules for an unexpected or missing pinned client; an Activity category.
+- ✅ **0.9.2: alert for a pinned device missing from its port** (2026-12-11, for `0.9.2-beta.2`): `port.expected-client`, from a port note's expected MAC after each read (moved / replaced / missing). ⏳ Not yet run on a real network.
+- ⏳ An Activity category for Port Identity changes; an alert when an unknown device appears on a port pinned to another (today that shows only once the pinned one is gone).
 - ⏳ Push a note's label to the port description: NetHelper's first device write, design first.
 
 ### 20. Config restore and rollback

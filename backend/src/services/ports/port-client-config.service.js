@@ -13,6 +13,9 @@ const { getPrisma } = require('../../config/database');
 const { getQueue } = require('../../config/bull');
 const portClientService = require('./port-client.service');
 const runStats = require('../run-stats');
+const alertService = require('../alert.service');
+const stpAlerts = require('./stp-alerts');
+const expectedAlerts = require('./expected-alerts');
 const logger = require('../../utils/logger');
 
 const SCHEDULE_JOB_ID = 'port-clients-recurring';
@@ -104,8 +107,19 @@ class PortClientConfigService {
       : await prisma.portClientConfig.create({
         data: { enabled: true, intervalMs: envInterval(), ...data, updatedById: userId },
       });
-    await this.syncSchedule(saved);
+    const eff = await this.syncSchedule(saved);
+    if (!eff.enabled) await this.clearPortAlerts();
     return this.get();
+  }
+
+  /**
+   * The alerts only Port Identity reads clear (a guard-held port, a missing
+   * pinned device): with collection off or its data gone no read will, so
+   * resolve them now. Never throws (the alert service doesn't).
+   */
+  async clearPortAlerts() {
+    await alertService.clearExcept(stpAlerts.RULE, []);
+    await expectedAlerts.clearAll();
   }
 
   /**
@@ -151,6 +165,7 @@ class PortClientConfigService {
     ]);
     logger.info(`Port clients purged: ${clients.count} sighting(s), ${states.count} read state(s)`);
     emit('ports:updated', { deviceId: null });
+    await this.clearPortAlerts();
     return { clients: clients.count, readStates: states.count };
   }
 }

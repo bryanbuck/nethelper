@@ -47,7 +47,7 @@
               item-value="value"
               :return-object="false"
               label="Expected device (MAC)"
-              hint="Pin the device that belongs here; the port shows when it is missing."
+              hint="Pin the device that belongs here. The port shows when it is missing, and an alert opens after the next read (Settings → Alerts)."
               persistent-hint
               clearable
               :readonly="!canEdit"
