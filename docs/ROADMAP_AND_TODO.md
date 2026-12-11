@@ -23,21 +23,21 @@ Checks that need real equipment, a real host or a browser. Each names the item t
 
 ## 🚀 Releases
 
-**Released**: `0.9.0` (2026-11-10), the first without a pre-release suffix; the 0.9.0 betas ran from 2026-10-20 (the repository went public with beta.6, 2026-10-29). Then `v0.9.1-beta.1` (2026-11-11) to `v0.9.1-beta.5` (2026-12-04), and `0.9.1` (2026-12-09); after beta.5 the maintainer dropped the click-through and the Docker checks as release gates (few users, pre-1.0: reports from users instead).
+**Released**: `0.9.0` (2026-11-10), the first without a pre-release suffix; the 0.9.0 betas ran from 2026-10-20 (the repository went public with beta.6, 2026-10-29). Then `v0.9.1-beta.1` (2026-11-11) to `v0.9.1-beta.5` (2026-12-04), and `0.9.1` (2026-12-09); after 0.9.1-beta.5 the maintainer dropped the click-through and the Docker checks as release gates (few users, pre-1.0: reports from users instead). Then `0.9.2-beta.1` (2026-12-10): spanning-tree state on every switch platform with an STP alert rule (item 3a), and the MCP server as a preview (item 25, phases 0 and 1).
 
-**Next: `0.9.2-beta.1`** (prepared 2026-12-10): spanning-tree state per port on every switch platform, plus an STP alert rule (item 3a), and the MCP server as a preview (item 25, phases 0 and 1). Then `0.9.2`.
+**Next: `0.9.2-beta.2`**: the Network Map's VLAN edge, VLANs inferred from the switch port, and the experimental 3D view (item 3a, merged 2026-12-11). Then `0.9.2`.
 
 **Major-feature targets** (decided 2026-11-12; the version is the earliest, not a promise):
 
 | Version | Feature | Item |
 |---|---|---|
-| 0.9.2 | Spanning-tree state per port on every switch platform, plus an STP alert rule (chosen 2026-11-30); the MCP server as a preview (added 2026-12-10) | 3a, 25 |
+| 0.9.2 | Spanning-tree state per port on every switch platform, plus an STP alert rule (chosen 2026-11-30); the MCP server as a preview (added 2026-12-10); the Network Map's VLAN edge and an experimental 3D view (added 2026-12-11) | 3a, 25 |
 | 0.9.3 or later | Config restore and rollback (direct AOS-CX and Junos first) | 20 |
 | 0.9.4 or later | Compliance and drift engine | 10 |
 | 1.0.0 or later | Scale-out (several backend instances) | 12 |
 | 1.0.0 | Automation engine GA | 3b |
 
-**Branches in flight**: `feat/map-3d` (experimental 3D Network Map: stacked VLAN/VXLAN planes, a path ride, VLAN edge and inference; not merged); `feat/ai-analyze` (item 25 phase 2, the AI Analyze automation step; held for a release after 0.9.2-beta.1); `feat/meraki-capture-0.9.2` (wider Meraki probe plan and the second contact's notes; awaiting review).
+**Branches in flight**: `feat/ai-analyze` (item 25 phase 2, the AI Analyze automation step; held for a release after 0.9.2-beta.1); `feat/meraki-capture-0.9.2` (wider Meraki probe plan and the second contact's notes; awaiting review).
 
 **Deferred past 0.9.0** (decided 2026-11-09):
 - ⏳ Tokens are kept in `localStorage`, so an XSS would expose them (the CSP is the guard). Consider an httpOnly, SameSite refresh-token cookie; logout still revokes only the refresh token.
@@ -93,6 +93,9 @@ Checks that need real equipment, a real host or a browser. Each names the item t
 - ⏳ VXLAN: Junos VTEPs over NETCONF, Mist `evpn_topologies` as fabric context, Central NetConductor, EVPN BGP session state, an alert for a tunnel going down or one-sided.
 - ⏳ IOS-XE and Junos-CLI neighbor parsers on real output.
 - ⏳ Live link-state edges from `device:event`; manual links and annotations (ISP handoff, unmanaged switches); watched devices as leaves of their switch port.
+- ✅ **0.9.2: VLAN edge, inferred VLANs, 3D view** (built 2026-12-07 on `feat/map-3d`, merged 2026-12-11 for `0.9.2-beta.2`; `MULTI_VENDOR_ROADMAP.md` §8d): the VLAN overlay reaches past the switches (access ports and Port Identity clients per VLAN, "N ports · N clients" or transit only in 2D, halos in 3D, the device panel's "At the edge" linking to the Ports tab's `?vlan=` filter); APs, watched devices and host neighbors without VLANs take their switch port's, with a management VLAN; a 3D view (`?view=3d`, Experimental: VLAN tiers under a VXLAN plane, Trace path over collected links). Checked on the dev lab 2026-12-07; the production build under the nginx CSP on 2026-12-11 (3D chunk loads, no violations).
+  - ⏳ VLAN edge: wireless clients behind an AP per VLAN (MACs learned on the AP port, then SSID→VLAN from Central/Mist); a finding when a port's description disagrees with its LLDP neighbor.
+  - ⏳ 3D view: STP-aware Trace path (skip ports STP blocks; every switch platform reports `portSummary.stp` since 0.9.2), per-tier filters, a VRF tier for L3 VNIs, a saved camera, site planes, label decluttering on big maps, a geographic site view. Helpers ported from the "VXLAN Packet Ride" teaching page only once its license is published (keep the author's notice, credit in `README.md`). Not planned: VR, sound, simulated traffic.
 
 ### 3b. Automation engine
 ✅ v1 in `v0.9.0-beta.1`, still experimental: Manual, Schedule, Alert and Configuration Change triggers; Device Property, Alert Severity and Time Window conditions; Create Backup, alert, HTTP Request, Run Discovery, Notification Channel and Email actions (the last four since 2026-11-11).
