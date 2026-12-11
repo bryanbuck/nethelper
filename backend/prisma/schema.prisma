@@ -1052,7 +1052,8 @@ model PortReadState {
   readAt        DateTime?
   lastSuccessAt DateTime?
   error         String?
-  portSummary   Json      @default("{}") // { <port>: { label, description, macCount, uplink, ap, linkUp } }
+  portSummary   Json      @default("{}") // { <port>: { label, description, macCount, uplink, ap, linkUp, poe, stp } }
+  stpReadAt     DateTime? // last read that included spanning tree (null: never)
   createdAt     DateTime  @default(now()) // first read: how long the ports have been watched
   updatedAt     DateTime  @updatedAt
 

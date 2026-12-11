@@ -215,6 +215,8 @@ describe('spanning tree per port', () => {
     expect(summary['1/1/2'].stp).toMatchObject({ state: 'blocking', inconsistent: ['Root Guard'] });
     expect(summary['1/1/3'].stp).toMatchObject({ state: 'blocking', role: 'Alternate', inconsistent: [] });
     expect(summary['1/1/5'].stp).toBeUndefined();
+    // STP was read: the map can tell "nothing blocked" from "not read".
+    expect(stored().stpReadAt).toBeInstanceOf(Date);
     expect(mockAlerts.raise).toHaveBeenCalledTimes(1);
     expect(mockAlerts.raise).toHaveBeenCalledWith('port.stp-inconsistent', expect.objectContaining({
       subjectKey: 'd-cx', deviceId: 'd-cx', port: '1/1/2', title: expect.stringContaining('Root Guard'),
@@ -235,6 +237,8 @@ describe('spanning tree per port', () => {
     const call = mockPrisma.portReadState.upsert.mock.calls.find(([a]) => a.create.deviceId === direct.id)[0];
     expect(call.create.portSummary['1/1/2'].stp.inconsistent).toEqual(['Root Guard']);
     expect(call.update.error).toContain('Spanning tree: 500');
+    // Not read this time: the last STP read time stays as it was.
+    expect(call.update.stpReadAt).toBeUndefined();
     expect(mockAlerts.raise).not.toHaveBeenCalled();
     expect(mockAlerts.clearPortsExcept).not.toHaveBeenCalled();
   });

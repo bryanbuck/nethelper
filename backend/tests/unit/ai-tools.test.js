@@ -282,7 +282,7 @@ describe('blast_radius tool', () => {
     expect(r.cutOff.watchedDevices).toEqual([{ id: SW2.id, name: 'printer' }]);
     expect(r.measuredFrom).toEqual([{ outsideScope: true }]);
     // Links only: the map's VLAN edge queries are skipped.
-    expect(topologyService.getGraph).toHaveBeenCalledWith({ edge: false });
+    expect(topologyService.getGraph).toHaveBeenCalledWith({ linksOnly: true });
     expect(mockPrisma.portClient.findMany.mock.calls[0][0].where).toEqual({
       state: { not: 'gone' }, OR: [{ deviceId: { in: [SW2.id] } }, { deviceId: SW1.id }],
     });

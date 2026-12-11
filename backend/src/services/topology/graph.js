@@ -27,6 +27,7 @@ const { normalizePortName } = require('./neighbor');
 const { applyVlanOverlay } = require('./vlan-analysis');
 const { applyVlanEdge } = require('./vlan-edge');
 const { inferVlanSnapshots } = require('./vlan-inference');
+const { applyLinkStp } = require('./link-stp');
 const { analyzeVxlan } = require('./vxlan-analysis');
 
 const TIER = { gateway: 0, switch: 1, access_point: 2 };
@@ -373,6 +374,7 @@ function serializeEdge(e) {
     bidirectional: e.bidirectional,
     lastSeen: e.lastSeen,
     vlans: e.vlans || null,
+    stp: e.stp || null,
   };
 }
 
@@ -473,6 +475,8 @@ function buildGraphJson(input) {
   const vlans = applyVlanOverlay(graph, snapshots, { bridges, open, vniByVlan });
   // Past the switches: access ports and wired clients per VLAN (input.edge, optional).
   applyVlanEdge(graph, vlans, snapshots, input.edge || {});
+  // Which link ends spanning tree blocks (input.stp, optional; Trace path).
+  applyLinkStp(graph, snapshots, input.stp);
   return {
     ...graph,
     edges: graph.edges.map(serializeEdge),

@@ -139,6 +139,9 @@ describe('parseCxVlans', () => {
 
   it('gives LAG members the LAG membership (native-tagged: nothing untagged)', () => {
     expect(snap.ports['1/1/51']).toMatchObject({ mode: 'trunk', untagged: null, tagged: [10, 30, 99] });
+    // The member says which LAG it is in (STP names the LAG, LLDP the member).
+    expect(snap.ports['1/1/51'].lag).toMatch(/^lag\d+$/);
+    expect(snap.ports['1/1/50'].lag).toBeUndefined();
   });
 
   it('lists SVIs with an address as routed', () => {

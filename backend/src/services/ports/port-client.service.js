@@ -424,9 +424,12 @@ class PortClientService {
         where: { deviceId_source: { deviceId: device.id, source } },
         create: {
           deviceId: device.id, source, readAt: now, lastSuccessAt: now, error: null, portSummary: summary,
+          ...(stp && { stpReadAt: now }),
         },
         update: {
           readAt: now, lastSuccessAt: now, error: read.directWarning || null, portSummary: summary,
+          // When spanning tree was read: the map tells "nothing blocked" from "not read".
+          ...(stp && { stpReadAt: now }),
         },
       });
     });

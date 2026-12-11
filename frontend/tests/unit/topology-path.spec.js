@@ -2,7 +2,7 @@
 // selected VLAN (only links that carry it) and VNI (tunnels that carry it),
 // built on graphs from the backend's own buildGraph.
 import { createRequire } from 'node:module'
-import { tracePath, PATH_NOTE } from '@/models/topology-path'
+import { tracePath, PATH_NOTE, pathStpLines, stpBlockText } from '@/models/topology-path'
 
 const require = createRequire(import.meta.url)
 const { buildGraph } = require('../../../backend/src/services/topology/graph.js')
@@ -91,5 +91,73 @@ describe('tracePath through VXLAN tunnels', () => {
 
   test('from an underlay switch to a VTEP the tunnel does not help', () => {
     expect(tracePath(graph, 'device:sw', 'device:e1', { vni: 110 }).hops.map((h) => h.kind)).toEqual(['link', 'link'])
+  })
+})
+
+describe('tracePath and spanning tree', () => {
+  // A triangle a — b — c — a; STP (as Port Identity read it) may block c's port toward a.
+  const names = ['a', 'b', 'c']
+  const devices = names.map((id, i) => ({ id, name: id, type: 'switch', macAddress: mac(i + 1) }))
+  const links = [link('a', '1/1/1', 2, '1/1/1'), link('b', '1/1/2', 3, '1/1/1'), link('a', '1/1/3', 3, '1/1/3')]
+  const states = names.map((id) => ({
+    deviceId: id,
+    status: 'ok',
+    vlans: makeVlanSnapshot({ vlans: vl(1, 10), ports: ['1/1/1', '1/1/2', '1/1/3'].map((p) => trunk(p, 1, [10])) }),
+    vlanSource: 'AOS-CX REST'
+  }))
+  const readAt = new Date(Date.now() - 20 * 60 * 1000).toISOString()
+  const block = (instances) => ({ state: 'blocking', role: 'Alternate', inconsistent: [], instances })
+  const stp = (cPorts, { b = true } = {}) => new Map([
+    ['a', { readAt, ports: new Map() }],
+    ...(b ? [['b', { readAt, ports: new Map() }]] : []),
+    ['c', { readAt, ports: new Map(cPorts) }]
+  ])
+  const graphWith = (stpInput, linkList = links) => buildGraph({ devices, links: linkList, states, stp: stpInput })
+
+  test('nothing blocked: the direct link, and the read time', () => {
+    const path = tracePath(graphWith(stp([])), 'device:a', 'device:c')
+    expect(path.stops).toEqual(['device:a', 'device:c'])
+    expect(path.stp).toEqual({ avoided: [], unread: [], unplaced: [], readAt })
+    expect(pathStpLines(path)).toEqual([{ text: 'Spanning tree as read 20 min ago (oldest on the path).', warn: false }])
+  })
+
+  test('a link STP blocks is left out, and the ride says what it went around', () => {
+    const path = tracePath(graphWith(stp([['1/1/3', block(['mstp,0'])]])), 'device:a', 'device:c')
+    expect(path.stops).toEqual(['device:a', 'device:b', 'device:c'])
+    expect(path.stp.avoided).toEqual(['c 1/1/3: Alternate'])
+    expect(pathStpLines(path)[0]).toEqual({ text: 'Goes around what spanning tree blocks: c 1/1/3: Alternate.', warn: false })
+  })
+
+  test('a per-VLAN block counts only for its VLAN', () => {
+    const graph = graphWith(stp([['1/1/3', block(['rpvst,10'])]]))
+    expect(tracePath(graph, 'device:a', 'device:c').stops).toEqual(['device:a', 'device:c'])
+    expect(tracePath(graph, 'device:a', 'device:c', { vlan: 10 }).stops).toEqual(['device:a', 'device:b', 'device:c'])
+    expect(tracePath(graph, 'device:a', 'device:c', { vlan: 1 }).stops).toEqual(['device:a', 'device:c'])
+  })
+
+  test('an MST instance whose VLANs are not read blocks for every VLAN', () => {
+    const graph = graphWith(stp([['1/1/3', block(['MST1'])]]))
+    expect(tracePath(graph, 'device:a', 'device:c', { vlan: 1 }).stops).toHaveLength(3)
+    expect(stpBlockText(graph.edges.find((e) => e.stp).stp.blocked[0], new Map(graph.nodes.map((n) => [n.id, n]))))
+      .toBe("c 1/1/3: Alternate, MST1 (its VLANs aren't read)")
+  })
+
+  test('only through blocked links: no forwarding path, naming the block', () => {
+    const graph = graphWith(stp([['1/1/3', block([])]]), [links[2]])
+    const path = tracePath(graph, 'device:a', 'device:c')
+    expect(path.hops).toEqual([])
+    expect(path.reason).toBe('No forwarding path: spanning tree blocks c 1/1/3: Alternate.')
+  })
+
+  test('a switch whose STP was not read is named, not guessed', () => {
+    const path = tracePath(graphWith(stp([['1/1/3', block([])]], { b: false })), 'device:a', 'device:c')
+    expect(path.stp.unread).toEqual(['b'])
+    expect(pathStpLines(path)).toContainEqual({ text: "Spanning tree not read on b, so a link it blocks there isn't known.", warn: true })
+  })
+
+  test('a graph without STP data says nothing about it', () => {
+    const path = tracePath(buildGraph({ devices, links, states }), 'device:a', 'device:c')
+    expect(path.stops).toHaveLength(2)
+    expect(pathStpLines(path)).toEqual([])
   })
 })

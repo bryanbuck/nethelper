@@ -270,19 +270,23 @@ test('saveLayout keeps only finite positions', async () => {
   expect(topology.validScope('bogus')).toBe(false);
 });
 
-test('getGraph reads the VLAN edge by default and skips it with edge: false', async () => {
+test('getGraph reads the VLAN edge and STP by default and skips both with linksOnly', async () => {
   mockStore.device = { findMany: jest.fn(async () => []) };
   mockStore.deviceLink.findMany = jest.fn(async () => []);
   mockStore.deviceTopologyState.findMany = jest.fn(async () => []);
   const discovered = jest.spyOn(topology, 'loadDiscovered').mockResolvedValue([]);
   const edge = jest.spyOn(topology, 'loadVlanEdge').mockResolvedValue({});
+  const stp = jest.spyOn(topology, 'loadStp').mockResolvedValue(null);
   try {
     await topology.getGraph();
     expect(edge).toHaveBeenCalledTimes(1);
-    await topology.getGraph({ edge: false });
+    expect(stp).toHaveBeenCalledTimes(1);
+    await topology.getGraph({ linksOnly: true });
     expect(edge).toHaveBeenCalledTimes(1);
+    expect(stp).toHaveBeenCalledTimes(1);
   } finally {
     discovered.mockRestore();
     edge.mockRestore();
+    stp.mockRestore();
   }
 });

@@ -5,7 +5,7 @@
  *
  *   {
  *     vlans:  [{ id, name }]           VLANs the device carries, ascending
- *     ports:  { <normalized port>: { port, mode, untagged, untaggedKnown, tagged, allTagged } }
+ *     ports:  { <normalized port>: { port, mode, untagged, untaggedKnown, tagged, allTagged, lag? } }
  *     routed: [{ vlan, ip }]           VLANs it has an address on (SVI / irb)
  *   }
  *
@@ -13,7 +13,8 @@
  * frames land in (null: none, e.g. AOS-CX native-tagged); `untaggedKnown`
  * is false where the source doesn't say (a Mist trunk lists its VLANs
  * without naming the native one). `allTagged` is "vlan trunk allowed all":
- * every VLAN the device itself carries.
+ * every VLAN the device itself carries. `lag` names the LAG a member port is
+ * in, where the source says (AOS-CX), so STP on the LAG reaches its links.
  */
 
 const { normalizePortName } = require('./neighbor');
@@ -68,6 +69,7 @@ function makeVlanSnapshot({ vlans = [], ports = [], routed = [] } = {}) {
       untaggedKnown: p.mode === 'routed' ? true : p.untaggedKnown !== false,
       tagged: p.mode === 'trunk' ? sortNum((p.tagged || []).filter(isVlanId)) : [],
       allTagged: p.mode === 'trunk' && Boolean(p.allTagged),
+      ...(typeof p.lag === 'string' && p.lag && { lag: p.lag }),
     };
   }
 

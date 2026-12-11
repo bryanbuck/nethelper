@@ -72,6 +72,14 @@
         </span>
       </div>
       <div class="text-caption text-medium-emphasis mt-1">{{ path.note }}</div>
+      <div
+        v-for="(line, i) in stpLines"
+        :key="i"
+        class="text-caption"
+        :class="line.warn ? 'text-warning' : 'text-medium-emphasis'"
+      >
+        {{ line.text }}
+      </div>
     </template>
     <div v-else-if="path?.reason && from && to" class="text-body-2 text-warning mt-2">{{ path.reason }}</div>
     <div v-if="hint" class="text-caption text-medium-emphasis mt-1">{{ hint }}</div>
@@ -85,6 +93,7 @@
  * the canvas animates the marker and reports each arrival.
  */
 import { computed } from 'vue'
+import { pathStpLines } from '@/models/topology-path'
 
 const SPEEDS = [0.5, 1, 2]
 
@@ -111,6 +120,7 @@ const withinItems = computed(() => [
 ])
 
 const hops = computed(() => props.path?.hops || [])
+const stpLines = computed(() => pathStpLines(props.path))
 const startText = computed(() => `${props.fromName || 'the first device'}, ${hops.value.length} hop${hops.value.length === 1 ? '' : 's'} to go`)
 
 function go(i) {

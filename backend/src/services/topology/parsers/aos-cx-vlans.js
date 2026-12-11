@@ -85,10 +85,10 @@ function parseCxVlans({ interfaces = {}, vlans = {} } = {}) {
     const membership = portMembership(iface);
     if (!membership) continue;
     ports.push({ port: name, ...membership });
-    if (iface.type === 'lag') lagMembers.push([membership, memberNames(iface.interfaces)]);
+    if (iface.type === 'lag') lagMembers.push([name, membership, memberNames(iface.interfaces)]);
   }
-  for (const [membership, members] of lagMembers) {
-    for (const member of members) ports.push({ port: member, ...membership, lag: true });
+  for (const [lag, membership, members] of lagMembers) {
+    for (const member of members) ports.push({ port: member, ...membership, lag: String(lag) });
   }
 
   return makeVlanSnapshot({ vlans: vlanList, ports, routed });

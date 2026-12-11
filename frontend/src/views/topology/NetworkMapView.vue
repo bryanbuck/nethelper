@@ -585,6 +585,11 @@
         </v-list>
         <v-divider />
         <div class="pa-4 text-body-2 d-flex flex-column ga-2">
+          <div v-if="selectedEdge.stp?.blocked?.length">
+            <div class="text-subtitle-2 text-warning">Blocked by spanning tree</div>
+            <div v-for="b in selectedEdge.stp.blocked" :key="b.node">{{ stpBlockText(b, nodesById) }}</div>
+            <div class="text-caption text-medium-emphasis">As of the last Port Identity read. Trace path doesn't use this link while it's blocked.</div>
+          </div>
           <div v-for="v in panelVlans" :key="v">
             <strong>VLAN {{ v }}:</strong> {{ edgeStatusText(edgeVlanStatus(selectedEdge, v, nodesById)) }}
           </div>
@@ -792,7 +797,7 @@ import {
 import { useRoute, useRouter } from 'vue-router'
 import TopologyCanvas from '@/components/topology/TopologyCanvas.vue'
 import MapRideBar from '@/components/topology/MapRideBar.vue'
-import { tracePath } from '@/models/topology-path'
+import { tracePath, stpBlockText } from '@/models/topology-path'
 import { MAX_VLAN_LAYERS, LAYER_COLORS } from '@/utils/topology3d'
 import ImportDiscoveredDialog from '@/components/discovery/ImportDiscoveredDialog.vue'
 import ActionButton from '@/components/common/ActionButton.vue'

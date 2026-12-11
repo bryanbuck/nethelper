@@ -23,6 +23,7 @@ const { resolveTransport } = require('../../utils/transport-router');
 const { detectPlatform, isCxRestCapable } = require('../../utils/device-platform');
 const { reconcileLinks } = require('./link-diff');
 const { buildGraph, buildResolver, discoveredSummary } = require('./graph');
+const { stpByDeviceFrom } = require('./link-stp');
 const logger = require('../../utils/logger');
 const { mapPool } = require('../../utils/pool');
 const watchedDeviceService = require('../watched-device.service');
@@ -407,11 +408,11 @@ class TopologyService {
 
   /**
    * @param {object} [opts]
-   * @param {boolean} [opts.edge=true] read the VLAN overlay's edge (wired
-   *   clients, watched devices; loadVlanEdge). Callers that only walk links
-   *   (the blast_radius tool) pass false to skip those queries.
+   * @param {boolean} [opts.linksOnly=false] skip what only the map shows: the
+   *   VLAN overlay's edge (loadVlanEdge) and spanning tree on links (loadStp).
+   *   Callers that only walk links (the blast_radius tool) pass true.
    */
-  async getGraph({ site = null, includeDiscovered = false, edge: withEdge = true } = {}) {
+  async getGraph({ site = null, includeDiscovered = false, linksOnly = false } = {}) {
     const prisma = getPrisma();
     const [devices, links, states, discovered] = await Promise.all([
       prisma.device.findMany({ select: DEVICE_FIELDS, orderBy: { name: 'asc' } }),
@@ -419,10 +420,28 @@ class TopologyService {
       prisma.deviceTopologyState.findMany(),
       this.loadDiscovered(),
     ]);
-    const edge = withEdge ? await this.loadVlanEdge({ devices, links }) : {};
+    const [edge, stp] = linksOnly ? [{}, null] : await Promise.all([this.loadVlanEdge({ devices, links }), this.loadStp()]);
     return buildGraph({
-      devices, links, states, discovered, site, includeDiscovered, edge,
+      devices, links, states, discovered, site, includeDiscovered, edge, stp,
     });
+  }
+
+  /**
+   * Spanning tree per switch port as Port Identity last read it (link-stp.js),
+   * for the map's links. Best effort: null leaves STP off the map.
+   */
+  async loadStp() {
+    try {
+      const rows = await getPrisma().portReadState.findMany({
+        select: {
+          deviceId: true, readAt: true, stpReadAt: true, portSummary: true,
+        },
+      });
+      return stpByDeviceFrom(rows);
+    } catch (error) {
+      logger.warn(`Network Map: spanning-tree state unavailable: ${error.message}`);
+      return null;
+    }
   }
 
   /**

@@ -14,14 +14,39 @@
  * to pad, climbs to a ring only where the VTEP maps the VNI to that VLAN,
  * and leaves the VLAN at the last device.
  *
- * This is not the forwarding path: spanning tree, routing and ECMP are not
- * modelled, and `PATH_NOTE` says so wherever a path is shown.
+ * Links spanning tree blocks are left out (`edge.stp`, backend link-stp.js,
+ * from Port Identity's last read), so within a VLAN the walk follows the
+ * tree STP leaves. A switch whose STP wasn't read, and a blocked aggregate
+ * whose member links aren't known, are named on the path (`stp`), not
+ * guessed. Routing and ECMP are not modelled, and `PATH_NOTE` says so
+ * wherever a path is shown.
  */
 import { edgeVlanStatus } from './topology-vlans'
 import { tunnelStatusFor } from './topology-vxlan'
 import { vtepId, padId } from '@/utils/topology3d'
+import { timeAgo } from './activity'
 
-export const PATH_NOTE = 'Follows discovered LLDP/CDP links by fewest hops. Spanning tree, routing and ECMP aren\'t taken into account, so traffic may take another way.'
+export const PATH_NOTE = 'Follows discovered LLDP/CDP links by fewest hops, leaving out links spanning tree blocks as last read. Routing and ECMP aren\'t taken into account, so traffic between VLANs may take another way.'
+
+/**
+ * Does spanning tree block this link for `vlan`? Without a VLAN picked, a
+ * per-VLAN block (RPVST/PVST) doesn't count; one covering every VLAN, or an
+ * MST instance whose VLANs aren't read, always does.
+ */
+export function edgeStpBlocked(edge, vlan = null) {
+  return (edge?.stp?.blocked || []).some((b) => b.vlans === 'all' || b.vlans === null ||
+    (vlan !== null && Array.isArray(b.vlans) && b.vlans.includes(vlan)))
+}
+
+/** "Sw-CoreA 1/1/49 (in lag1): Alternate, VLAN 10" for one blocked end. */
+export function stpBlockText(block, nodesById) {
+  const where = `${nameOf(nodesById, block.node)} ${block.port}${block.via ? ` (in ${block.via})` : ''}`
+  const why = block.inconsistent?.length ? block.inconsistent.join(', ') : block.role || 'blocking'
+  const vlans = block.vlans === 'all' ? ''
+    : Array.isArray(block.vlans) ? `, VLAN ${block.vlans.join(', ')}`
+      : `, ${(block.instances || []).join(', ') || 'an instance'} (its VLANs aren't read)`
+  return `${where}: ${why}${vlans}`
+}
 
 const nameOf = (nodesById, id) => nodesById.get(id)?.data?.name || id
 
@@ -33,7 +58,7 @@ function vniOn(node, vni) {
  * Adjacency for the walk. Each entry: { to, cost, hop } where hop is the
  * description shown for taking it.
  */
-function buildAdjacency(graph, nodesById, { vlan, vni, onLayer }) {
+function buildAdjacency(graph, nodesById, { vlan, vni, onLayer, stp = true }) {
   const layer = onLayer && vlan !== null
   const at = (id) => (layer ? padId(vlan, id) : id)
   const adj = new Map()
@@ -46,6 +71,7 @@ function buildAdjacency(graph, nodesById, { vlan, vni, onLayer }) {
   for (const e of graph.edges || []) {
     if (!usable(nodesById.get(e.source)) || !usable(nodesById.get(e.target))) continue
     if (vlan !== null && edgeVlanStatus(e, vlan, nodesById) !== 'carried') continue
+    if (stp && edgeStpBlocked(e, vlan)) continue
     const protocols = (e.protocols || []).map((p) => p.toUpperCase()).join('/')
     for (const [from, to, fromPort, toPort] of [[e.source, e.target, e.sourcePort, e.targetPort], [e.target, e.source, e.targetPort, e.sourcePort]]) {
       add(at(from), {
@@ -149,17 +175,30 @@ export function tracePath(graph, fromId, toId, { vlan = null, vni = null, onLaye
   if (fromId === toId) return fail('Pick two different devices.')
   if (!nodesById.has(fromId) || !nodesById.has(toId)) return fail('That device isn\'t on this map.')
 
+  const edgesById = new Map((graph.edges || []).map((e) => [e.id, e]))
   const { prev } = walk(buildAdjacency(graph, nodesById, { vlan, vni, onLayer }), fromId)
+  // The same walk if spanning tree blocked nothing: what STP made it go around.
+  const blind = walk(buildAdjacency(graph, nodesById, { vlan, vni, onLayer, stp: false }), fromId)
+  const blockedOn = (hops) => hops
+    .filter((h) => h.kind === 'link' && edgeStpBlocked(edgesById.get(h.edgeId), vlan))
+    .flatMap((h) => edgesById.get(h.edgeId).stp.blocked.map((b) => stpBlockText(b, nodesById)))
   if (prev.has(toId)) {
     const hops = hopsTo(prev, fromId, toId)
-    return { hops, stops: [fromId, ...hops.map((h) => h.to)], note: PATH_NOTE }
+    const avoided = blind.prev.has(toId) ? blockedOn(hopsTo(blind.prev, fromId, toId)) : []
+    return { hops, stops: [fromId, ...hops.map((h) => h.to)], note: PATH_NOTE, stp: pathStp(hops, edgesById, nodesById, { fromId, toId, avoided }) }
+  }
+
+  const from = nameOf(nodesById, fromId)
+  const to = nameOf(nodesById, toId)
+  // A way exists, but only through links spanning tree blocks.
+  if (blind.prev.has(toId)) {
+    const blocks = blockedOn(hopsTo(blind.prev, fromId, toId))
+    return fail(`No forwarding path${vlan !== null ? ` for VLAN ${vlan}` : ''}: spanning tree blocks ${blocks.join('; ')}.`)
   }
 
   // No way under the VLAN: say which link on the open path stops it.
-  const from = nameOf(nodesById, fromId)
-  const to = nameOf(nodesById, toId)
   if (vlan !== null) {
-    const open = walk(buildAdjacency(graph, nodesById, { vlan: null, vni }), fromId)
+    const open = walk(buildAdjacency(graph, nodesById, { vlan: null, vni, stp: false }), fromId)
     if (open.prev.has(toId)) {
       const blocked = hopsTo(open.prev, fromId, toId).find((h) => {
         if (h.kind !== 'link') return false
@@ -174,4 +213,43 @@ export function tracePath(graph, fromId, toId, { vlan = null, vni = null, onLaye
     }
   }
   return fail(`No discovered link connects ${from} to ${to}${vlan !== null ? ` for VLAN ${vlan}` : ''}.`)
+}
+
+/**
+ * What the path's switches say about spanning tree: the blocked links it went
+ * around, switches on it whose STP wasn't read (a block there isn't known),
+ * blocked aggregates whose member links aren't known, and the oldest read.
+ */
+function pathStp(hops, edgesById, nodesById, { fromId, toId, avoided }) {
+  const ids = new Set([fromId, toId])
+  for (const h of hops) {
+    const e = h.kind === 'link' ? edgesById.get(h.edgeId) : null
+    if (e) { ids.add(e.source); ids.add(e.target) }
+  }
+  const switches = [...ids].map((id) => nodesById.get(id))
+    .filter((n) => n?.kind === 'device' && n.data?.type === 'switch' && n.data.stp)
+  const read = switches.map((n) => n.data.stp.readAt).filter(Boolean).sort()
+  return {
+    avoided,
+    unread: switches.filter((n) => !n.data.stp.readAt).map((n) => n.data.name || n.id),
+    unplaced: switches.filter((n) => n.data.stp.unplaced?.length)
+      .map((n) => ({ name: n.data.name || n.id, ports: n.data.stp.unplaced })),
+    readAt: read[0] || null
+  }
+}
+
+/** The ride bar's spanning-tree lines for a traced path: [{ text, warn }]. */
+export function pathStpLines(path) {
+  const stp = path?.stp
+  if (!stp) return []
+  const lines = []
+  if (stp.avoided.length) lines.push({ text: `Goes around what spanning tree blocks: ${stp.avoided.join('; ')}.`, warn: false })
+  if (stp.unread.length) {
+    lines.push({ text: `Spanning tree not read on ${stp.unread.join(', ')}, so a link it blocks there isn't known.`, warn: true })
+  }
+  for (const u of stp.unplaced) {
+    lines.push({ text: `Spanning tree blocks ${u.ports.join(', ')} on ${u.name}, but which links ${u.ports.length === 1 ? 'it carries' : 'they carry'} isn't known.`, warn: true })
+  }
+  if (stp.readAt) lines.push({ text: `Spanning tree as read ${timeAgo(stp.readAt)} (oldest on the path).`, warn: false })
+  return lines
 }
