@@ -187,9 +187,16 @@
                 <ul v-if="step.result.findings?.length" class="text-caption mb-1 ai-findings">
                   <li v-for="(finding, i) in step.result.findings" :key="i">{{ finding }}</li>
                 </ul>
+                <details v-if="step.result.report" class="mb-1">
+                  <summary class="text-caption">Report</summary>
+                  <p class="text-body-2 mt-1 mb-0 ai-report">{{ step.result.report }}</p>
+                </details>
                 <div class="text-caption text-medium-emphasis">{{ aiRunText(step.result.ai) }}</div>
-                <div class="text-caption text-medium-emphasis">
+                <div v-if="step.result.ai.sections" class="text-caption text-medium-emphasis">
                   Sent: {{ sentText(step.result.ai.sections) }}
+                </div>
+                <div v-if="step.result.ai.tools" class="text-caption text-medium-emphasis">
+                  Looked at: {{ toolTrailText(step.result.ai.tools) }}
                 </div>
               </div>
               <v-list-item-subtitle v-else-if="step.result !== undefined" class="step-detail">
@@ -213,7 +220,7 @@
 import { ref, computed, watch, onMounted } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useExecutionsStore } from '@/stores/executions'
-import { aiRunText } from '@/models/ai'
+import { aiRunText, toolTrailText } from '@/models/ai'
 import { useAutomationsStore } from '@/stores/automations'
 import { useAuthStore } from '@/stores/auth'
 import { useNotificationsStore } from '@/stores/notifications'
@@ -401,6 +408,9 @@ function timeAgo(value) {
   white-space: normal;
 }
 
+.ai-report {
+  white-space: pre-line;
+}
 .ai-findings {
   padding-left: 1.2em;
 }

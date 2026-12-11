@@ -44,21 +44,17 @@ const SYSTEM_PROMPT = [
 
 const severityRank = (s) => SEVERITIES.indexOf(s);
 
-/** Check a step's config; returns error messages (nodes.js validate). */
-function validateConfig(config) {
+/**
+ * Checks every AI step shares (Analyze and Investigate): the answer name,
+ * prompt, model tier, severity cap, labels and cooldown.
+ */
+function validateCommon(config) {
   const errors = [];
   const key = String(config.outputKey ?? '');
   if (!AI_ANALYSIS.OUTPUT_KEY_RE.test(key)) errors.push('the answer name must start with a letter: lowercase letters, digits and _ (e.g. triage)');
   const prompt = String(config.prompt ?? '').trim();
   if (!prompt) errors.push('prompt is required');
   else if (prompt.length > AI_ANALYSIS.MAX_PROMPT_CHARS) errors.push(`the prompt is longer than ${AI_ANALYSIS.MAX_PROMPT_CHARS} characters`);
-  const context = config.context ?? [];
-  if (!Array.isArray(context) || !context.length) errors.push('pick at least one thing to send');
-  else {
-    const unknown = context.filter((s) => !AI_CONTEXT_SECTIONS[s]);
-    if (unknown.length) errors.push(`unknown context ${unknown.join(', ')}`);
-  }
-  if (config.historyRange != null && !AI_HISTORY_RANGES.includes(config.historyRange)) errors.push(`historyRange must be one of ${AI_HISTORY_RANGES.join(', ')}`);
   if (config.modelTier != null && !MODEL_TIERS.includes(config.modelTier)) errors.push(`modelTier must be one of ${MODEL_TIERS.join(', ')}`);
   if (config.maxSeverity != null && !SEVERITIES.includes(config.maxSeverity)) errors.push('maxSeverity is not a severity');
   if (config.labels != null) {
@@ -72,6 +68,19 @@ function validateConfig(config) {
     const n = Number(config.cooldownMinutes);
     if (!Number.isInteger(n) || n < 0 || n > AI_ANALYSIS.MAX_COOLDOWN_MINUTES) errors.push(`cooldownMinutes must be 0 to ${AI_ANALYSIS.MAX_COOLDOWN_MINUTES}`);
   }
+  return errors;
+}
+
+/** Check a step's config; returns error messages (nodes.js validate). */
+function validateConfig(config) {
+  const errors = validateCommon(config);
+  const context = config.context ?? [];
+  if (!Array.isArray(context) || !context.length) errors.push('pick at least one thing to send');
+  else {
+    const unknown = context.filter((s) => !AI_CONTEXT_SECTIONS[s]);
+    if (unknown.length) errors.push(`unknown context ${unknown.join(', ')}`);
+  }
+  if (config.historyRange != null && !AI_HISTORY_RANGES.includes(config.historyRange)) errors.push(`historyRange must be one of ${AI_HISTORY_RANGES.join(', ')}`);
   return errors;
 }
 
@@ -332,6 +341,10 @@ function exposed(result) {
 module.exports = {
   run,
   validateConfig,
+  validateCommon,
+  cooldownOf,
+  ownerOf,
+  cancelWatch,
   answerSchema,
   normalizeAnswer,
   buildUserMessage,

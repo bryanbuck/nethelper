@@ -1,4 +1,4 @@
-// Automation AI steps and Settings → AI (ROADMAP item 25 phase 2).
+// Automation AI steps and Settings → AI (ROADMAP item 25 phases 2 and 3).
 // Mirrors backend/src/constants/ai.js (tests/unit/ai-model.spec.js checks it).
 
 export const AI_PROVIDERS = [
@@ -64,6 +64,29 @@ export const AI_ANALYSIS = {
   MAX_COOLDOWN_MINUTES: 1440
 }
 
+// The AI Investigate step's limits (backend AI_INVESTIGATION)
+export const AI_INVESTIGATION = {
+  TURNS: [1, 20],
+  DEFAULT_TURNS: 8,
+  RUN_TOKENS: [20000, 2000000],
+  DEFAULT_RUN_TOKENS: 200000,
+  TIMEOUT_MINUTES: [1, 30],
+  DEFAULT_TIMEOUT_MINUTES: 5,
+  MAX_CALLS_PER_TURN: 6
+}
+
+// Why an investigation stopped (backend AI_INVESTIGATION.STOPPED_BY)
+export const AI_STOPPED_BY = {
+  done: 'the model had enough',
+  turns: 'round limit reached',
+  tokens: 'token budget nearly spent',
+  time: 'time limit near',
+  data: 'data limit reached'
+}
+
+// The automation steps that ask the model (their answers feed Step Output conditions)
+export const AI_STEP_TYPES = ['ai-analyze', 'ai-investigate']
+
 // Same rule as the backend's OUTPUT_KEY_RE
 export const OUTPUT_KEY_PATTERN = /^[a-z][a-z0-9_]{0,31}$/
 
@@ -101,6 +124,28 @@ export function budgetText(used, budget) {
 export function aiRunText(ai) {
   if (!ai) return ''
   const tokens = `${fmt(ai.inputTokens)} in, ${fmt(ai.outputTokens)} out`
+  const calls = ai.calls > 1 ? `, ${ai.calls} calls` : ''
   const seconds = ai.ms ? `, ${(ai.ms / 1000).toFixed(1)} s` : ''
-  return `${ai.model}: ${tokens}${seconds}${ai.truncated ? ', context cut to the size limit' : ''}`
+  const stopped = ai.stoppedBy && ai.stoppedBy !== 'done' ? `, stopped: ${AI_STOPPED_BY[ai.stoppedBy] || ai.stoppedBy}` : ''
+  return `${ai.model}: ${tokens}${calls}${seconds}${ai.truncated ? ', context cut to the size limit' : ''}${stopped}`
+}
+
+/**
+ * The tools an investigation called, in order of first use:
+ * "get_device ×2, device_history (cut), where_is (UNKNOWN_TOOL)".
+ */
+export function toolTrailText(tools = []) {
+  const byName = new Map()
+  for (const t of tools) {
+    const entry = byName.get(t.tool) || { count: 0, cut: false, codes: new Set() }
+    entry.count += 1
+    if (t.cut) entry.cut = true
+    if (t.code) entry.codes.add(t.code)
+    byName.set(t.tool, entry)
+  }
+  const parts = [...byName].map(([name, e]) => {
+    const notes = [...(e.cut ? ['cut'] : []), ...e.codes]
+    return `${name}${e.count > 1 ? ` ×${e.count}` : ''}${notes.length ? ` (${notes.join(', ')})` : ''}`
+  })
+  return parts.join(', ') || 'no tools'
 }
