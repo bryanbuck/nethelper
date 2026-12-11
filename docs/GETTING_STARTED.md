@@ -56,7 +56,7 @@ On a device's page, **Back Up Now**, or **Config Backups → Run Backup Now** fo
 
 Backups contain secrets, so only admins and operators can see their contents.
 
-Optional: **Settings → API Credentials → Configuration Backup Git Mirror** (admins) commits every backup to a Git repository. Use a **private** repository and a deploy key made for it, never your personal key (mounting the key: [`INSTALL.md`](INSTALL.md#where-data-lives)).
+Optional: **Settings → Git Mirror** (admins) commits every backup to a Git repository. Use a **private** repository and a deploy key made for it, never your personal key (mounting the key: [`INSTALL.md`](INSTALL.md#where-data-lives)).
 
 Back up NetHelper itself too: an admin turns on scheduled backups under **Settings → App Backup** (the database and the config backups in one archive), and keeps the archives and a copy of `ENCRYPTION_KEY` off the server: the same page can copy each archive to another server over SFTP. Restore steps: [`OPERATIONS.md`](OPERATIONS.md#backup-and-restore).
 

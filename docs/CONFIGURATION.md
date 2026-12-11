@@ -2,8 +2,9 @@
 
 Most of NetHelper is configured in the app, under **Settings**:
 
-- **API Credentials** tab: cloud integrations, device credentials, and (admins) the config-backup Git mirror
-- **Alerts**, **Notifications** (email server and channels), **App Backup**, **Data collection** (Port Identity) tabs
+- **API Credentials** tab: cloud integrations and device credentials
+- **MCP Access** tab: API tokens for AI assistants that read NetHelper over MCP ([`MCP.md`](MCP.md))
+- **Alerts**, **Notifications** (email server and channels), **Git Mirror** (config backups to a Git repository), **App Backup**, **Data collection** (Port Identity) tabs
 - Backup schedules are under **Config Backups → Schedules**; users on the **Users** page
 
 The environment covers only what has to be known at startup: secrets, connections, and limits. Where it lives:
