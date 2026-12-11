@@ -43,6 +43,8 @@ function initializeSocket(server) {
   // Connection handler
   io.on('connection', (socket) => {
     logger.info(`User ${socket.userId} connected via WebSocket`);
+    // The user's own room: events meant for this user only (the Ask panel's answers).
+    socket.join(`user:${socket.userId}`);
 
     // Live tab: port/PoE state + counters for one device (services/live/).
     // The ack carries the current snapshot, or { ok: false, error } when the

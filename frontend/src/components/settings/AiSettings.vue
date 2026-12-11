@@ -141,6 +141,23 @@
 
           <v-divider class="my-4" />
 
+          <div class="text-subtitle-2 mb-1">Ask panel</div>
+          <p class="text-caption text-medium-emphasis mb-2">
+            Lets people ask questions about the network from the app bar. The model reads with the asker's own role,
+            within the data classes and devices above, and counts against the limits below.
+          </p>
+          <v-select
+            v-model="form.askMinRole"
+            :items="AI_ASK_ROLES"
+            item-title="title"
+            item-value="value"
+            label="Who may ask"
+            variant="outlined"
+            class="ai-wide"
+          />
+
+          <v-divider class="my-4" />
+
           <div class="text-subtitle-2 mb-2">Limits</div>
           <div class="d-flex flex-wrap ga-2">
             <v-text-field
@@ -246,7 +263,7 @@ import { useNotificationsStore } from '@/stores/notifications'
 import { useGroupsStore } from '@/stores/groups'
 import { timeAgo } from '@/models/activity'
 import { DATA_CLASSES } from '@/models/api-tokens'
-import { AI_PROVIDERS, ANTHROPIC_MODELS, AI_EFFORTS, AI_LIMITS, budgetText } from '@/models/ai'
+import { AI_PROVIDERS, ANTHROPIC_MODELS, AI_EFFORTS, AI_LIMITS, AI_ASK_ROLES, budgetText } from '@/models/ai'
 
 const notifications = useNotificationsStore()
 const groupsStore = useGroupsStore()
@@ -305,7 +322,7 @@ const keyHint = computed(() => {
 })
 
 function classNote(dataClass) {
-  if (dataClass.value === 'config') return 'Configuration diffs with secrets removed, only for automations whose owner is an operator or admin'
+  if (dataClass.value === 'config') return 'Configuration diffs with secrets removed, only for automations whose owner, and people asking, are operators or admins'
   return dataClass.description
 }
 
@@ -328,7 +345,8 @@ function toForm(c, d) {
     monthlyTokenBudget: c?.monthlyTokenBudget ?? '',
     dataClasses: [...(source.dataClasses || ['inventory', 'network'])],
     scope: c?.deviceScope?.groupIds?.length ? 'groups' : 'all',
-    groupIds: [...(c?.deviceScope?.groupIds || [])]
+    groupIds: [...(c?.deviceScope?.groupIds || [])],
+    askMinRole: source.askMinRole || 'operator'
   }
 }
 
@@ -351,7 +369,8 @@ function payload() {
     dailyTokenBudget: num(f.dailyTokenBudget),
     monthlyTokenBudget: num(f.monthlyTokenBudget),
     dataClasses: f.dataClasses,
-    deviceScope: f.scope === 'groups' ? { groupIds: f.groupIds } : null
+    deviceScope: f.scope === 'groups' ? { groupIds: f.groupIds } : null,
+    askMinRole: f.askMinRole
   }
 }
 

@@ -38,6 +38,7 @@ const ROUTERS = [
   ['api-tokens', 'api-token.routes'],
   ['checks', 'check.routes'],
   ['reports', 'report.routes'],
+  ['ai', 'ai.routes'],
 ];
 
 const SECRET_FIELD = /password|secret|token|apikey|privatekey|passphrase/i;

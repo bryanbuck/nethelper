@@ -180,6 +180,164 @@ function stopSignal(ctx, deadline) {
 }
 
 /**
+ * One investigation's state and the calls it makes: shared by the
+ * automation step and the Ask panel (ask.service.js).
+ * @param {Object} o
+ * @param {Object} o.provider  Settings → AI as the run started
+ * @param {string} o.model
+ * @param {{ maxTurns, maxRunTokens, timeoutMinutes }} o.limits
+ * @param {{ signal, state }} o.stop  aborts on cancel or at the hard time limit
+ */
+function newInvestigation({ provider, model, limits, stop }) {
+  const usage = require('./usage');
+  const aiConfig = require('./ai-config.service');
+  const started = Date.now();
+  const deadline = started + limits.timeoutMinutes * 60 * 1000;
+  const inv = {
+    provider,
+    model,
+    limits,
+    stop,
+    started,
+    deadline,
+    softDeadline: started + limits.timeoutMinutes * 60 * 1000 * LIMITS.SOFT_LIMIT,
+    spent: { inputTokens: 0, outputTokens: 0, calls: 0 },
+    trail: [],
+    turns: 0,
+    stoppedBy: null,
+  };
+
+  // One model call: counted in the ledger and the run's totals either way.
+  inv.callModel = async (fn) => {
+    let answer;
+    try {
+      answer = await fn({ signal: stop.signal, timeoutMs: Math.max(5000, Math.min(provider.timeoutSeconds * 1000, deadline - Date.now())) });
+    } catch (error) {
+      inv.spent.calls += 1;
+      inv.spent.inputTokens += error.usage?.inputTokens || 0;
+      inv.spent.outputTokens += error.usage?.outputTokens || 0;
+      await usage.record({ model, usage: error.usage, ok: false, error });
+      if (error.code === 'CANCELLED' && stop.state.timedOut) {
+        throw Object.assign(new Error(`The investigation ran past its time limit (${limits.timeoutMinutes} min)`), { code: 'TIMEOUT' });
+      }
+      throw error;
+    }
+    inv.spent.calls += 1;
+    inv.spent.inputTokens += answer.usage.inputTokens;
+    inv.spent.outputTokens += answer.usage.outputTokens;
+    await usage.record({ model: answer.model, usage: answer.usage, ok: true });
+    return answer;
+  };
+  inv.nextAllowed = async () => {
+    if (stop.signal.aborted) {
+      throw Object.assign(new Error(stop.state.timedOut ? `The investigation ran past its time limit (${limits.timeoutMinutes} min)` : 'The run was cancelled'), {
+        code: stop.state.timedOut ? 'TIMEOUT' : 'CANCELLED',
+      });
+    }
+    // The settings as they are now: AI turned off or a budget spent stops it.
+    await usage.admit(await aiConfig.current());
+  };
+  inv.record = (entry) => {
+    if (inv.trail.length < LIMITS.MAX_TRAIL) inv.trail.push(entry);
+  };
+  inv.aiRecord = (live, answeredModel) => ({
+    provider: live?.provider ?? provider?.provider ?? null,
+    model: answeredModel || model,
+    inputTokens: inv.spent.inputTokens,
+    outputTokens: inv.spent.outputTokens,
+    calls: inv.spent.calls,
+    turns: inv.turns,
+    ms: Date.now() - started,
+    stoppedBy: inv.stoppedBy,
+    tools: inv.trail,
+  });
+  return inv;
+}
+
+/**
+ * Rounds of tool calls, then the closing call; run inside usage.gate().
+ * Returns the closing call's answer ({ data, model, usage }).
+ * @param {Object} inv   newInvestigation()
+ * @param {Object} live  Settings → AI as the gate admitted it
+ * @param {Object} o
+ * @param {Object} o.access   { role, dataClasses, deviceScope } for the tools
+ * @param {Object} o.user     who the tool calls are audited as
+ * @param {string} o.via      audit `via` (automation | ask)
+ * @param {string} o.system   system prompt
+ * @param {string} o.brief    the first user message
+ * @param {Object} o.schema   the closing answer's JSON schema
+ * @param {function(string):string} o.instruction  the closing request, by stoppedBy
+ * @param {function(Object)} [o.onTool]  told about each tool call (name, turn, code)
+ */
+async function runLoop(inv, live, { access, user, via, system, brief, schema, instruction, onTool = () => {} }) {
+  const { conversation } = require('./llm-client');
+  const { callTool, visibleTools, ToolError } = require('./tools');
+  const tools = visibleTools(access);
+  if (!tools.length) throw Object.assign(new Error('Settings → AI allows no data class a tool can read'), { code: 'NO_TOOLS' });
+  const convo = conversation({ config: live, model: inv.model, system, tools });
+  convo.say(brief);
+  let room = live.maxContextChars;
+  const { limits } = inv;
+  const note = (entry) => {
+    inv.record(entry);
+    try {
+      onTool(entry);
+    } catch {
+      // a listener's problem is not the investigation's
+    }
+  };
+
+  for (;;) {
+    if (inv.turns > 0) await inv.nextAllowed();
+    inv.turns += 1;
+    const turn = await inv.callModel((options) => convo.next(options));
+    if (!turn.calls.length) {
+      inv.stoppedBy = 'done';
+      break;
+    }
+    const late = Date.now() >= inv.softDeadline;
+    const results = [];
+    for (const [i, call] of turn.calls.entries()) {
+      let notRun = null;
+      if (late) notRun = NOT_RUN.time;
+      else if (i >= LIMITS.MAX_CALLS_PER_TURN) notRun = NOT_RUN.perTurn;
+      else if (room <= 0) notRun = NOT_RUN.data;
+      if (notRun) {
+        results.push({ id: call.id, content: notRun, isError: true });
+        note({ turn: inv.turns, tool: call.name, code: 'NOT_RUN' });
+        continue;
+      }
+      if (!call.input) {
+        results.push({ id: call.id, content: 'INVALID_ARGUMENTS: the arguments were not a JSON object', isError: true });
+        note({ turn: inv.turns, tool: call.name, code: 'INVALID_ARGUMENTS' });
+        continue;
+      }
+      try {
+        const out = await callTool(call.name, call.input, { user, access, via });
+        const { text, cut } = resultText(out, room);
+        room -= text.length;
+        results.push({ id: call.id, content: text });
+        note({ turn: inv.turns, tool: call.name, chars: text.length, ...(cut ? { cut: true } : {}) });
+      } catch (error) {
+        if (!(error instanceof ToolError)) throw error;
+        results.push({ id: call.id, content: `${error.code}: ${error.message}`, isError: true });
+        note({ turn: inv.turns, tool: call.name, code: error.code });
+      }
+    }
+    convo.answer(results);
+    if (late) inv.stoppedBy = 'time';
+    else if (inv.turns >= limits.maxTurns) inv.stoppedBy = 'turns';
+    else if (inv.spent.inputTokens + inv.spent.outputTokens >= limits.maxRunTokens * LIMITS.SOFT_LIMIT) inv.stoppedBy = 'tokens';
+    else if (room <= 0) inv.stoppedBy = 'data';
+    else if (Date.now() >= inv.softDeadline) inv.stoppedBy = 'time';
+    if (inv.stoppedBy) break;
+  }
+
+  await inv.nextAllowed();
+  return inv.callModel((options) => convo.finish({ ...options, schema, instruction: instruction(inv.stoppedBy) }));
+}
+
+/**
  * Run the step. Returns the answer plus an `ai` record for run history.
  * @param {Object} ctx    engine ctx ({ automation, device, alert, configChange, executionId, shouldStop })
  * @param {Object} config the step's config
@@ -189,8 +347,6 @@ async function run(ctx, config, { nodeId }) {
   const { StepHeld } = require('../automation/errors');
   const usage = require('./usage');
   const aiConfig = require('./ai-config.service');
-  const { conversation } = require('./llm-client');
-  const { callTool, visibleTools, ToolError } = require('./tools');
   const audit = require('../audit.service');
 
   const key = usage.cooldownKey({ automationId: ctx.automation.id, nodeId, deviceId: ctx.device?.id });
@@ -203,121 +359,24 @@ async function run(ctx, config, { nodeId }) {
   const provider = await aiConfig.current();
   const owner = await analyze.ownerOf(ctx.automation.id);
   const model = (config.modelTier === 'fast' && provider?.fastModel) || provider?.model;
-  const started = Date.now();
-  const deadline = started + limits.timeoutMinutes * 60 * 1000;
-  const softDeadline = started + limits.timeoutMinutes * 60 * 1000 * LIMITS.SOFT_LIMIT;
-  const stop = stopSignal(ctx, deadline);
-  const spent = { inputTokens: 0, outputTokens: 0, calls: 0 };
-  const trail = [];
-  let turns = 0;
-  let stoppedBy = null;
-
-  // One model call: counted in the ledger and the run's totals either way.
-  const callModel = async (fn) => {
-    let answer;
-    try {
-      answer = await fn({ signal: stop.signal, timeoutMs: Math.max(5000, Math.min(provider.timeoutSeconds * 1000, deadline - Date.now())) });
-    } catch (error) {
-      spent.calls += 1;
-      spent.inputTokens += error.usage?.inputTokens || 0;
-      spent.outputTokens += error.usage?.outputTokens || 0;
-      await usage.record({ model, usage: error.usage, ok: false, error });
-      if (error.code === 'CANCELLED' && stop.state.timedOut) {
-        throw Object.assign(new Error(`The investigation ran past its time limit (${limits.timeoutMinutes} min)`), { code: 'TIMEOUT' });
-      }
-      throw error;
-    }
-    spent.calls += 1;
-    spent.inputTokens += answer.usage.inputTokens;
-    spent.outputTokens += answer.usage.outputTokens;
-    await usage.record({ model: answer.model, usage: answer.usage, ok: true });
-    return answer;
-  };
-  const nextAllowed = async () => {
-    if (stop.signal.aborted) {
-      throw Object.assign(new Error(stop.state.timedOut ? `The investigation ran past its time limit (${limits.timeoutMinutes} min)` : 'The run was cancelled'), {
-        code: stop.state.timedOut ? 'TIMEOUT' : 'CANCELLED',
-      });
-    }
-    // The settings as they are now: AI turned off or a budget spent stops the step.
-    await usage.admit(await aiConfig.current());
-  };
-  const record = (entry) => {
-    if (trail.length < LIMITS.MAX_TRAIL) trail.push(entry);
-  };
-  const aiRecord = (live, answeredModel) => ({
-    provider: live?.provider ?? provider?.provider ?? null,
-    model: answeredModel || model,
-    inputTokens: spent.inputTokens,
-    outputTokens: spent.outputTokens,
-    calls: spent.calls,
-    turns,
-    ms: Date.now() - started,
-    stoppedBy,
-    tools: trail,
-  });
+  const stop = stopSignal(ctx, Date.now() + limits.timeoutMinutes * 60 * 1000);
+  const inv = newInvestigation({ provider, model, limits, stop });
 
   try {
     return await usage.gate(provider, async (live) => {
       const access = analyze.accessFor(live, owner);
-      const user = { id: owner?.id || 'automation', role: access.role };
-      const tools = visibleTools(access);
-      if (!tools.length) throw Object.assign(new Error('Settings → AI allows no data class a tool can read'), { code: 'NO_TOOLS' });
-      const convo = conversation({ config: live, model, system: SYSTEM_PROMPT, tools });
-      convo.say(buildBrief(ctx, config, limits));
-      let room = live.maxContextChars;
-
-      for (;;) {
-        if (turns > 0) await nextAllowed();
-        turns += 1;
-        const turn = await callModel((options) => convo.next(options));
-        if (!turn.calls.length) {
-          stoppedBy = 'done';
-          break;
-        }
-        const late = Date.now() >= softDeadline;
-        const results = [];
-        for (const [i, call] of turn.calls.entries()) {
-          let notRun = null;
-          if (late) notRun = NOT_RUN.time;
-          else if (i >= LIMITS.MAX_CALLS_PER_TURN) notRun = NOT_RUN.perTurn;
-          else if (room <= 0) notRun = NOT_RUN.data;
-          if (notRun) {
-            results.push({ id: call.id, content: notRun, isError: true });
-            record({ turn: turns, tool: call.name, code: 'NOT_RUN' });
-            continue;
-          }
-          if (!call.input) {
-            results.push({ id: call.id, content: 'INVALID_ARGUMENTS: the arguments were not a JSON object', isError: true });
-            record({ turn: turns, tool: call.name, code: 'INVALID_ARGUMENTS' });
-            continue;
-          }
-          try {
-            const out = await callTool(call.name, call.input, { user, access, via: 'automation' });
-            const { text, cut } = resultText(out, room);
-            room -= text.length;
-            results.push({ id: call.id, content: text });
-            record({ turn: turns, tool: call.name, chars: text.length, ...(cut ? { cut: true } : {}) });
-          } catch (error) {
-            if (!(error instanceof ToolError)) throw error;
-            results.push({ id: call.id, content: `${error.code}: ${error.message}`, isError: true });
-            record({ turn: turns, tool: call.name, code: error.code });
-          }
-        }
-        convo.answer(results);
-        if (late) stoppedBy = 'time';
-        else if (turns >= limits.maxTurns) stoppedBy = 'turns';
-        else if (spent.inputTokens + spent.outputTokens >= limits.maxRunTokens * LIMITS.SOFT_LIMIT) stoppedBy = 'tokens';
-        else if (room <= 0) stoppedBy = 'data';
-        else if (Date.now() >= softDeadline) stoppedBy = 'time';
-        if (stoppedBy) break;
-      }
-
-      await nextAllowed();
-      const final = await callModel((options) => convo.finish({ ...options, schema: answerSchema(config), instruction: finalInstruction(stoppedBy, config) }));
+      const final = await runLoop(inv, live, {
+        access,
+        user: { id: owner?.id || 'automation', role: access.role },
+        via: 'automation',
+        system: SYSTEM_PROMPT,
+        brief: buildBrief(ctx, config, limits),
+        schema: answerSchema(config),
+        instruction: (stoppedBy) => finalInstruction(stoppedBy, config),
+      });
       const result = await analyze.withResolvedProposals(normalizeAnswer(final.data, config), ctx, live);
       usage.startCooldown(key, analyze.cooldownOf(config));
-      const ai = aiRecord(live, final.model);
+      const ai = inv.aiRecord(live, final.model);
       await audit.record({
         action: 'ai.llm-call',
         entity: 'Automation',
@@ -334,7 +393,7 @@ async function run(ctx, config, { nodeId }) {
       entity: 'Automation',
       entityId: ctx.automation.id,
       userId: owner?.id || 'automation',
-      changes: { executionId: ctx.executionId ?? null, nodeId, step: 'investigate', ok: false, code: error.code || 'FAILED', ...aiRecord(null) },
+      changes: { executionId: ctx.executionId ?? null, nodeId, step: 'investigate', ok: false, code: error.code || 'FAILED', ...inv.aiRecord(null) },
     });
     if (!error.code) logger.error('AI Investigate step failed', { automationId: ctx.automation.id, error: error.message });
     throw new Error(error.code ? error.message : `The AI step failed: ${error.message}`);
@@ -353,6 +412,11 @@ module.exports = {
   validateConfig,
   answerSchema,
   normalizeAnswer,
+  newInvestigation,
+  runLoop,
+  stopSignal,
+  resultText,
+  STOP_TEXT,
   buildBrief,
   finalInstruction,
   limitsOf,
