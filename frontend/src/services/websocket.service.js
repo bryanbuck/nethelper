@@ -13,6 +13,7 @@ import { useBackupsStore } from '@/stores/backups'
 import { useTopologyStore } from '@/stores/topology'
 import { useAlertsStore } from '@/stores/alerts'
 import { useAuthStore } from '@/stores/auth'
+import { useAskStore } from '@/stores/ask'
 
 // One activity-log slot for the socket state: lost/restored/failed replace each
 // other. Lost and failed are pinned while true; "restored" only flashes and
@@ -64,7 +65,8 @@ class WebSocketService {
         discovery: useDiscoveryStore(),
         backups: useBackupsStore(),
         topology: useTopologyStore(),
-        alerts: useAlertsStore()
+        alerts: useAlertsStore(),
+        ask: useAskStore()
       }
     }
   }
@@ -180,6 +182,10 @@ class WebSocketService {
     this.socket.on('automation:waiting', (data) => this.stores.executions.handleWaiting(data))
     this.socket.on('automation:resumed', (data) => this.stores.executions.handleResumed(data))
     this.socket.on('automation:approval', (data) => this.handleAutomationApproval(data))
+
+    // The Ask panel's answers (sent to this user only)
+    this.socket.on('ai:ask:progress', (data) => this.stores.ask.handleProgress(data))
+    this.socket.on('ai:ask:done', (data) => this.stores.ask.handleDone(data))
 
     // Discovery scan events
     this.socket.on('discovery:progress', (data) => this.handleDiscoveryProgress(data))

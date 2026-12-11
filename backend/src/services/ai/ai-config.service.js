@@ -17,7 +17,7 @@ const { getPrisma } = require('../../config/database');
 const encryption = require('../../utils/encryption');
 const { sameDestination } = require('../../utils/url-destination');
 const {
-  DATA_CLASSES, AI_PROVIDERS, ANTHROPIC_MODELS, AI_EFFORTS, AI_DEFAULTS, AI_LIMITS,
+  DATA_CLASSES, AI_PROVIDERS, ANTHROPIC_MODELS, AI_EFFORTS, AI_DEFAULTS, AI_LIMITS, AI_ASK_ROLES,
 } = require('../../constants/ai');
 
 const SECRET_MASK = '***';
@@ -77,6 +77,12 @@ function classesField(value) {
   return classes;
 }
 
+function askRoleField(value) {
+  if (value === undefined || value === null || value === '') return AI_DEFAULTS.askMinRole;
+  if (!AI_ASK_ROLES.includes(value)) throw httpError(400, `askMinRole must be one of ${AI_ASK_ROLES.join(', ')}`);
+  return value;
+}
+
 async function scopeField(value) {
   if (value === undefined || value === null) return null;
   const groupIds = value?.groupIds;
@@ -133,6 +139,7 @@ class AiConfigService {
       monthlyTokenBudget: row.monthlyTokenBudget ?? null,
       dataClasses: row.dataClasses || [],
       deviceScope: row.deviceScope?.groupIds ? { groupIds: row.deviceScope.groupIds } : null,
+      askMinRole: row.askMinRole || AI_DEFAULTS.askMinRole,
       updatedAt: row.updatedAt,
     };
   }
@@ -196,6 +203,7 @@ class AiConfigService {
       monthlyTokenBudget,
       dataClasses: classesField(fields.dataClasses),
       deviceScope: await scopeField(fields.deviceScope),
+      askMinRole: askRoleField(fields.askMinRole),
     };
   }
 

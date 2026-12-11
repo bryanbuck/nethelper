@@ -109,6 +109,20 @@ NetHelper refuses to save a workflow where Carry Out Proposals can be reached an
 
 > **Status:** on `feat/ai-analyze` (ROADMAP item 25, phase 4b). Not tried with a real model or in a browser yet.
 
+## Ask about the network (the Ask panel)
+
+The same model can also answer questions in the app. In Settings → AI, **Who may ask** picks who sees the Ask button (the sparkle icon in the app bar): no one, everyone, operators and admins (the default), or admins only. AI must be turned on.
+
+Type a question, for example "Why did core-sw-1 go offline last night?" or "Where is the printer with MAC 00:11:22:33:44:55 plugged in?". On a device's page, the question is about that device unless you click its chip. The model looks things up with the same read-only tools an AI Investigate step uses, for up to 8 rounds and 3 minutes. While it works, the panel shows which tools it is calling. **Stop** ends it.
+
+- It reads **as you**: with your role, within the data classes and devices Settings → AI allows. A viewer never gets configuration diffs, which need an operator.
+- It changes nothing, and it can be wrong. The answer names what it could not check.
+- Follow-up questions send the earlier questions and answers along (text only, the last 6). **Start over** clears them. The conversation is kept only in your browser tab. The server keeps an answer for an hour so the panel can fetch it if the live connection dropped.
+- One question at a time per person. Each question counts against the same budgets, hourly cap and concurrency as the automation steps.
+- The audit log has every tool call as you (`ai.tool-call`, `via: ask`) and one `ai.llm-call` row per question with its tokens. The question's text is not stored, only its length.
+
+> **Status:** on `feat/ai-analyze` (ROADMAP item 25, phase 4c). Not tried with a real model or in a browser yet.
+
 ## Spending and limits
 
 Every model call passes, in order (an AI Investigate step checks again before each of its calls):
