@@ -25,6 +25,8 @@ const { reconcileLinks } = require('./link-diff');
 const { buildGraph, buildResolver, discoveredSummary } = require('./graph');
 const logger = require('../../utils/logger');
 const { mapPool } = require('../../utils/pool');
+const watchedDeviceService = require('../watched-device.service');
+const { normalizeMac } = require('../../utils/device-key');
 
 const num = (value, fallback) => {
   const n = parseInt(value, 10);
@@ -403,7 +405,13 @@ class TopologyService {
     });
   }
 
-  async getGraph({ site = null, includeDiscovered = false } = {}) {
+  /**
+   * @param {object} [opts]
+   * @param {boolean} [opts.edge=true] read the VLAN overlay's edge (wired
+   *   clients, watched devices; loadVlanEdge). Callers that only walk links
+   *   (the blast_radius tool) pass false to skip those queries.
+   */
+  async getGraph({ site = null, includeDiscovered = false, edge: withEdge = true } = {}) {
     const prisma = getPrisma();
     const [devices, links, states, discovered] = await Promise.all([
       prisma.device.findMany({ select: DEVICE_FIELDS, orderBy: { name: 'asc' } }),
@@ -411,9 +419,61 @@ class TopologyService {
       prisma.deviceTopologyState.findMany(),
       this.loadDiscovered(),
     ]);
+    const edge = withEdge ? await this.loadVlanEdge({ devices, links }) : {};
     return buildGraph({
-      devices, links, states, discovered, site, includeDiscovered,
+      devices, links, states, discovered, site, includeDiscovered, edge,
     });
+  }
+
+  /**
+   * The VLAN overlay's edge input (vlan-edge.js): wired-client sightings
+   * grouped by (switch, port, VLAN), the watched devices live on a switch,
+   * which switches Port Identity has read, and where the MACs of devices
+   * whose VLANs may be inferred (APs, watched devices, LLDP neighbors) were
+   * learned (vlan-inference.js). Best effort: the map still draws without it.
+   */
+  async loadVlanEdge({ devices = [], links = [] } = {}) {
+    const prisma = getPrisma();
+    const macs = [...new Set([
+      ...devices.filter((d) => d.type === 'access_point' || d.type === WATCHED_TYPE).map((d) => d.macAddress),
+      ...links.map((l) => l.remoteMac),
+    ].map(normalizeMac).filter(Boolean))];
+    try {
+      const [groups, reads, located, sightings] = await Promise.all([
+        prisma.portClient.groupBy({
+          by: ['deviceId', 'port', 'vlan'],
+          where: { state: { not: 'gone' } },
+          _count: { _all: true },
+        }),
+        prisma.portReadState.findMany({ where: { lastSuccessAt: { not: null } }, select: { deviceId: true } }),
+        watchedDeviceService.locations(),
+        macs.length
+          ? prisma.portClient.findMany({
+            where: { mac: { in: macs }, state: { not: 'gone' } },
+            select: {
+              deviceId: true, port: true, mac: true, vlan: true,
+            },
+          })
+          : [],
+      ]);
+      const names = located.size
+        ? new Map((await prisma.device.findMany({ where: { id: { in: [...located.keys()] } }, select: { id: true, name: true } }))
+          .map((d) => [d.id, d.name]))
+        : new Map();
+      return {
+        clients: groups.map((g) => ({
+          deviceId: g.deviceId, port: g.port, vlan: g.vlan, count: g._count._all,
+        })),
+        clientReads: new Set(reads.map((r) => r.deviceId)),
+        sightings,
+        watched: [...located].filter(([, l]) => l.live).map(([id, l]) => ({
+          id, name: names.get(id) || id, switchId: l.switchId, port: l.port, vlan: l.vlan,
+        })),
+      };
+    } catch (error) {
+      logger.warn(`Network Map: VLAN edge data unavailable: ${error.message}`);
+      return {};
+    }
   }
 
   /** One device's neighbors (current and recently gone), with far ends resolved. */

@@ -83,3 +83,78 @@ export function vlanRangeText(ids) {
   }
   return out.join(', ')
 }
+
+/**
+ * A device's edge for `vlan` (backend vlan-edge.js): { ports, accessPorts,
+ * clients, watched[] }, a zero entry when the device has edge data but nothing
+ * on this VLAN, or null when it has none.
+ */
+export function vlanEdgeAt(node, vlan) {
+  const v = node?.data?.vlans
+  if (!v?.edgeSources || vlan === null || vlan === undefined) return null
+  return v.edge?.find((e) => e.vlan === vlan) || { vlan, ports: 0, accessPorts: 0, clients: 0, watched: [] }
+}
+
+/**
+ * How a device that carries `vlan` uses it: 'hosts' (access ports, clients or
+ * watched devices on it), 'transit' (only passes it between links: its port
+ * configuration was read and no client was seen on it), or null (can't tell).
+ */
+export function vlanEdgeKind(node, vlan) {
+  const edge = vlanEdgeAt(node, vlan)
+  if (!edge) return null
+  if (edge.ports || edge.clients || edge.watched.length) return 'hosts'
+  return node.data.vlans.edgeSources.ports ? 'transit' : null
+}
+
+/** "3 ports · 12 clients · 1 watched", parts with a zero left out. */
+export function edgeCountText(edge) {
+  if (!edge) return ''
+  const parts = []
+  if (edge.ports) parts.push(`${plural(edge.ports, 'port')}${edge.trunkPorts ? ` (${edge.trunkPorts} trunk${edge.trunkPorts === 1 ? '' : 's'})` : ''}`)
+  if (edge.clients) parts.push(plural(edge.clients, 'client'))
+  const watched = Array.isArray(edge.watched) ? edge.watched.length : edge.watched || 0
+  if (watched) parts.push(`${watched} watched`)
+  return parts.join(' · ')
+}
+
+const MANAGEMENT_BY = { 'mac-table': 'MAC learned there', subnet: 'IP in its subnet', native: 'untagged on the port' }
+
+/**
+ * For a device whose VLANs were inferred from its switch port (backend
+ * vlan-inference.js): "From Sw-CoreA 1/1/20", or '' when they weren't.
+ */
+export function inferredFromText(vlans) {
+  const from = vlans?.inferred?.from
+  if (!from?.length) return ''
+  return `From ${from.map((f) => `${f.name} ${f.port}`).join(', ')}`
+}
+
+/** "Management VLAN 9 (MAC learned there, IP in its subnet)", or ''. */
+export function managementText(vlans) {
+  const m = vlans?.inferred?.management
+  if (!m) return ''
+  return `Management VLAN ${m.vlan} (${m.by.map((b) => MANAGEMENT_BY[b] || b).join(', ')})`
+}
+
+/** Is `vlan` the device's (inferred) management VLAN? */
+export const isManagementVlan = (node, vlan) => vlan !== null && node?.data?.vlans?.inferred?.management?.vlan === vlan
+
+/** The legend's edge line for a VLAN (graph.vlans entry with `edge`). */
+export function vlanEdgeSummaryText(entry) {
+  const e = entry?.edge
+  if (!e) return ''
+  if (!e.devices && !e.inferred) return 'No access port or client seen on it'
+  const out = []
+  if (e.devices) {
+    const parts = [plural(e.ports, 'edge port')]
+    if (e.clients) parts.push(plural(e.clients, 'client'))
+    if (e.watched) parts.push(`${e.watched} watched`)
+    out.push(`Reaches hosts on ${plural(e.devices, 'device')}: ${parts.join(', ')}`)
+  }
+  if (e.inferred) {
+    const taken = `${e.inferred === 1 ? '1 AP or host' : `${e.inferred} APs or hosts`} on a switch port that passes it`
+    out.push(e.managed ? `${taken}, ${e.managed} managed on it` : taken)
+  }
+  return out.join('; ')
+}

@@ -73,7 +73,61 @@
           :aria-expanded="optionsOpen"
           @click="optionsOpen = !optionsOpen"
         />
+        <div v-show="showOptions" class="map-view-toggle">
+          <v-btn-toggle
+            v-model="mapViewModel"
+            density="compact"
+            variant="outlined"
+            divided
+            mandatory
+            aria-label="Map view"
+          >
+            <v-btn value="2d" size="small">2D</v-btn>
+            <v-btn value="3d" size="small">3D</v-btn>
+          </v-btn-toggle>
+          <v-tooltip location="bottom" text="The 3D view is experimental: the same map with VLAN and VXLAN layers stacked above it, several at once, and a path traced hop by hop">
+            <template #activator="{ props: tip }">
+              <v-chip v-bind="tip" size="x-small" color="warning" variant="tonal" label>Experimental</v-chip>
+            </template>
+          </v-tooltip>
+        </div>
+        <template v-if="is3d">
+          <v-autocomplete
+            v-show="showOptions"
+            v-model="layerVlansModel"
+            :items="vlanItems"
+            :item-props="layerItemProps"
+            item-title="title"
+            item-value="value"
+            label="VLAN layers"
+            :placeholder="`Up to ${MAX_VLAN_LAYERS}`"
+            density="compact"
+            variant="outlined"
+            prepend-inner-icon="mdi-layers-outline"
+            multiple
+            hide-details
+            clearable
+            :no-data-text="vlans.length ? 'No matching VLAN' : 'No VLAN data yet (switches report it on a topology refresh)'"
+            class="map-field map-field-layers"
+          >
+            <!-- One compact entry per tier, in the tier's color, so the toolbar stays one row. -->
+            <template #selection="{ item, index }">
+              <span class="layer-pick">
+                <span class="layer-swatch" :style="{ background: LAYER_COLORS[index % LAYER_COLORS.length] }" />{{ item.value }}
+              </span>
+            </template>
+          </v-autocomplete>
+          <v-switch
+            v-show="showOptions"
+            v-model="layerVxlan"
+            label="VXLAN layer"
+            density="compact"
+            color="primary"
+            hide-details
+          />
+        </template>
         <v-select
+          v-if="!is3d"
           v-show="showOptions"
           v-model="overlayModel"
           :items="overlayItems"
@@ -84,6 +138,7 @@
           class="map-field map-field-overlay"
         />
         <v-autocomplete
+          v-if="!is3d"
           v-show="showOptions && overlay === 'vlan'"
           v-model="vlanModel"
           :items="vlanItems"
@@ -99,7 +154,7 @@
           class="map-field map-field-vlan"
         />
         <v-autocomplete
-          v-show="showOptions && overlay === 'vxlan'"
+          v-show="showOptions && vxlanShown"
           v-model="vniModel"
           :items="vniItems"
           item-title="title"
@@ -115,7 +170,7 @@
           :no-data-text="vxlan.vnis.length ? 'No matching VNI' : 'No VXLAN data yet (AOS-CX switches report it on a topology refresh)'"
           class="map-field map-field-vlan"
         />
-        <v-tooltip v-if="overlay === 'vlan'" location="bottom" text="Mark links where a VLAN both switches have is not allowed on one side, or the untagged VLANs differ">
+        <v-tooltip v-if="is3d || overlay === 'vlan'" location="bottom" text="Mark links where a VLAN both switches have is not allowed on one side, or the untagged VLANs differ">
           <template #activator="{ props: tip }">
             <v-switch
               v-show="showOptions"
@@ -125,7 +180,7 @@
               density="compact"
               color="warning"
               hide-details
-              :disabled="selectedVlan !== null"
+              :disabled="!is3d && selectedVlan !== null"
             />
           </template>
         </v-tooltip>
@@ -138,7 +193,16 @@
           @click="openChanges"
         />
         <ActionButton
-          v-if="canEdit"
+          v-if="is3d"
+          v-show="showOptions"
+          variant="text"
+          :disabled="!graph.nodes.length"
+          icon="mdi-map-marker-path"
+          label="Trace path"
+          @click="openRide(selected?.id)"
+        />
+        <ActionButton
+          v-if="canEdit && !is3d"
           v-show="showOptions"
           variant="text"
           :disabled="!graph.nodes.length"
@@ -147,7 +211,7 @@
           @click="canvas?.relayout()"
         />
         <ActionButton
-          v-if="canEdit"
+          v-if="canEdit && !is3d"
           v-show="showOptions"
           variant="tonal"
           :disabled="!topologyStore.layoutDirty"
@@ -200,7 +264,49 @@
           Devices with no neighbor source show a
           <v-icon size="14">mdi-lan-pending</v-icon> marker.
         </v-alert>
-        <div v-if="overlay === 'vlan' && selectedVlan !== null && !showNoLinksHint" class="map-legend">
+        <div v-if="is3d && (layerVlans.length || layerVxlan) && !showNoLinksHint" class="map-legend">
+          <div
+            class="text-subtitle-2"
+            :class="{ 'legend-toggle': xs }"
+            :role="xs ? 'button' : undefined"
+            :aria-expanded="xs ? legendOpen : undefined"
+            @click="legendOpen = !legendOpen"
+          >
+            <v-icon v-if="xs" size="16" class="mr-1">{{ legendOpen ? 'mdi-chevron-up' : 'mdi-chevron-down' }}</v-icon>
+            Layers
+          </div>
+          <div
+            v-for="layer in layerLegend"
+            v-show="!xs || legendOpen"
+            :key="layer.vlan"
+            class="text-caption"
+            :title="layer.entry ? `${vlanTitle(layer.entry)}: ${vlanSummaryText(layer.entry)}` : ''"
+          >
+            <span class="layer-swatch" :style="{ background: layer.color }" />
+            <strong>VLAN {{ layer.vlan }}</strong>
+            <span class="text-medium-emphasis"> · {{ layerLine(layer.entry) }}</span>
+          </div>
+          <div v-if="layerVlans.length" v-show="!xs || legendOpen" class="d-flex flex-wrap ga-3 mt-1 text-caption text-medium-emphasis">
+            <span><v-icon size="12" color="primary">mdi-rhombus</v-icon> routed</span>
+            <span><v-icon size="12" color="warning">mdi-circle-outline</v-icon> no path to a gateway</span>
+            <span><span class="swatch swatch-pruned" /> not allowed one side</span>
+            <span><v-icon size="12">mdi-tunnel-outline</v-icon> VXLAN extension</span>
+            <span><v-icon size="12">mdi-circle-double</v-icon> halo: hosts on it (wider = more)</span>
+            <span><v-icon size="12">mdi-circle-outline</v-icon> hollow: transit only</span>
+            <span><v-icon size="12" color="primary">mdi-square-outline</v-icon> managed on it</span>
+            <span><v-icon size="12" color="info">mdi-circle-small</v-icon> watched device</span>
+          </div>
+          <div v-if="layerVxlan" v-show="!xs || legendOpen" class="text-caption text-truncate mt-1">
+            <strong>VXLAN</strong>
+            <span class="text-medium-emphasis">
+              · {{ selectedVni !== null ? (selectedVniEntry ? `${vniTitle(selectedVniEntry)}, ${vniSummaryText(selectedVniEntry)}` : `No VTEP on this map has VNI ${selectedVni}.`) : fabricSummaryText(vxlan) }}
+            </span>
+          </div>
+          <div v-if="layerVlans.length" v-show="!xs || legendOpen" class="text-caption text-medium-emphasis">
+            A device without VLAN data has no pad; an AP or host takes its VLANs from its switch port (fainter pad).
+          </div>
+        </div>
+        <div v-else-if="!is3d && overlay === 'vlan' && selectedVlan !== null && !showNoLinksHint" class="map-legend">
           <!-- Phones: the legend is one line until tapped, so it doesn't cover the map -->
           <div
             class="text-subtitle-2"
@@ -218,11 +324,16 @@
           <div v-show="!xs || legendOpen" class="text-caption text-medium-emphasis">
             {{ selectedVlanEntry ? vlanSummaryText(selectedVlanEntry) : 'No device on this map carries it.' }}
           </div>
+          <div v-if="selectedVlanEntry?.edge" v-show="!xs || legendOpen" class="text-caption text-medium-emphasis">
+            <v-icon size="14">mdi-ethernet</v-icon> {{ vlanEdgeSummaryText(selectedVlanEntry) }}
+          </div>
           <div v-show="!xs || legendOpen" class="d-flex flex-wrap ga-3 mt-1 text-caption">
             <span><span class="swatch swatch-carried" /> carried</span>
             <span><span class="swatch swatch-pruned" /> not allowed on one side</span>
             <span><span class="swatch swatch-unknown" /> no VLAN data</span>
             <span><v-icon size="14" color="primary">mdi-router</v-icon> routed here</span>
+            <span><span class="swatch swatch-transit" /> transit only</span>
+            <span><v-icon size="14" color="primary">mdi-cog-outline</v-icon> managed on it</span>
           </div>
           <div v-if="selectedVlanEntry?.vnis?.length" v-show="!xs || legendOpen" class="text-caption mt-1">
             <v-icon size="14">mdi-tunnel-outline</v-icon>
@@ -230,7 +341,7 @@
             <a href="#" @click.prevent="showVni(selectedVlanEntry.vnis[0])">show tunnels</a>
           </div>
         </div>
-        <div v-else-if="overlay === 'vxlan' && !showNoLinksHint" class="map-legend">
+        <div v-else-if="vxlanShown && !showNoLinksHint" class="map-legend">
           <div
             class="text-subtitle-2"
             :class="{ 'legend-toggle': xs }"
@@ -257,13 +368,34 @@
             {{ nodeName(u.node) }} has a peer at {{ u.remoteIp }} that matches no device
           </div>
         </div>
-        <div v-else-if="overlay === 'vlan' && showMismatches && !showNoLinksHint" class="map-legend">
+        <div v-else-if="(is3d || overlay === 'vlan') && showMismatches && !showNoLinksHint" class="map-legend">
           <div class="text-subtitle-2">VLAN mismatches</div>
           <div class="text-caption text-medium-emphasis">
             {{ mismatchCount ? `${mismatchCount} link${mismatchCount === 1 ? '' : 's'} marked. Click one for details.` : 'No mismatches on links with VLAN data at both ends.' }}
           </div>
         </div>
+        <TopologyCanvas3D
+          v-if="is3d"
+          ref="canvas"
+          :graph="graph"
+          :saved-positions="topologyStore.layout.positions"
+          :selected-id="selected?.id || null"
+          :vlans="layerVlans"
+          :show-mismatches="showMismatches"
+          :vxlan="layerVxlan"
+          :vni="selectedVni"
+          :vxlan-roles="vxlanRoles"
+          :ride="rideOpen ? ridePath : null"
+          :ride-index="rideIndex"
+          :ride-speed="rideSpeed"
+          @node-click="selectNode"
+          @edge-click="selectEdge"
+          @pane-click="selected = null"
+          @ride-arrived="onRideArrived"
+          @leave="mapView = '2d'"
+        />
         <TopologyCanvas
+          v-else
           ref="canvas"
           :graph="graph"
           :saved-positions="topologyStore.layout.positions"
@@ -279,6 +411,21 @@
           @edge-click="selectEdge"
           @pane-click="selected = null"
           @moved="onMoved"
+        />
+        <MapRideBar
+          v-if="is3d && rideOpen"
+          v-model:from="rideFrom"
+          v-model:to="rideTo"
+          v-model:index="rideIndex"
+          v-model:playing="ridePlaying"
+          v-model:speed="rideSpeed"
+          v-model:within="rideWithin"
+          :layers="layerVlans"
+          :items="rideItems"
+          :path="ridePath"
+          :hint="rideHint"
+          :from-name="rideFrom ? nodeName(rideFrom) : ''"
+          @close="closeRide"
         />
       </template>
     </v-card>
@@ -317,6 +464,23 @@
             </div>
             <div v-if="selected.data.vlans?.error" class="text-caption text-warning">
               Last VLAN read failed: {{ selected.data.vlans.error }}
+            </div>
+            <template v-if="selected.data.vlans?.inferred">
+              <div class="text-caption text-medium-emphasis">{{ inferredFromText(selected.data.vlans) }}: what the port passes, not read from the device.</div>
+              <div v-if="selected.data.vlans.inferred.management" class="text-caption">{{ managementText(selected.data.vlans) }}</div>
+            </template>
+          </v-list-item>
+          <v-list-item v-if="selectedHostEdge.length || selected.data.vlans?.edgeSources" prepend-icon="mdi-ethernet" subtitle="At the edge" class="wrap-title">
+            <template #title>{{ selectedHostEdge.length ? 'Hosts by VLAN' : edgeEmptyText(selected) }}</template>
+            <div v-for="e in selectedHostEdge" :key="e.vlan" class="text-caption">
+              <router-link :to="`/devices/${selected.data.deviceId}?tab=ports&vlan=${e.vlan}`">VLAN {{ e.vlan }}</router-link>
+              <span class="text-medium-emphasis"> · {{ edgeCountText(e) || 'transit only' }}</span>
+              <div v-if="e.watched.length" class="text-medium-emphasis">
+                Watched: {{ e.watched.map((w) => `${w.name} (${w.port})`).join(', ') }}
+              </div>
+            </div>
+            <div v-if="!selected.data.vlans?.edgeSources?.clients" class="text-caption text-medium-emphasis">
+              No wired-client read for this device: port counts only.
             </div>
           </v-list-item>
           <v-list-item v-if="selected.data.vxlan" prepend-icon="mdi-tunnel-outline" subtitle="VXLAN" class="wrap-title">
@@ -390,6 +554,9 @@
           >
             Live
           </v-btn>
+          <v-btn v-if="is3d" variant="text" prepend-icon="mdi-map-marker-path" @click="openRide(selected.id)">
+            Trace path from here
+          </v-btn>
         </div>
       </template>
 
@@ -419,8 +586,8 @@
         </v-list>
         <v-divider />
         <div class="pa-4 text-body-2 d-flex flex-column ga-2">
-          <div v-if="overlay === 'vlan' && selectedVlan !== null">
-            <strong>VLAN {{ selectedVlan }}:</strong> {{ edgeStatusText(edgeVlanStatus(selectedEdge, selectedVlan, nodesById)) }}
+          <div v-for="v in panelVlans" :key="v">
+            <strong>VLAN {{ v }}:</strong> {{ edgeStatusText(edgeVlanStatus(selectedEdge, v, nodesById)) }}
           </div>
           <template v-if="selectedEdge.vlans && edgeEnds(selectedEdge).some((e) => e.known)">
             <div>
@@ -609,7 +776,7 @@
 </template>
 
 <script setup>
-import { ref, computed, watch, onMounted } from 'vue'
+import { ref, computed, watch, onMounted, onBeforeUnmount, defineAsyncComponent } from 'vue'
 import { useDisplay } from 'vuetify'
 import { useTopologyStore } from '@/stores/topology'
 import topologyService from '@/services/topology.service'
@@ -619,13 +786,15 @@ import { useWebSocket } from '@/composables/useWebSocket'
 import { DeviceTypeInfo } from '@/models/Device'
 import { VendorInfo, liveStateMode } from '@/models/vendors'
 import {
-  edgeVlanStatus, edgeMismatch, vlanNodeRoles, vlanTitle, vlanSummaryText, vlanRangeText, nativeText
-} from '@/models/topology-vlans'
+  edgeVlanStatus, edgeMismatch, vlanNodeRoles, vlanTitle, vlanSummaryText, vlanRangeText, nativeText, vlanEdgeAt, edgeCountText, vlanEdgeSummaryText, inferredFromText, managementText } from '@/models/topology-vlans'
 import {
   TunnelStatusInfo, vxlanNodeRoles, vniTitle, vniSummaryText, fabricSummaryText, tunnelLabel, nodeVxlanText, vniMapText
 } from '@/models/topology-vxlan'
 import { useRoute, useRouter } from 'vue-router'
 import TopologyCanvas from '@/components/topology/TopologyCanvas.vue'
+import MapRideBar from '@/components/topology/MapRideBar.vue'
+import { tracePath } from '@/models/topology-path'
+import { MAX_VLAN_LAYERS, LAYER_COLORS } from '@/utils/topology3d'
 import ImportDiscoveredDialog from '@/components/discovery/ImportDiscoveredDialog.vue'
 import ActionButton from '@/components/common/ActionButton.vue'
 
@@ -636,6 +805,9 @@ const authStore = useAuthStore()
 const notifications = useNotificationsStore()
 // Holds the shared socket open: topology progress and ping status arrive on it.
 useWebSocket()
+
+// The experimental 3D view (three.js) is its own chunk, fetched only when picked.
+const TopologyCanvas3D = defineAsyncComponent(() => import('@/components/topology/TopologyCanvas3D.vue'))
 
 const canvas = ref(null)
 const selected = ref(null)
@@ -656,6 +828,47 @@ const selectedVni = ref(initialVni >= 1 && initialVni <= 16777215 ? initialVni :
 // The overlay (vlan | vxlan) is in the URL with its value; ?vlan= alone, as
 // older links have it, means the VLAN overlay.
 const overlay = ref(route.query.overlay === 'vxlan' ? 'vxlan' : 'vlan')
+// 2D (the map) or the experimental 3D view, also in the URL (?view=3d).
+const mapView = ref(route.query.view === '3d' ? '3d' : '2d')
+const is3d = computed(() => mapView.value === '3d')
+const mapViewModel = computed({
+  get: () => mapView.value,
+  set: (value) => { mapView.value = value === '3d' ? '3d' : '2d' }
+})
+
+// 3D layers: any number of VLAN tiers and the VXLAN plane at once (2D shows
+// one overlay). In the URL as ?vlans=10,20&overlay=vxlan; an old ?vlan= seeds them.
+const initialLayers = String(route.query.vlans || '')
+  .split(',').map((v) => parseInt(v, 10)).filter((v) => v >= 1 && v <= 4094)
+const layerVlans = ref((initialLayers.length ? initialLayers : selectedVlan.value !== null && overlay.value === 'vlan' ? [selectedVlan.value] : []).slice(0, MAX_VLAN_LAYERS))
+const layerVxlan = ref(overlay.value === 'vxlan')
+const layerVlansModel = computed({
+  get: () => layerVlans.value,
+  set: (value) => { layerVlans.value = [...new Set(value || [])].slice(0, MAX_VLAN_LAYERS) }
+})
+const layerItemProps = (item) => ({
+  disabled: layerVlans.value.length >= MAX_VLAN_LAYERS && !layerVlans.value.includes(item.value)
+})
+// The selected device's edge: for the VLANs shown (2D overlay or 3D tiers),
+// else its busiest VLANs.
+const selectedHostEdge = computed(() => {
+  const node = selected.value
+  if (!node?.data?.vlans?.edgeSources) return []
+  if (panelVlans.value.length) return panelVlans.value.map((v) => vlanEdgeAt(node, v))
+  return (node.data.vlans.edge || [])
+    .filter((e) => e.ports || e.clients || e.watched.length)
+    .sort((a, b) => b.clients - a.clients || b.ports - a.ports)
+    .slice(0, 8)
+})
+const edgeEmptyText = (node) => (node.data.vlans?.edgeSources?.ports || node.data.vlans?.edgeSources?.clients
+  ? 'No access port or client seen'
+  : 'No port data')
+const vxlanShown = computed(() => (is3d.value ? layerVxlan.value : overlay.value === 'vxlan'))
+// The VLANs the link panel reports on: the 2D overlay's, or every 3D tier.
+const panelVlans = computed(() => {
+  if (is3d.value) return layerVlans.value
+  return overlay.value === 'vlan' && selectedVlan.value !== null ? [selectedVlan.value] : []
+})
 
 const showImport = ref(false)
 const importTarget = ref(null)
@@ -729,6 +942,110 @@ function showVni(vni) {
   selectedVni.value = vni
 }
 
+// --- path trace (3D only; models/topology-path.js) ---
+
+const rideOpen = ref(false)
+const rideFrom = ref(null)
+const rideTo = ref(null)
+const rideIndex = ref(0)
+const ridePlaying = ref(false)
+const rideSpeed = ref(1)
+let rideTimer = null
+
+const rideItems = computed(() => searchItems.value.filter((i) => nodesById.value.get(i.value)?.kind !== 'subnet'))
+// The ride stays on one VLAN's tier (picked on the ride bar among the shown
+// layers; the only one when there is one), and may cross the VXLAN plane.
+const rideWithin = ref(null)
+const rideVlan = computed(() => (layerVlans.value.includes(rideWithin.value) ? rideWithin.value : null))
+const rideVni = computed(() => (layerVxlan.value ? selectedVni.value : null))
+const ridePath = computed(() => (rideFrom.value && rideTo.value
+  ? tracePath(graph.value, rideFrom.value, rideTo.value, { vlan: rideVlan.value, vni: rideVni.value, onLayer: rideVlan.value !== null })
+  : null))
+const rideHint = computed(() => {
+  const vlan = rideVlan.value
+  const vni = rideVni.value
+  if (layerVxlan.value && vni === null) return `${vlan !== null ? `On the VLAN ${vlan} layer. ` : ''}Pick a VNI to follow VXLAN tunnels.`
+  if (vlan !== null && vni !== null) return `On the VLAN ${vlan} layer: only links that carry it, and VNI ${vni} tunnels where a VTEP maps it to VLAN ${vlan}.`
+  if (vlan !== null) return `On the VLAN ${vlan} layer: only links that carry it.`
+  if (vni !== null) return `Can cross tunnels that carry VNI ${vni}.`
+  return ''
+})
+watch(layerVlans, (layers) => {
+  if (!layers.includes(rideWithin.value)) rideWithin.value = layers.length === 1 ? layers[0] : null
+}, { immediate: true })
+
+/** One short line per tier: "11 devices · routed on 2 · 4 with no path to a gateway". */
+function layerLine(entry) {
+  if (!entry) return 'no device on this map carries it'
+  const parts = [`${entry.devices.length} device${entry.devices.length === 1 ? '' : 's'}`]
+  parts.push(entry.routedOn.length ? `routed on ${entry.routedOn.length}` : 'not routed here')
+  const cut = entry.islands.reduce((n, group) => n + group.length, 0)
+  if (cut) parts.push(`${cut} with no path to a gateway`)
+  if (entry.vnis?.length) parts.push(`VNI ${entry.vnis.join(', ')}`)
+  if (entry.edge?.devices) parts.push(edgeCountText(entry.edge))
+  if (entry.edge?.managed) parts.push(`managed on ${entry.edge.managed}`)
+  return parts.join(' · ')
+}
+
+const layerLegend = computed(() => layerVlans.value.map((vlan, i) => ({
+  vlan,
+  color: LAYER_COLORS[i % LAYER_COLORS.length],
+  entry: vlans.value.find((v) => v.id === vlan) || null
+})))
+
+function openRide(fromId) {
+  const node = fromId && nodesById.value.get(fromId)
+  if (node && node.kind !== 'subnet') rideFrom.value = fromId
+  closePanel()
+  rideOpen.value = true
+}
+
+function closeRide() {
+  rideOpen.value = false
+  ridePlaying.value = false
+}
+
+function stopRideTimer() {
+  clearTimeout(rideTimer)
+  rideTimer = null
+}
+
+// Playing: each arrival waits a moment, then moves on to the next stop.
+function onRideArrived(index) {
+  stopRideTimer()
+  if (!ridePlaying.value || index !== rideIndex.value) return
+  if (index >= (ridePath.value?.hops.length || 0)) {
+    ridePlaying.value = false
+    return
+  }
+  rideTimer = setTimeout(() => { rideIndex.value = index + 1 }, 700 / rideSpeed.value)
+}
+
+watch(ridePlaying, (playing) => {
+  stopRideTimer()
+  if (playing) onRideArrived(rideIndex.value)
+})
+
+watch(ridePath, () => {
+  ridePlaying.value = false
+  rideIndex.value = 0
+})
+
+// Switching views carries the overlay across: one VLAN or VXLAN in 2D,
+// the 2D choice as the layers in 3D.
+watch(is3d, (on) => {
+  if (on) {
+    if (!layerVlans.value.length && overlay.value === 'vlan' && selectedVlan.value !== null) layerVlans.value = [selectedVlan.value]
+    layerVxlan.value = layerVxlan.value || overlay.value === 'vxlan'
+    return
+  }
+  closeRide()
+  overlay.value = layerVxlan.value ? 'vxlan' : 'vlan'
+  if (!layerVxlan.value) selectedVlan.value = layerVlans.value[0] ?? null
+})
+
+onBeforeUnmount(stopRideTimer)
+
 const progressText = computed(() => {
   const p = topologyStore.progress
   return p ? `${p.done}/${p.total}` : ''
@@ -784,6 +1101,7 @@ const nodeName = (id) => nodesById.value.get(id)?.data.name || id
 function nodeVlanText(v) {
   if (!v) return 'Not read (AOS-CX REST, Mist, and switches read through Central)'
   if (!v.source) return 'No VLAN data'
+  if (v.inferred) return `${vlanRangeText(v.ids) || 'None'} · inferred from the switch port it is on`
   return `${vlanRangeText(v.ids) || 'None'} · via ${v.source}${v.collectedAt ? `, ${formatTime(v.collectedAt)}` : ''}`
 }
 
@@ -999,14 +1317,18 @@ watch(() => [topologyStore.site, topologyStore.includeDiscovered], () => {
 watch(changesWindow, (hours) => topologyStore.fetchChanges({ sinceHours: hours }).catch(() => {}))
 
 // The overlay and its value live in the URL, so a view can be linked.
-watch([overlay, selectedVlan, selectedVni], ([mode, vlan, vni]) => {
-  if (vlan !== null || mode === 'vxlan') showMismatches.value = false
+watch([overlay, selectedVlan, selectedVni, mapView, layerVlans, layerVxlan], ([mode, vlan, vni, view, layers, vxlanLayer]) => {
+  const three = view === '3d'
+  if (!three && (vlan !== null || mode === 'vxlan')) showMismatches.value = false
+  const vxlanOn = three ? vxlanLayer : mode === 'vxlan'
   router.replace({
     query: {
       ...route.query,
-      overlay: mode === 'vxlan' ? 'vxlan' : undefined,
-      vlan: mode === 'vlan' ? vlan ?? undefined : undefined,
-      vni: mode === 'vxlan' ? vni ?? undefined : undefined
+      view: three ? '3d' : undefined,
+      overlay: vxlanOn ? 'vxlan' : undefined,
+      vlan: !three && mode === 'vlan' ? vlan ?? undefined : undefined,
+      vlans: three && layers.length ? layers.join(',') : undefined,
+      vni: vxlanOn ? vni ?? undefined : undefined
     }
   })
 })
@@ -1061,6 +1383,32 @@ onMounted(load)
   min-width: 160px;
 }
 
+.map-field-layers {
+  max-width: 360px;
+  min-width: 200px;
+}
+
+.swatch-transit {
+  width: 14px;
+  height: 9px;
+  border: 1.5px dashed rgb(var(--v-theme-primary-text));
+  border-radius: 2px;
+}
+
+.layer-pick {
+  margin-right: 8px;
+  white-space: nowrap;
+}
+
+.layer-swatch {
+  display: inline-block;
+  width: 10px;
+  height: 10px;
+  margin-right: 4px;
+  border-radius: 2px;
+  vertical-align: middle;
+}
+
 .map-field-overlay {
   max-width: 140px;
   min-width: 120px;
@@ -1068,6 +1416,13 @@ onMounted(load)
 
 .legend-toggle {
   cursor: pointer;
+}
+
+/* Not d-flex: its !important display would beat v-show on phones. */
+.map-view-toggle {
+  display: flex;
+  align-items: center;
+  gap: 4px;
 }
 
 @media (max-width: 599.98px) {

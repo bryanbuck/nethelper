@@ -30,6 +30,17 @@
     <v-card-subtitle class="pb-2 wrap-subtitle">{{ subtitle }}</v-card-subtitle>
 
     <v-card-text class="pt-0 pb-2 d-flex flex-wrap align-center ga-2">
+      <v-chip
+        v-if="vlanFilter !== null"
+        closable
+        size="small"
+        color="primary"
+        variant="tonal"
+        prepend-icon="mdi-lan"
+        @click:close="clearVlanFilter"
+      >
+        VLAN {{ vlanFilter }}
+      </v-chip>
       <v-btn-toggle v-model="show" mandatory density="compact" variant="outlined" divided>
         <v-btn value="all" size="small">All</v-btn>
         <v-btn value="connected" size="small">With a device</v-btn>
@@ -211,7 +222,7 @@
 
 <script setup>
 import { ref, computed, watch, onMounted, onUnmounted } from 'vue'
-import { useRoute } from 'vue-router'
+import { useRoute, useRouter } from 'vue-router'
 import portsService from '@/services/ports.service'
 import deviceService from '@/services/device.service'
 import { useAuthStore } from '@/stores/auth'
@@ -232,6 +243,7 @@ const props = defineProps({
 })
 
 const route = useRoute()
+const router = useRouter()
 
 const watchOpen = ref(false)
 const watchSeed = ref(null)
@@ -251,6 +263,15 @@ const loading = ref(false)
 const loadError = ref('')
 const reading = ref(false)
 const filterText = ref(route.query.port ? String(route.query.port) : '')
+// ?vlan= (from the Network Map): access ports in the VLAN and ports with a client on it.
+const vlanFilter = ref(Number.isInteger(Number(route.query.vlan)) && route.query.vlan ? Number(route.query.vlan) : null)
+function clearVlanFilter() {
+  vlanFilter.value = null
+  const { vlan: _vlan, ...query } = route.query
+  router.replace({ query })
+}
+const inVlan = (port, vlan) => (port.vlan?.mode === 'access' && port.vlan.untagged === vlan)
+  || liveClients(port).some((c) => c.vlan === vlan)
 const show = ref('all')
 const showInfra = ref(true)
 const expanded = ref(route.query.port ? [portKey(route.query.port)] : [])
@@ -280,6 +301,7 @@ const rows = computed(() => {
   const all = view.value?.ports || []
   const q = (filterText.value || '').trim().toLowerCase()
   return all.filter((p) => {
+    if (vlanFilter.value !== null && !inVlan(p, vlanFilter.value)) return false
     if (!showInfra.value && (p.uplink || p.ap) && !q) return false
     if (show.value === 'connected' && !liveClients(p).length) return false
     if (show.value === 'noted' && !p.note) return false
