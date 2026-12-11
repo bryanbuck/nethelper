@@ -90,6 +90,25 @@ The run stops at the step with the status **Waiting for approval**. Other branch
 
 > **Status:** on `feat/ai-analyze` with the AI steps (ROADMAP item 25, phase 4a). Not tried in a browser yet.
 
+## Let the model propose actions
+
+An AI step can suggest a few things NetHelper could do next. Nothing runs until a person approves. Set **May propose** on the AI step and pick from:
+
+- **Acknowledge an alert**: the alert that started the run, or another open alert by id.
+- **Read a switch's connected devices now**: the same as Read now on the switch's Ports tab.
+- **Back up a device's configuration now**.
+
+The model proposes at most three, each with a target and a reason. A target outside the devices Settings → AI allows, a watched device, or an alert that is no longer open is left out, and Run History says why. Nothing in this list writes to a device or a cloud.
+
+To act on them:
+
+1. After the AI step, add a **User Approval** whose question includes `{{steps.<name>.proposals}}`, so the approver sees each proposed action.
+2. On its green (approved) output, add an Action and choose **Carry Out Proposals (AI)**, naming the AI step. You can limit it to some of the actions.
+
+NetHelper refuses to save a workflow where Carry Out Proposals can be reached any other way: on the red output, by a path around the approval, behind an approval before the AI step, or behind a disabled one. When it runs, it checks again that the automation's owner is still an operator or admin and that each target is still allowed. Each action is in the audit log with who approved it. To skip the approval when the model proposes nothing, branch on Step Output **Number of proposed actions** at least 1 first.
+
+> **Status:** on `feat/ai-analyze` (ROADMAP item 25, phase 4b). Not tried with a real model or in a browser yet.
+
 ## Spending and limits
 
 Every model call passes, in order (an AI Investigate step checks again before each of its calls):
@@ -104,7 +123,7 @@ A budget is checked before each call, so one call can go past it by its own size
 ## What is kept, and where
 
 - **Run history** keeps the answer, the model, the token counts and which sections were sent (names and sizes, or why one was left out), never the data itself. For AI Investigate, it keeps the report and the tools called with the size of each result, never the tool arguments or results. Viewers can read run history; the data can include what only operators may see.
-- **The audit log** has a row for every read the step made (`ai.tool-call`, `via: automation`) and every model call (`ai.llm-call`, with the run, the model and the tokens).
+- **The audit log** has a row for every read the step made (`ai.tool-call`, `via: automation`) every model call (`ai.llm-call`, with the run, the model and the tokens), and every action a Carry Out Proposals step took (`ai.action`, with who approved it).
 - With **Anthropic**, the data a step sends goes to Anthropic's API under your account's terms. With a **local endpoint**, it stays on your network.
 
 ## Prompt injection

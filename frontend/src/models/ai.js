@@ -95,8 +95,28 @@ export const STEP_OUTPUT_FIELDS = [
   { value: 'severity', title: 'Severity', ranked: ['info', 'warning', 'critical'] },
   { value: 'label', title: 'Label' },
   { value: 'confidence', title: 'Confidence', ranked: AI_CONFIDENCE },
-  { value: 'summary', title: 'Summary' }
+  { value: 'summary', title: 'Summary' },
+  { value: 'proposalCount', title: 'Number of proposed actions', number: true }
 ]
+
+// Actions an AI step may propose (backend AI_ACTIONS). They run only in a
+// Carry Out Proposals step behind a User Approval's approved output.
+export const AI_ACTIONS = [
+  { value: 'acknowledge-alert', title: 'Acknowledge an alert', target: 'alert' },
+  { value: 'read-ports', title: 'Read a switch\'s connected devices now', target: 'device' },
+  { value: 'backup', title: 'Back up a device\'s configuration now', target: 'device' }
+]
+export const AI_MAX_PROPOSALS = 3
+
+/** One proposal as a line, as the backend's {{steps.<name>.proposals}} renders it. */
+export function proposalText(p) {
+  const what = {
+    'acknowledge-alert': `Acknowledge the alert "${p.targetName}"`,
+    'read-ports': `Read the connected devices of ${p.targetName} now`,
+    backup: `Back up the configuration of ${p.targetName} now`
+  }[p.action] || `${p.action} ${p.targetName}`
+  return p.reason ? `${what}: ${p.reason}` : what
+}
 
 export const RANKED_OPERATORS = [
   { title: 'Is', value: '=' },

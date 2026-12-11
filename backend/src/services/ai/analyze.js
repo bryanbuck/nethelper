@@ -24,6 +24,7 @@
 const { SEVERITIES } = require('../../constants/alert-rules');
 const { AI_ANALYSIS, AI_CONTEXT_SECTIONS, AI_HISTORY_RANGES, ROLE_RANK } = require('../../constants/ai');
 const logger = require('../../utils/logger');
+const actions = require('./actions');
 
 const MODEL_TIERS = ['default', 'fast'];
 const STOP_POLL_MS = 5000;
@@ -68,6 +69,7 @@ function validateCommon(config) {
     const n = Number(config.cooldownMinutes);
     if (!Number.isInteger(n) || n < 0 || n > AI_ANALYSIS.MAX_COOLDOWN_MINUTES) errors.push(`cooldownMinutes must be 0 to ${AI_ANALYSIS.MAX_COOLDOWN_MINUTES}`);
   }
+  errors.push(...actions.validateProposals(config));
   return errors;
 }
 
@@ -103,10 +105,16 @@ function answerSchema(config) {
     findings: { type: 'array', items: { type: 'string' } },
     confidence: { type: 'string', enum: AI_ANALYSIS.CONFIDENCE },
   };
+  const proposals = actions.schemaProperty(config);
+  if (proposals) properties.proposals = proposals;
   return { type: 'object', properties, required: Object.keys(properties), additionalProperties: false };
 }
 
-/** The answer, checked and clamped; throws when there is no summary. */
+/**
+ * The answer, checked and clamped; throws when there is no summary.
+ * `proposals` are the model's, unchecked against the inventory until
+ * actions.resolve() (async) replaces them.
+ */
 function normalizeAnswer(data, config) {
   const summary = String(data?.summary ?? '').trim().slice(0, AI_ANALYSIS.MAX_SUMMARY_CHARS);
   if (!summary) throw Object.assign(new Error('The model answered without a summary'), { code: 'BAD_ANSWER' });
@@ -120,7 +128,15 @@ function normalizeAnswer(data, config) {
     .slice(0, AI_ANALYSIS.MAX_FINDINGS)
     .map((f) => f.trim().slice(0, AI_ANALYSIS.MAX_FINDING_CHARS));
   const confidence = AI_ANALYSIS.CONFIDENCE.includes(data.confidence) ? data.confidence : 'low';
-  return { summary, severity, label, findings, confidence };
+  const proposals = actions.normalizeRaw(data, config);
+  return { summary, severity, label, findings, confidence, ...(proposals.length ? { proposals } : {}) };
+}
+
+/** Replace the model's proposals with resolved, in-scope ones (and what was dropped). */
+async function withResolvedProposals(result, ctx, providerConfig) {
+  if (!result.proposals) return result;
+  const { proposals, dropped } = await actions.resolve(result.proposals, ctx, providerConfig);
+  return { ...result, proposals, ...(dropped.length ? { proposalsDropped: dropped } : {}) };
 }
 
 /** The registry calls that read one section for this run, or a note why it can't. */
@@ -230,6 +246,7 @@ function buildUserMessage(ctx, stepConfig, sections, maxChars) {
     '<instructions>',
     String(stepConfig.prompt).trim(),
     '</instructions>',
+    ...proposalBlock(stepConfig),
     '',
     `<run>${JSON.stringify(run)}</run>`,
     '',
@@ -238,6 +255,12 @@ function buildUserMessage(ctx, stepConfig, sections, maxChars) {
     '</data>',
   ].join('\n');
   return { user, sent, truncated };
+}
+
+/** The <proposals> block of a step that may propose actions (nothing otherwise). */
+function proposalBlock(stepConfig) {
+  const lines = actions.promptLines(stepConfig);
+  return lines.length ? ['', '<proposals>', ...lines, '</proposals>'] : [];
 }
 
 /** Polls ctx.shouldStop while the call runs, and aborts it when the run is cancelled. */
@@ -290,8 +313,9 @@ async function run(ctx, config, { nodeId }) {
         await usage.record({ model, usage: error.usage, ok: false, error });
         throw error;
       }
-      const result = normalizeAnswer(answer.data, config);
+      const checked = normalizeAnswer(answer.data, config);
       await usage.record({ model: answer.model, usage: answer.usage, ok: true });
+      const result = await withResolvedProposals(checked, ctx, live);
       usage.startCooldown(key, cooldownOf(config));
       const ai = {
         provider: live.provider,
@@ -335,6 +359,7 @@ function exposed(result) {
     label: result.label,
     findings: result.findings,
     confidence: result.confidence,
+    ...actions.exposed(result),
   };
 }
 
@@ -347,6 +372,8 @@ module.exports = {
   cancelWatch,
   answerSchema,
   normalizeAnswer,
+  withResolvedProposals,
+  proposalBlock,
   buildUserMessage,
   sectionCalls,
   accessFor,

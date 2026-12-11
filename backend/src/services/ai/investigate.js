@@ -28,6 +28,7 @@
 
 const { AI_INVESTIGATION } = require('../../constants/ai');
 const analyze = require('./analyze');
+const actions = require('./actions');
 const logger = require('../../utils/logger');
 
 const LIMITS = AI_INVESTIGATION;
@@ -122,6 +123,7 @@ function buildBrief(ctx, config, limits) {
     '<instructions>',
     String(config.prompt).trim(),
     '</instructions>',
+    ...analyze.proposalBlock(config),
     '',
     `<run>${JSON.stringify(run)}</run>`,
     '',
@@ -140,6 +142,7 @@ function finalInstruction(stoppedBy, config) {
     ...(labels.length ? ['- label: the one of the listed labels that fits best.'] : []),
     '- findings: up to 6 short points with the evidence behind the summary (names, times, ports).',
     '- confidence: how well the evidence supports the summary.',
+    ...actions.promptLines(config),
     '</final>',
   ].join('\n');
 }
@@ -312,7 +315,7 @@ async function run(ctx, config, { nodeId }) {
 
       await nextAllowed();
       const final = await callModel((options) => convo.finish({ ...options, schema: answerSchema(config), instruction: finalInstruction(stoppedBy, config) }));
-      const result = normalizeAnswer(final.data, config);
+      const result = await analyze.withResolvedProposals(normalizeAnswer(final.data, config), ctx, live);
       usage.startCooldown(key, analyze.cooldownOf(config));
       const ai = aiRecord(live, final.model);
       await audit.record({

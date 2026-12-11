@@ -22,6 +22,9 @@ describe('models/ai mirrors backend constants/ai.js', () => {
   test('the answer: fields, confidence, limits, name rule', () => {
     expect(model.STEP_OUTPUT_FIELDS.map((f) => f.value)).toEqual(backend.AI_ANALYSIS.FIELDS)
     expect(model.AI_CONFIDENCE).toEqual(backend.AI_ANALYSIS.CONFIDENCE)
+    expect(model.AI_ACTIONS.map((a) => [a.value, a.title, a.target]))
+      .toEqual(Object.entries(backend.AI_ACTIONS.ACTIONS).map(([k, v]) => [k, v.title, v.target]))
+    expect(model.AI_MAX_PROPOSALS).toBe(backend.AI_ACTIONS.MAX_PROPOSALS)
     for (const key of Object.keys(model.AI_ANALYSIS)) expect(model.AI_ANALYSIS[key]).toBe(backend.AI_ANALYSIS[key])
     expect(model.OUTPUT_KEY_PATTERN.source).toBe(backend.AI_ANALYSIS.OUTPUT_KEY_RE.source)
   })
