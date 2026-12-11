@@ -65,6 +65,7 @@ const AI_DEFAULTS = {
   callsPerHour: 30,
   dataClasses: ['inventory', 'network'],
   askMinRole: 'operator',
+  pseudonymize: true,
 };
 
 // [min, max] of each number setting.

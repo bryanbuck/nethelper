@@ -175,7 +175,9 @@ export function aiRunText(ai) {
   const calls = ai.calls > 1 ? `, ${ai.calls} calls` : ''
   const seconds = ai.ms ? `, ${(ai.ms / 1000).toFixed(1)} s` : ''
   const stopped = ai.stoppedBy && ai.stoppedBy !== 'done' ? `, stopped: ${AI_STOPPED_BY[ai.stoppedBy] || ai.stoppedBy}` : ''
-  return `${ai.model}: ${tokens}${calls}${seconds}${ai.truncated ? ', context cut to the size limit' : ''}${stopped}`
+  const hidden = Object.values(ai.pseudonymized || {}).reduce((a, b) => a + b, 0)
+  const pseudo = hidden ? `, ${hidden} address${hidden === 1 ? '' : 'es'}/name${hidden === 1 ? '' : 's'} sent as tokens` : ''
+  return `${ai.model}: ${tokens}${calls}${seconds}${ai.truncated ? ', context cut to the size limit' : ''}${stopped}${pseudo}`
 }
 
 /**

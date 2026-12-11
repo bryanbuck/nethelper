@@ -121,6 +121,19 @@
             </template>
           </v-checkbox>
           <p v-if="!form.dataClasses.length" class="text-caption text-error">Pick at least one.</p>
+          <v-switch
+            v-model="form.pseudonymize"
+            color="primary"
+            density="compact"
+            hide-details
+            class="mt-2"
+            label="Hide addresses and usernames from the model"
+          />
+          <p class="text-caption text-medium-emphasis mb-2">
+            MAC and IP addresses, usernames, client hostnames and port owners go out as tokens (MAC#1, IP#2, USER#1)
+            and are put back in the answer. Recommended for a cloud model. Names typed into free text, such as a port
+            note, are not recognized.
+          </p>
           <v-radio-group v-model="form.scope" density="compact" hide-details class="mt-2">
             <v-radio label="Every device" value="all" />
             <v-radio label="Only devices in these groups" value="groups" :disabled="!groupsStore.sorted.length" />
@@ -346,7 +359,8 @@ function toForm(c, d) {
     dataClasses: [...(source.dataClasses || ['inventory', 'network'])],
     scope: c?.deviceScope?.groupIds?.length ? 'groups' : 'all',
     groupIds: [...(c?.deviceScope?.groupIds || [])],
-    askMinRole: source.askMinRole || 'operator'
+    askMinRole: source.askMinRole || 'operator',
+    pseudonymize: source.pseudonymize ?? true
   }
 }
 
@@ -370,7 +384,8 @@ function payload() {
     monthlyTokenBudget: num(f.monthlyTokenBudget),
     dataClasses: f.dataClasses,
     deviceScope: f.scope === 'groups' ? { groupIds: f.groupIds } : null,
-    askMinRole: f.askMinRole
+    askMinRole: f.askMinRole,
+    pseudonymize: f.pseudonymize
   }
 }
 

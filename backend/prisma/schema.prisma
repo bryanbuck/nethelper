@@ -1090,6 +1090,7 @@ model AiConfig {
   dataClasses        String[] @default(["inventory", "network"])
   deviceScope        Json? // null = every device; { groupIds: [...] }
   askMinRole         String   @default("operator") // Ask panel: off | viewer | operator | admin
+  pseudonymize       Boolean  @default(true) // MACs, IPs, usernames sent as tokens (services/ai/pseudonymize.js)
   updatedById        String? // plain column: nothing to hand over when the user is deleted
   createdAt          DateTime @default(now())
   updatedAt          DateTime @updatedAt
