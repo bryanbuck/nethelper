@@ -3,6 +3,7 @@
 export const EXECUTION_STATUSES = [
   { value: 'pending', title: 'Queued', color: 'grey', icon: 'mdi-clock-outline' },
   { value: 'running', title: 'Running', color: 'info', icon: 'mdi-progress-clock' },
+  { value: 'waiting', title: 'Waiting for approval', color: 'warning', icon: 'mdi-account-clock' },
   { value: 'success', title: 'Succeeded', color: 'success', icon: 'mdi-check-circle' },
   { value: 'failed', title: 'Failed', color: 'error', icon: 'mdi-alert-circle' },
   { value: 'cancelled', title: 'Cancelled', color: 'warning', icon: 'mdi-cancel' }
@@ -23,7 +24,9 @@ export const STEP_STATUSES = {
   disabled: { title: 'Disabled', color: 'grey', icon: 'mdi-pause' },
   cancelled: { title: 'Cancelled', color: 'warning', icon: 'mdi-cancel' },
   // A step that chose not to go on (an AI step on cooldown): its branch stopped, the run did not fail
-  held: { title: 'Held back', color: 'info', icon: 'mdi-timer-sand' }
+  held: { title: 'Held back', color: 'info', icon: 'mdi-timer-sand' },
+  // A User Approval step waiting for a decision
+  waiting: { title: 'Waiting for approval', color: 'warning', icon: 'mdi-account-clock' }
 }
 
 export const executionStatusMeta = (status) =>

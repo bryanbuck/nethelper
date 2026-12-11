@@ -99,7 +99,7 @@ const nodeSubtitle = computed(() => {
         ? `${props.data.config.step}.${props.data.config.field} ${props.data.config.operator || '='} ${props.data.config.value ?? ''}`
         : 'Pick an AI step\'s answer'
     case 'user-approval':
-      return props.data.config.approver || 'Set approver'
+      return props.data.config.minRole === 'admin' ? 'An admin decides' : 'An operator or admin decides'
     case 'custom-script':
       return props.data.config.scriptName || 'Configure script'
     case 'device-count':
@@ -124,7 +124,7 @@ const nodeDescription = computed(() => {
     case 'step-output':
       return 'Checks an AI step\'s answer'
     case 'user-approval':
-      return `Requires approval from ${props.data.config.approver}`
+      return props.data.config.message || 'Waits for a person to approve'
     case 'custom-script':
       return `Execute ${props.data.config.scriptName}`
     case 'device-count':
@@ -187,11 +187,6 @@ const validationErrors = computed(() => {
     if (!props.data.config?.field) errors.push('Field is required')
   }
 
-  if (props.data?.conditionType === 'user-approval') {
-    if (!props.data.config?.approver) {
-      errors.push('Approver is required')
-    }
-  }
   
   return errors
 })

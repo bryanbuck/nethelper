@@ -14,11 +14,20 @@
  * template, and Step Output conditions. A step that throws StepHeld is
  * recorded as 'held' with its reason: its branch stops, and the run does not
  * fail.
+ *
+ * A step that throws StepWaiting (User Approval) is recorded as 'waiting':
+ * its branch pauses while the others go on, and the run's status is
+ * 'waiting' with `state` to go on from. run(..., { resume, decisions })
+ * continues such a run: steps that finished keep their results, the
+ * decided approvals take their branch, and the rest run as usual.
  */
 
 const { parseGraph, nodeKey, subtypeOf, isEnabled, nodeLabel } = require('./graph');
 const { NODES } = require('./nodes');
-const { StepHeld } = require('./errors');
+const { StepHeld, StepWaiting } = require('./errors');
+
+// Results a resumed run keeps; any other step is looked at again.
+const FINISHED = new Set(['ok', 'failed', 'held', 'disabled']);
 
 /** id → the ids of every step before it (graph.order is topological). */
 function ancestorsOf(graph) {
@@ -90,23 +99,43 @@ function outgoing(graph, node) {
   return graph.edges.filter((e) => e.source === node.id);
 }
 
+/** A connection's key in a paused run's state (the builder gives each an id). */
+const edgeKey = (e) => e.id || `${e.source}>${e.target}:${e.sourceHandle || ''}`;
+
+/** The run's status from its step results. */
+function statusOf(results) {
+  if (results.some((r) => r.status === 'cancelled')) return 'cancelled';
+  if (results.some((r) => r.status === 'waiting')) return 'waiting';
+  if (results.some((r) => r.status === 'failed')) return 'failed';
+  return 'success';
+}
+
 /**
  * @param {{ id, name, elements }} automation
  * @param {{ device?, alert?, configChange?, executionId?, shouldStop?: () => Promise<boolean> }} context
- * @returns {Promise<{ status: 'success'|'failed'|'cancelled', results: Array }>}
+ * @param {{ resume?: { steps, taken, results }, decisions?: Object<nodeId, Object> }} [options]
+ *   resume: a waiting run's `state`; decisions: per approval step, its
+ *   decision ({ decision: approved|rejected|expired, by, at, note })
+ * @returns {Promise<{ status: 'success'|'failed'|'cancelled'|'waiting', results: Array, state?, waiting? }>}
  */
-async function run(automation, context = {}) {
+async function run(automation, context = {}, { resume, decisions = {} } = {}) {
   const { graph, errors } = validate(automation.elements);
   if (errors.length) throw new Error(`The workflow can't run: ${errors.join('; ')}`);
 
-  const ctx = { ...context, automation: { id: automation.id, name: automation.name }, steps: {} };
-  const taken = new Set(); // edge ids whose target may run
+  const ctx = { ...context, automation: { id: automation.id, name: automation.name }, steps: { ...(resume?.steps || {}) }, decisions };
+  const takenIds = new Set(resume?.taken || []); // edge ids whose target may run
+  const taken = { has: (e) => takenIds.has(edgeKey(e)), add: (e) => takenIds.add(edgeKey(e)) };
+  const earlier = new Map((resume?.results || []).filter((r) => FINISHED.has(r.status)).map((r) => [r.nodeId, r]));
   const results = [];
-  let failed = false;
+  const waiting = [];
   let cancelled = false;
 
   for (const node of graph.order) {
     const base = { nodeId: node.id, label: nodeLabel(node), type: nodeKey(node) };
+    if (earlier.has(node.id)) {
+      results.push(earlier.get(node.id));
+      continue;
+    }
     const reached = node === graph.trigger || graph.edges.some((e) => e.target === node.id && taken.has(e));
     if (!reached) {
       results.push({ ...base, status: 'skipped' });
@@ -133,7 +162,8 @@ async function run(automation, context = {}) {
         const branch = result ? 'true' : 'false';
         // An unlabelled connection out of a condition counts as its 'true' output.
         out.filter((e) => (e.sourceHandle || 'true') === branch).forEach((e) => taken.add(e));
-        results.push({ ...base, status: 'ok', result: branch });
+        const detail = def.detail?.(ctx, config, { nodeId: node.id });
+        results.push({ ...base, status: 'ok', result: branch, ...(detail ? { detail } : {}) });
       } else {
         out.forEach((e) => taken.add(e));
         results.push({ ...base, status: 'ok', result });
@@ -145,13 +175,19 @@ async function run(automation, context = {}) {
         results.push({ ...base, status: 'held', reason: error.message });
         continue;
       }
-      failed = true;
+      if (error instanceof StepWaiting) {
+        results.push({ ...base, status: 'waiting', reason: error.request.message });
+        waiting.push({ nodeId: node.id, label: base.label, ...error.request });
+        continue;
+      }
       results.push({ ...base, status: 'failed', error: error.message });
       if (config.continueOnError) out.forEach((e) => taken.add(e));
     }
   }
 
-  return { status: cancelled ? 'cancelled' : failed ? 'failed' : 'success', results };
+  const status = statusOf(results);
+  if (status !== 'waiting') return { status, results };
+  return { status, results, waiting, state: { steps: ctx.steps, taken: [...takenIds], results } };
 }
 
 module.exports = { validate, run };
