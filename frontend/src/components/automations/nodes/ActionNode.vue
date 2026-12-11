@@ -54,7 +54,8 @@ const nodeLabel = computed(() => {
     'http-request': 'HTTP Request',
     'run-discovery': 'Run Discovery',
     'ai-analyze': 'AI Analyze',
-    'ai-investigate': 'AI Investigate'
+    'ai-investigate': 'AI Investigate',
+    'ai-carry-out': 'Carry Out Proposals'
   }
   
   return actionTypes[props.data.actionType] || 'Action'
@@ -93,6 +94,8 @@ const nodeSubtitle = computed(() => {
     case 'ai-analyze':
     case 'ai-investigate':
       return props.data.config.outputKey ? `Answer: ${props.data.config.outputKey}` : 'Name the answer'
+    case 'ai-carry-out':
+      return props.data.config.step ? `Proposals of ${props.data.config.step}` : 'Pick the AI step'
     default:
       return 'Configure action'
   }
@@ -129,6 +132,8 @@ const nodeDescription = computed(() => {
     case 'ai-analyze':
     case 'ai-investigate':
       return props.data.config.prompt || ''
+    case 'ai-carry-out':
+      return 'Runs the proposed actions a person approved'
     default:
       return ''
   }
@@ -151,7 +156,8 @@ const nodeIcon = computed(() => {
     'http-request': 'mdi-web',
     'run-discovery': 'mdi-radar',
     'ai-analyze': 'mdi-creation',
-    'ai-investigate': 'mdi-magnify-scan'
+    'ai-investigate': 'mdi-magnify-scan',
+    'ai-carry-out': 'mdi-check-decagram'
   }
   
   return actionIcons[props.data.actionType] || 'mdi-cog'

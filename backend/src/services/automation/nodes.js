@@ -61,6 +61,8 @@ const STRING_OPERATORS = ['=', '!=', 'contains'];
 const RANKED_OPERATORS = ['=', '!=', '>=', '<='];
 // Step Output fields compared by rank rather than as text.
 const RANKED_FIELDS = { severity: SEVERITIES, confidence: AI_ANALYSIS.CONFIDENCE };
+// Step Output fields compared as whole numbers (with the ranked operators).
+const NUMBER_FIELDS = ['proposalCount'];
 const SEVERITY_OPERATORS = ['=', '>=', '<='];
 
 const severityRank = (s) => SEVERITIES.indexOf(s);
@@ -503,6 +505,16 @@ const NODES = {
     run: (ctx, config, step) => require('../ai/investigate').run(ctx, config, step),
   },
 
+  // Carry out what an earlier AI step proposed (services/ai/actions.js).
+  // Saved only behind the approved output of a User Approval that follows
+  // that step (engine.js validateGates); `gated` names the step it guards.
+  'action:ai-carry-out': {
+    validate: (config) => require('../ai/actions').validateCarryOut(config),
+    reads: (config) => config.step,
+    gated: (config) => config.step,
+    run: (ctx, config, step) => require('../ai/actions').carryOut(ctx, config, step),
+  },
+
   // Branch on an earlier step's answer (an AI Analyze or AI Investigate
   // step's severity, label, confidence or summary).
   'condition:step-output': {
@@ -511,7 +523,10 @@ const NODES = {
       if (config.field && !AI_ANALYSIS.FIELDS.includes(config.field)) errors.push(`field must be one of ${AI_ANALYSIS.FIELDS.join(', ')}`);
       const ranked = RANKED_FIELDS[config.field];
       const operator = config.operator || '=';
-      if (ranked) {
+      if (NUMBER_FIELDS.includes(config.field)) {
+        if (!RANKED_OPERATORS.includes(operator)) errors.push(`operator must be one of ${RANKED_OPERATORS.join(', ')}`);
+        if (!/^\d+$/.test(String(config.value ?? ''))) errors.push('value must be a whole number');
+      } else if (ranked) {
         if (!RANKED_OPERATORS.includes(operator)) errors.push(`operator must be one of ${RANKED_OPERATORS.join(', ')}`);
         if (!ranked.includes(config.value)) errors.push(`value must be one of ${ranked.join(', ')}`);
       } else if (!STRING_OPERATORS.includes(operator)) errors.push(`operator must be one of ${STRING_OPERATORS.join(', ')}`);
@@ -523,6 +538,16 @@ const NODES = {
       if (!answer) throw new Error(`Step "${config.step}" has no answer in this run`);
       const ranked = RANKED_FIELDS[config.field];
       const operator = config.operator || '=';
+      if (NUMBER_FIELDS.includes(config.field)) {
+        const actual = Number(answer[config.field] ?? 0);
+        const expected = Number(config.value);
+        switch (operator) {
+          case '!=': return actual !== expected;
+          case '>=': return actual >= expected;
+          case '<=': return actual <= expected;
+          default: return actual === expected;
+        }
+      }
       if (ranked) {
         const diff = ranked.indexOf(answer[config.field]) - ranked.indexOf(config.value);
         if (ranked.indexOf(answer[config.field]) < 0) return false;

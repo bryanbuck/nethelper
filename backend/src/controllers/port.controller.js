@@ -3,9 +3,8 @@
  * port notes, read-now, and the fleet-wide client/note search.
  */
 const portView = require('../services/ports/port-view.service');
-const portClientService = require('../services/ports/port-client.service');
 const portClientConfig = require('../services/ports/port-client-config.service');
-const { getQueue } = require('../config/bull');
+const { queueReadNow } = require('../services/ports/read-now');
 
 const { PortError } = portView;
 
@@ -54,26 +53,8 @@ class PortController {
   /** Queue a client read of this switch now (202). One manual read at a time per switch. */
   async readNow(req, res, next) {
     try {
-      const device = await portView.loadDevice(req.params.deviceId);
-      if (!portClientService.collection.enabled) {
-        const where = portClientService.collection.reason === 'server' ? 'on the server (PORT_CLIENTS_ENABLED)' : 'in Settings';
-        return res.status(400).json({ success: false, error: `Client collection is turned off ${where}` });
-      }
-      const plan = await portView.sourcePlan(device);
-      if (!plan.supported) {
-        return res.status(400).json({ success: false, error: `NetHelper can't read connected devices from ${plan.platform || 'this'} switches yet` });
-      }
-      if (!plan.sources.some((s) => s.ready)) {
-        const why = [...new Set(plan.sources.map((s) => s.note).filter(Boolean))].join('; ');
-        return res.status(400).json({ success: false, error: `This switch can't be read: ${why}` });
-      }
-      const queue = getQueue('portClients');
-      const pending = [...await queue.getActive(), ...await queue.getWaiting()];
-      const busy = pending.some((job) => job.name === 'collect' && !job.opts?.repeat
-        && (job.data?.deviceIds || []).includes(req.params.deviceId));
-      if (busy) return res.status(409).json({ success: false, error: 'A read of this switch is already queued' });
-      const job = await queue.add('collect', { deviceIds: [req.params.deviceId], triggeredBy: req.user.id }, { attempts: 1 });
-      return res.status(202).json({ success: true, data: { jobId: job.id } });
+      const { jobId } = await queueReadNow(req.params.deviceId, { triggeredBy: req.user.id });
+      return res.status(202).json({ success: true, data: { jobId } });
     } catch (error) {
       return fail(res, next, error);
     }

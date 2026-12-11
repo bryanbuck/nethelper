@@ -361,7 +361,7 @@
               <v-select
                 v-model="nodeConfig.config.operator"
                 label="Operator"
-                :items="stepOutputField?.ranked ? RANKED_OPERATORS : TEXT_OPERATORS"
+                :items="stepOutputField?.ranked || stepOutputField?.number ? RANKED_OPERATORS : TEXT_OPERATORS"
                 variant="outlined"
                 :rules="[rules.required]"
               />
@@ -372,6 +372,15 @@
                 :items="stepOutputField.ranked"
                 variant="outlined"
                 :rules="[rules.required]"
+              />
+              <v-text-field
+                v-else-if="stepOutputField?.number"
+                v-model="nodeConfig.config.value"
+                label="Value"
+                type="number"
+                min="0"
+                variant="outlined"
+                :rules="[rules.wholeNumber]"
               />
               <v-text-field
                 v-else
@@ -673,6 +682,39 @@
               </p>
             </div>
 
+            <!-- Carry Out Proposals: what an AI step proposed, after a person approved it -->
+            <div v-if="nodeConfig.actionType === 'ai-carry-out'">
+              <v-alert type="info" variant="tonal" density="compact" class="mb-4">
+                Runs the actions an earlier AI step proposed. It must sit on the approved (green) output
+                of a User Approval step that comes after that AI step, on every path; NetHelper refuses
+                to save it anywhere else. Put <code v-text="'{{steps.' + (nodeConfig.config.step || 'name') + '.proposals}}'" />
+                in the approval's question so the approver sees what will run.
+              </v-alert>
+              <v-combobox
+                v-model="nodeConfig.config.step"
+                label="AI step's answer name"
+                :items="proposingStepKeys"
+                variant="outlined"
+                :rules="[rules.required]"
+                :hint="proposingStepKeys.length ? 'An AI step whose “May propose” lists actions' : 'Set “May propose” on an AI step first'"
+                persistent-hint
+                class="mb-4"
+              />
+              <v-select
+                v-model="nodeConfig.config.actions"
+                label="Only these actions (optional)"
+                :items="AI_ACTIONS"
+                item-title="title"
+                item-value="value"
+                variant="outlined"
+                multiple
+                chips
+                closable-chips
+                hint="Empty: every action the AI step may propose"
+                persistent-hint
+              />
+            </div>
+
             <!-- AI Analyze / AI Investigate Actions: the model answers; later steps use the answer -->
             <div v-if="isAiStep">
               <v-alert v-if="nodeConfig.actionType === 'ai-analyze'" type="info" variant="tonal" density="compact" class="mb-4">
@@ -778,6 +820,20 @@
                   class="ai-field"
                 />
               </div>
+              <v-select
+                v-model="nodeConfig.config.proposals"
+                label="May propose (optional)"
+                :items="AI_ACTIONS"
+                item-title="title"
+                item-value="value"
+                variant="outlined"
+                multiple
+                chips
+                closable-chips
+                :hint="`Up to ${AI_MAX_PROPOSALS} of these, in {{steps.${nodeConfig.config.outputKey || 'name'}.proposals}}. Nothing runs until a Carry Out Proposals step after a User Approval`"
+                persistent-hint
+                class="mt-2"
+              />
               <div v-if="nodeConfig.actionType === 'ai-investigate'" class="d-flex flex-wrap ga-2 mt-2">
                 <v-text-field
                   v-model.number="nodeConfig.config.maxTurns"
@@ -987,6 +1043,8 @@ import {
   AI_MODEL_TIERS,
   OUTPUT_KEY_PATTERN,
   STEP_OUTPUT_FIELDS,
+  AI_ACTIONS,
+  AI_MAX_PROPOSALS,
   RANKED_OPERATORS,
   TEXT_OPERATORS
 } from '@/models/ai'
@@ -1090,7 +1148,8 @@ const actionTypes = markRunnable('action', [
   { title: 'Run Script', value: 'run-script' },
   { title: 'HTTP Request', value: 'http-request' },
   { title: 'AI Analyze', value: 'ai-analyze' },
-  { title: 'AI Investigate', value: 'ai-investigate' }
+  { title: 'AI Investigate', value: 'ai-investigate' },
+  { title: 'Carry Out Proposals (AI)', value: 'ai-carry-out' }
 ])
 
 // Slack, Teams and webhooks go through a Notification Channel. The old
@@ -1121,6 +1180,11 @@ const aiStepKeys = computed(() => [...new Set(props.nodes
   .filter((n) => AI_STEP_TYPES.includes(n.data?.actionType) && n.data.config?.outputKey)
   .map((n) => n.data.config.outputKey))])
 
+// AI steps that may propose actions (for Carry Out Proposals)
+const proposingStepKeys = computed(() => [...new Set(props.nodes
+  .filter((n) => AI_STEP_TYPES.includes(n.data?.actionType) && n.data.config?.outputKey && n.data.config?.proposals?.length)
+  .map((n) => n.data.config.outputKey))])
+
 const stepOutputField = computed(() => STEP_OUTPUT_FIELDS.find((f) => f.value === nodeConfig.value.config?.field))
 
 // A ranked field (severity, confidence) takes a value from its list and a rank operator
@@ -1128,6 +1192,12 @@ function onStepFieldChange() {
   const config = nodeConfig.value.config
   const ranked = stepOutputField.value?.ranked
   if (ranked && !ranked.includes(config.value)) config.value = ranked[1] ?? ranked[0]
+  const number = stepOutputField.value?.number
+  if (number) {
+    if (!/^\d+$/.test(String(config.value ?? ''))) config.value = '1'
+    if (!RANKED_OPERATORS.some((o) => o.value === config.operator)) config.operator = '>='
+    return
+  }
   if (!ranked && typeof config.value !== 'string') config.value = ''
   const operators = ranked ? RANKED_OPERATORS : TEXT_OPERATORS
   if (!operators.some((o) => o.value === config.operator)) config.operator = '='
@@ -1302,6 +1372,7 @@ const rules = {
   // A whole number in [min, max]; empty means the default.
   range: ([min, max]) => value => (value === '' || value == null || (Number.isInteger(Number(value)) && value >= min && value <= max))
     || `A whole number from ${min} to ${max}`,
+  wholeNumber: value => /^\d+$/.test(String(value ?? '')) || 'A whole number',
   approvalMessage: value => String(value || '').length <= APPROVAL.MAX_MESSAGE_CHARS || `At most ${APPROVAL.MAX_MESSAGE_CHARS} characters`,
   cooldown: value => (value === '' || value == null || (Number.isInteger(Number(value)) && value >= 0 && value <= AI_ANALYSIS.MAX_COOLDOWN_MINUTES))
     || `0 to ${AI_ANALYSIS.MAX_COOLDOWN_MINUTES}`,
@@ -1354,6 +1425,10 @@ function applyDefaults() {
     config.maxTurns ??= AI_INVESTIGATION.DEFAULT_TURNS
     config.maxRunTokens ??= AI_INVESTIGATION.DEFAULT_RUN_TOKENS
     config.timeoutMinutes ??= AI_INVESTIGATION.DEFAULT_TIMEOUT_MINUTES
+  }
+  if (nodeConfig.value.actionType === 'ai-carry-out') {
+    if (!Array.isArray(config.actions)) config.actions = []
+    if (!config.step && proposingStepKeys.value.length === 1) config.step = proposingStepKeys.value[0]
   }
   if (nodeConfig.value.conditionType === 'user-approval') {
     delete config.approver // the old placeholder form's field

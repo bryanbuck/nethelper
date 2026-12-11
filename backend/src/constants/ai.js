@@ -104,7 +104,24 @@ const AI_ANALYSIS = {
   DEFAULT_COOLDOWN_MINUTES: 15,
   MAX_COOLDOWN_MINUTES: 1440,
   // Fields a Step Output condition can test.
-  FIELDS: ['severity', 'label', 'confidence', 'summary'],
+  FIELDS: ['severity', 'label', 'confidence', 'summary', 'proposalCount'],
+};
+
+// Actions an AI step may propose (ROADMAP item 25 phase 4b,
+// services/ai/actions.js). A proposal does nothing by itself: a Carry Out
+// Proposals step runs it, and only on the approved branch of a User
+// Approval step that comes after the AI step. All are NetHelper-side
+// operations an operator can do by hand; nothing writes to a device or a
+// cloud. `target` is what the model names: a device, or an alert by id.
+const AI_ACTIONS = {
+  ACTIONS: {
+    'acknowledge-alert': { target: 'alert', title: 'Acknowledge an alert' },
+    'read-ports': { target: 'device', title: 'Read a switch\'s connected devices now' },
+    backup: { target: 'device', title: 'Back up a device\'s configuration now' },
+  },
+  MAX_PROPOSALS: 3,
+  MAX_REASON_CHARS: 300,
+  MAX_TARGET_CHARS: 200,
 };
 
 // The AI Investigate step (services/ai/investigate.js): a bounded loop in
@@ -146,4 +163,5 @@ module.exports = {
   AI_HISTORY_RANGES,
   AI_ANALYSIS,
   AI_INVESTIGATION,
+  AI_ACTIONS,
 };

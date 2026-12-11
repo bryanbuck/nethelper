@@ -64,6 +64,41 @@ function validateOutputs(graph, errors) {
     if (!producer) errors.push(`"${nodeLabel(node)}" reads "${key}", which no step in this workflow answers`);
     else if (!ancestors(node.id).has(producer.id)) errors.push(`"${nodeLabel(node)}" reads "${key}" but does not come after "${nodeLabel(producer)}"`);
   }
+  validateGates(graph, producers, ancestors, errors);
+}
+
+/**
+ * A step that acts on an AI step's proposals (def.gated(config) → the AI
+ * step's answer name) runs only behind a person's approval: every path from
+ * the trigger to it must pass the approved (true) output of an enabled User
+ * Approval step, without continueOnError, that comes after that AI step.
+ * Checked by cutting those outputs and looking for any path still left.
+ */
+function validateGates(graph, producers, ancestors, errors) {
+  for (const node of graph.nodes.filter(isEnabled)) {
+    const key = NODES[nodeKey(node)]?.gated?.(node.data.config || {});
+    if (!key || !producers.has(key) || !graph.trigger) continue;
+    const producer = producers.get(key);
+    const gates = new Set(graph.nodes
+      .filter((n) => isEnabled(n) && nodeKey(n) === 'condition:user-approval' && !n.data.config?.continueOnError
+        && ancestors(n.id).has(producer.id))
+      .map((n) => n.id));
+    const open = graph.edges.filter((e) => !(gates.has(e.source) && (e.sourceHandle || 'true') === 'true'));
+    const reached = new Set([graph.trigger.id]);
+    const queue = [graph.trigger.id];
+    while (queue.length) {
+      const id = queue.shift();
+      for (const e of open) {
+        if (e.source === id && !reached.has(e.target)) {
+          reached.add(e.target);
+          queue.push(e.target);
+        }
+      }
+    }
+    if (reached.has(node.id)) {
+      errors.push(`"${nodeLabel(node)}" must come after the approved output of a User Approval step that follows "${nodeLabel(producer)}", on every path`);
+    }
+  }
 }
 
 /**
