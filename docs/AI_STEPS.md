@@ -77,6 +77,19 @@ An investigation makes several model calls. Each one counts against the daily an
 
 To branch on the answer, add a **Condition**, choose **Step Output**, and pick the answer name, a field and a value. Severity and confidence compare by rank ("at least warning"); label and summary compare as text.
 
+## Ask a person before acting (User Approval)
+
+An AI answer should not be the only thing between an alert and an action. Put a **User Approval** step in between. Add a **Condition** and choose **User Approval**:
+
+- **What to ask**: the question, with placeholders. For example, `Restart the uplink on {{device.name}}? {{steps.probe.summary}}`.
+- **Who may decide**: an operator or admin, or an admin only.
+- **Wait up to**: 15 minutes to 7 days, 1 day by default.
+- **Tell a channel** (optional): a Notification Channel gets the question with a link to the run.
+
+The run stops at the step with the status **Waiting for approval**. Other branches of the workflow carry on. Operators and admins with NetHelper open see "Approval needed" in the status bar. In **Run History** the run shows the question with **Approve** and **Reject** buttons and an optional note. The green output is taken when someone approves, and the red one when they reject or nobody decides in time. The run goes on with the workflow as it was when it paused, even if someone edits it meanwhile. If the automation is disabled while it waits, the run fails instead. Cancelling a waiting run cancels its question. Each decision is in the audit log with who made it and their note.
+
+> **Status:** on `feat/ai-analyze` with the AI steps (ROADMAP item 25, phase 4a). Not tried in a browser yet.
+
 ## Spending and limits
 
 Every model call passes, in order (an AI Investigate step checks again before each of its calls):

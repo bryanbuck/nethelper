@@ -4,7 +4,7 @@ import executionsService from '@/services/executions.service'
 
 /**
  * Automation run history, owned by the server. Socket events
- * (automation:started / automation:completed) patch loaded rows; a run not
+ * (automation:started / waiting / resumed / completed) patch loaded rows; a run not
  * on the current page marks the list stale so the view can refetch.
  */
 export const useExecutionsStore = defineStore('executions', () => {
@@ -12,6 +12,8 @@ export const useExecutionsStore = defineStore('executions', () => {
   const total = ref(0)
   const loading = ref(false)
   const staleAt = ref(0)
+  // Bumped by automation:approval, so views showing approvals reload them
+  const approvalsAt = ref(0)
 
   async function fetch(query = {}) {
     loading.value = true
@@ -53,5 +55,18 @@ export const useExecutionsStore = defineStore('executions', () => {
     if (!patchRow(executionId, patch)) staleAt.value = Date.now()
   }
 
-  return { items, total, loading, staleAt, fetch, fetchOne, cancel, handleStarted, handleCompleted }
+  // Paused at a User Approval step, or going on after the decision
+  function handleWaiting({ executionId }) {
+    if (!patchRow(executionId, { status: 'waiting' })) staleAt.value = Date.now()
+  }
+
+  function handleResumed({ executionId }) {
+    if (!patchRow(executionId, { status: 'running' })) staleAt.value = Date.now()
+  }
+
+  function handleApproval() {
+    approvalsAt.value = Date.now()
+  }
+
+  return { items, total, loading, staleAt, approvalsAt, fetch, fetchOne, cancel, handleStarted, handleCompleted, handleWaiting, handleResumed, handleApproval }
 })

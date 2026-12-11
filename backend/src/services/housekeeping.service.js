@@ -11,6 +11,9 @@
  *    can reach it.
  *  - Failed backups. Schedule retention only counts successes; a failed row
  *    has no file, and they add up on a fleet with a few unreachable devices.
+ *  - User Approval waits whose expiry job was lost (Redis flushed): an
+ *    approval still pending past its expiry counts as expired, and its run
+ *    goes on down the "not approved" branch.
  *  - Discovery scans and their hosts, which were only ever deleted by hand.
  *    The newest finished scan is kept whatever its age (the address lookup
  *    and the Network Map read it).
@@ -155,6 +158,7 @@ class HousekeepingService {
       // Before the daily rows it reads are pruned.
       monthlySummary: () => reports.saveMonth(now),
       statusHistory: () => statusRecorder.prune(now),
+      approvals: async () => ({ expired: await require('./automation/approvals').expireOverdue() }),
     };
     for (const [name, step] of Object.entries(steps)) {
       try {
@@ -171,6 +175,7 @@ class HousekeepingService {
     if (stuck) logger.info(`housekeeping: marked ${stuck} unfinished item(s) as failed (${i.backups} backup, ${i.scopes} scope backup, ${i.runs} run, ${i.scans} scan)`);
     const pruned = (f.backups || 0) + (f.scopes || 0) + (d.scans || 0) + (a.toolCalls || 0) + (p.pingHours || 0) + (s.systemHours || 0) + (c.checkEvents || 0) + (h.checkHours || 0) + (t.statusDays || 0);
     if (pruned) logger.info(`housekeeping: deleted ${f.backups || 0} failed backup(s), ${f.scopes || 0} failed scope backup(s), ${d.scans || 0} discovery scan(s), ${a.toolCalls || 0} tool-call audit row(s), ${p.pingHours || 0} hourly ping row(s), ${s.systemHours || 0} hourly system row(s), ${c.checkEvents || 0} check event(s), ${h.checkHours || 0} hourly check row(s), ${t.statusDays || 0} daily status row(s)`);
+    if (result.approvals?.expired) logger.info(`housekeeping: expired ${result.approvals.expired} overdue approval(s)`);
     this.lastRun = { at: now.toISOString(), ...result };
     return result;
   }
