@@ -79,6 +79,7 @@ enum AutomationPriority {
 enum ExecutionStatus {
   pending
   running
+  waiting // paused at a User Approval step (AutomationApproval)
   success
   failed
   cancelled
@@ -140,6 +141,7 @@ model User {
 
   automations          Automation[]
   executions           Execution[]
+  approvalDecisions    AutomationApproval[]  @relation("ApprovalDecisions")
   apiCredentials       ApiCredential[]
   arubaCentralConfigs  ArubaCentralConfig[]
   cloudIntegrations    CloudIntegration[]
@@ -452,6 +454,7 @@ model Automation {
 
   schedules          Schedule[]
   executions         Execution[]
+  approvals          AutomationApproval[]
   deviceGroups       DeviceGroup[]
   acknowledgedAlerts Alert[]
 }
@@ -474,22 +477,23 @@ model Schedule {
 }
 
 model Execution {
-  id           String          @id @default(uuid())
-  automation   Automation      @relation(fields: [automationId], references: [id], onDelete: Cascade)
+  id           String               @id @default(uuid())
+  automation   Automation           @relation(fields: [automationId], references: [id], onDelete: Cascade)
   automationId String
-  device       Device?         @relation(fields: [deviceId], references: [id], onDelete: SetNull)
+  device       Device?              @relation(fields: [deviceId], references: [id], onDelete: SetNull)
   deviceId     String?
-  status       ExecutionStatus @default(pending)
+  status       ExecutionStatus      @default(pending)
   startedAt    DateTime?
   completedAt  DateTime?
   duration     Int? // Duration in milliseconds
   output       Json?
   error        String?
   trigger      String? // manual | schedule | alert:opened | alert:resolved | config-change
-  triggeredBy  User?           @relation(fields: [userId], references: [id], onDelete: SetNull)
+  triggeredBy  User?                @relation(fields: [userId], references: [id], onDelete: SetNull)
   userId       String?
-  createdAt    DateTime        @default(now())
-  updatedAt    DateTime        @updatedAt
+  approvals    AutomationApproval[]
+  createdAt    DateTime             @default(now())
+  updatedAt    DateTime             @updatedAt
 
   @@index([automationId])
   @@index([deviceId])
@@ -524,6 +528,36 @@ model ApiToken {
   updatedAt   DateTime  @updatedAt
 
   @@index([userId])
+}
+
+// A run paused at a User Approval step (ROADMAP item 25 phase 4,
+// services/automation/approvals.js). `state` is what the engine needs to go
+// on (step answers, connections taken, results so far, the alert and config
+// change, a snapshot of the graph as it ran) and is never returned by the
+// API: the snapshot can hold encrypted header values. The device comes from
+// the execution on resume, so a device merge needs nothing here.
+model AutomationApproval {
+  id           String     @id @default(uuid())
+  execution    Execution  @relation(fields: [executionId], references: [id], onDelete: Cascade)
+  executionId  String
+  automation   Automation @relation(fields: [automationId], references: [id], onDelete: Cascade)
+  automationId String
+  nodeId       String
+  label        String
+  message      String     @db.Text
+  minRole      String     @default("operator") // operator | admin
+  status       String     @default("pending") // pending | approved | rejected | expired | cancelled
+  requestedAt  DateTime   @default(now())
+  expiresAt    DateTime
+  decidedAt    DateTime?
+  decidedBy    User?      @relation("ApprovalDecisions", fields: [decidedById], references: [id], onDelete: SetNull)
+  decidedById  String?
+  note         String?    @db.Text
+  state        Json
+
+  @@unique([executionId, nodeId])
+  @@index([status, expiresAt])
+  @@index([automationId])
 }
 
 model AuditLog {

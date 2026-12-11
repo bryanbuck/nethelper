@@ -3117,6 +3117,116 @@
           "response": []
         },
         {
+          "name": "GET /executions/approvals",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/executions/approvals",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "executions",
+                "approvals"
+              ],
+              "query": [
+                {
+                  "key": "status",
+                  "value": "",
+                  "disabled": true
+                },
+                {
+                  "key": "executionId",
+                  "value": "",
+                  "disabled": true
+                },
+                {
+                  "key": "automationId",
+                  "value": "",
+                  "disabled": true
+                },
+                {
+                  "key": "limit",
+                  "value": "",
+                  "disabled": true
+                }
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "POST /executions/approvals/:approvalId/approve",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/executions/approvals/:approvalId/approve",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "executions",
+                "approvals",
+                ":approvalId",
+                "approve"
+              ],
+              "variable": [
+                {
+                  "key": "approvalId",
+                  "value": ""
+                }
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"note\": \"<string>\"\n}"
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "POST /executions/approvals/:approvalId/reject",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/executions/approvals/:approvalId/reject",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "executions",
+                "approvals",
+                ":approvalId",
+                "reject"
+              ],
+              "variable": [
+                {
+                  "key": "approvalId",
+                  "value": ""
+                }
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"note\": \"<string>\"\n}"
+            }
+          },
+          "response": []
+        },
+        {
           "name": "GET /executions/:id",
           "request": {
             "method": "GET",

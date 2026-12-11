@@ -24,6 +24,25 @@ class ExecutionsService {
     }
   }
 
+  // User Approval steps: { status?, executionId?, automationId? } → rows with canDecide
+  async approvals(params = {}) {
+    try {
+      const response = await api.get('/executions/approvals', { params })
+      return response.data.data
+    } catch (error) {
+      throw handleApiError(error, 'loading approvals')
+    }
+  }
+
+  async decide(approvalId, decision, note) {
+    try {
+      const response = await api.post(`/executions/approvals/${approvalId}/${decision === 'approved' ? 'approve' : 'reject'}`, { note: note || null })
+      return response.data.data
+    } catch (error) {
+      throw handleApiError(error, 'recording the decision')
+    }
+  }
+
   async cancel(id) {
     try {
       const response = await api.patch(`/executions/${id}/cancel`)

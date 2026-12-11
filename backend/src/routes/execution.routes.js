@@ -1,5 +1,5 @@
 const express = require('express');
-const { query, validationResult } = require('express-validator');
+const { query, body, validationResult } = require('express-validator');
 const { getPrisma } = require('../config/database');
 const { authenticate, authorize } = require('../middleware/auth.middleware');
 const logger = require('../utils/logger');
@@ -13,7 +13,7 @@ router.use(authenticate);
 router.get('/', [
   query('page').optional().isInt({ min: 1 }).toInt(),
   query('limit').optional().isInt({ min: 1, max: 100 }).toInt(),
-  query('status').optional().isIn(['pending', 'running', 'success', 'failed', 'cancelled']),
+  query('status').optional().isIn(['pending', 'running', 'waiting', 'success', 'failed', 'cancelled']),
   query('automationId').optional().isUUID(),
   query('deviceId').optional().isUUID(),
   query('trigger').optional().isIn(['manual', 'schedule', 'alert', 'config-change']),
@@ -105,6 +105,45 @@ router.get('/', [
   }
 });
 
+// User Approval steps (services/automation/approvals.js). Every role sees
+// them, like run history; operators and admins decide (an admin when the
+// step asks for one).
+router.get('/approvals', [
+  query('status').optional().isIn(['pending', 'approved', 'rejected', 'expired', 'cancelled']),
+  query('executionId').optional().isUUID(),
+  query('automationId').optional().isUUID(),
+  query('limit').optional().isInt({ min: 1, max: 200 }).toInt(),
+], async (req, res) => {
+  const errors = validationResult(req);
+  if (!errors.isEmpty()) return res.status(400).json({ success: false, errors: errors.array() });
+  try {
+    const approvals = require('../services/automation/approvals');
+    const rows = await approvals.list(req.query);
+    res.json({ success: true, data: rows.map((row) => ({ ...row, canDecide: row.status === 'pending' && approvals.mayDecide(req.user, row.minRole) })) });
+  } catch (error) {
+    logger.error('List approvals error:', error);
+    res.status(500).json({ success: false, error: 'Failed to list approvals' });
+  }
+});
+
+const decideRoute = (decision) => [authorize('admin', 'operator'), [
+  body('note').optional({ nullable: true }).isString().isLength({ max: 1000 }),
+], async (req, res) => {
+  const errors = validationResult(req);
+  if (!errors.isEmpty()) return res.status(400).json({ success: false, errors: errors.array() });
+  try {
+    const approvals = require('../services/automation/approvals');
+    const approval = await approvals.decide(req.params.approvalId, { decision, user: req.user, note: req.body?.note });
+    res.json({ success: true, data: approval });
+  } catch (error) {
+    if (error.status) return res.status(error.status).json({ success: false, error: error.message });
+    logger.error('Decide approval error:', error);
+    res.status(500).json({ success: false, error: 'Failed to record the decision' });
+  }
+}];
+router.post('/approvals/:approvalId/approve', ...decideRoute('approved'));
+router.post('/approvals/:approvalId/reject', ...decideRoute('rejected'));
+
 // Get execution by ID
 router.get('/:id', async (req, res) => {
   try {
@@ -179,14 +218,17 @@ router.patch('/:id/cancel', authorize('admin', 'operator'), async (req, res) => 
       });
     }
 
-    if (!['pending', 'running'].includes(execution.status)) {
+    if (!['pending', 'running', 'waiting'].includes(execution.status)) {
       return res.status(400).json({
         success: false,
         error: 'Execution cannot be cancelled',
       });
     }
 
-    const wasPending = execution.status === 'pending';
+    // A pending run never starts, and a waiting one never resumes, so this
+    // route reports their end; a running one reports its own.
+    const wasPending = execution.status === 'pending' || execution.status === 'waiting';
+    if (execution.status === 'waiting') await require('../services/automation/approvals').cancelForExecution(id);
 
     // Update execution status
     const updatedExecution = await prisma.execution.update({
@@ -302,7 +344,7 @@ router.get('/stats/summary', async (req, res) => {
 router.get('/automation/:automationId', [
   query('page').optional().isInt({ min: 1 }).toInt(),
   query('limit').optional().isInt({ min: 1, max: 100 }).toInt(),
-  query('status').optional().isIn(['pending', 'running', 'success', 'failed', 'cancelled']),
+  query('status').optional().isIn(['pending', 'running', 'waiting', 'success', 'failed', 'cancelled']),
 ], async (req, res) => {
   try {
     const errors = validationResult(req);
@@ -378,7 +420,7 @@ router.get('/automation/:automationId', [
 router.get('/device/:deviceId', [
   query('page').optional().isInt({ min: 1 }).toInt(),
   query('limit').optional().isInt({ min: 1, max: 100 }).toInt(),
-  query('status').optional().isIn(['pending', 'running', 'success', 'failed', 'cancelled']),
+  query('status').optional().isIn(['pending', 'running', 'waiting', 'success', 'failed', 'cancelled']),
 ], async (req, res) => {
   try {
     const errors = validationResult(req);

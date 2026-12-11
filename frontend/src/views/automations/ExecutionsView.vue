@@ -121,7 +121,7 @@
 
           <template #[`item.actions`]="{ item }">
             <v-btn
-              v-if="canEdit && ['pending', 'running'].includes(item.status)"
+              v-if="canEdit && ['pending', 'running', 'waiting'].includes(item.status)"
               icon="mdi-cancel"
               size="small"
               variant="text"
@@ -163,8 +163,53 @@
           <v-alert v-if="detail.error" type="error" variant="tonal" density="compact" class="mb-4">
             {{ detail.error }}
           </v-alert>
+          <!-- User Approval steps waiting on someone -->
+          <v-card
+            v-for="approval in openApprovals"
+            :key="approval.id"
+            variant="tonal"
+            color="warning"
+            class="mb-4"
+          >
+            <v-card-text>
+              <div class="text-subtitle-2 mb-1">
+                <v-icon size="small" class="mr-1">mdi-account-clock</v-icon>
+                {{ approval.label }}: approval needed
+              </div>
+              <p class="text-body-2 mb-2 approval-message">{{ approval.message }}</p>
+              <div class="text-caption mb-2">
+                {{ approval.minRole === 'admin' ? 'An admin decides' : 'An operator or admin decides' }}
+                · asked {{ formatDate(approval.requestedAt) }}
+                · without a decision by {{ formatDate(approval.expiresAt) }} the run takes the “not approved” branch
+              </div>
+              <template v-if="approval.canDecide">
+                <v-textarea
+                  v-model="approvalNotes[approval.id]"
+                  label="Note (optional)"
+                  variant="outlined"
+                  density="compact"
+                  rows="1"
+                  auto-grow
+                  counter="1000"
+                  hide-details="auto"
+                  class="mb-2"
+                />
+                <div class="d-flex flex-wrap ga-2">
+                  <v-btn color="success" variant="flat" prepend-icon="mdi-check" :loading="deciding === approval.id + 'approved'" :disabled="!!deciding" @click="decide(approval, 'approved')">
+                    Approve
+                  </v-btn>
+                  <v-btn color="error" variant="tonal" prepend-icon="mdi-close" :loading="deciding === approval.id + 'rejected'" :disabled="!!deciding" @click="decide(approval, 'rejected')">
+                    Reject
+                  </v-btn>
+                </div>
+              </template>
+              <div v-else class="text-caption">
+                {{ approval.minRole === 'admin' ? 'Only an admin can decide this one.' : 'An operator or admin can decide this one.' }}
+              </div>
+            </v-card-text>
+          </v-card>
           <div v-if="!steps.length" class="text-medium-emphasis">
-            {{ ['pending', 'running'].includes(detail.status) ? 'The run hasn\'t finished yet.' : 'No steps were recorded.' }}
+            {{ ['pending', 'running', 'waiting'].includes(detail.status) ? 'The run hasn\'t finished yet.' : 'No steps were recorded.' }}
           </div>
           <v-list v-else density="compact" class="py-0">
             <v-list-item v-for="step in steps" :key="step.nodeId" class="px-0">
@@ -199,13 +244,16 @@
                   Looked at: {{ toolTrailText(step.result.ai.tools) }}
                 </div>
               </div>
+              <v-list-item-subtitle v-else-if="step.detail?.decision" class="step-detail">
+                {{ decisionText(step.detail) }}
+              </v-list-item-subtitle>
               <v-list-item-subtitle v-else-if="step.result !== undefined" class="step-detail">
                 {{ describeResult(step.result) }}
               </v-list-item-subtitle>
             </v-list-item>
           </v-list>
         </v-card-text>
-        <v-card-actions v-if="canEdit && ['pending', 'running'].includes(detail.status)">
+        <v-card-actions v-if="canEdit && ['pending', 'running', 'waiting'].includes(detail.status)">
           <v-spacer />
           <v-btn color="warning" variant="tonal" prepend-icon="mdi-cancel" :loading="cancelling === detail.id" @click="cancelRun(detail)">
             Cancel run
@@ -221,6 +269,8 @@ import { ref, computed, watch, onMounted } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useExecutionsStore } from '@/stores/executions'
 import { aiRunText, toolTrailText } from '@/models/ai'
+import { APPROVAL_DECISIONS } from '@/models/automation-nodes'
+import executionsService from '@/services/executions.service'
 import { useAutomationsStore } from '@/stores/automations'
 import { useAuthStore } from '@/stores/auth'
 import { useNotificationsStore } from '@/stores/notifications'
@@ -307,12 +357,55 @@ function onTableOptions(options) {
 async function openDetail(item) {
   detail.value = item
   detailOpen.value = true
+  approvals.value = []
   try {
     detail.value = await store.fetchOne(item.id)
+    await loadApprovals()
   } catch (error) {
     notifications.showError(error.userMessage || error.message || 'Failed to load the run')
   }
 }
+
+// User Approval steps of the open run
+const approvals = ref([])
+const approvalNotes = ref({})
+const deciding = ref(null)
+const openApprovals = computed(() => approvals.value.filter((a) => a.status === 'pending'))
+
+async function loadApprovals() {
+  const id = detail.value?.id
+  if (!id) return
+  const hasApproval = detail.value.status === 'waiting' || steps.value.some((s) => s.type === 'condition:user-approval')
+  approvals.value = hasApproval ? await executionsService.approvals({ executionId: id }) : []
+}
+
+async function decide(approval, decision) {
+  deciding.value = approval.id + decision
+  try {
+    await executionsService.decide(approval.id, decision, approvalNotes.value[approval.id])
+    notifications.showSuccess(decision === 'approved' ? 'Approved: the run goes on' : 'Rejected: the run takes the “not approved” branch')
+    await loadApprovals()
+  } catch (error) {
+    notifications.showError(error.userMessage || error.message || 'Failed to record the decision')
+    await loadApprovals().catch(() => {})
+  } finally {
+    deciding.value = null
+  }
+}
+
+function decisionText(detailInfo) {
+  const meta = APPROVAL_DECISIONS[detailInfo.decision] || { title: detailInfo.decision }
+  const parts = [meta.title]
+  if (detailInfo.by) parts.push(`by ${detailInfo.by}`)
+  if (detailInfo.at) parts.push(formatDate(detailInfo.at))
+  if (detailInfo.note) parts.push(`“${detailInfo.note}”`)
+  return parts.join(' · ')
+}
+
+// A decision made elsewhere (another user, the expiry) refreshes the open run.
+watch(() => store.approvalsAt, () => {
+  if (detailOpen.value) loadApprovals().catch(() => {})
+})
 
 async function cancelRun(item) {
   cancelling.value = item.id
@@ -342,6 +435,8 @@ watch(() => store.items.find((r) => r.id === detail.value?.id)?.status, async (s
 
 onMounted(() => {
   if (!automationsStore.automations.length) automationsStore.fetchAutomations().catch(() => {})
+  // ?execution=<id>: from an approval notice (status bar or a channel's link)
+  if (route.query.execution) openDetail({ id: String(route.query.execution) })
 })
 
 function stepMeta(status) {
@@ -408,6 +503,9 @@ function timeAgo(value) {
   white-space: normal;
 }
 
+.approval-message {
+  white-space: pre-line;
+}
 .ai-report {
   white-space: pre-line;
 }

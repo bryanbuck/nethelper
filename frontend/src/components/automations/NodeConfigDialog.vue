@@ -386,22 +386,55 @@
               </p>
             </div>
 
-            <!-- User Approval Condition -->
+            <!-- User Approval Condition: the run waits for a person's decision -->
             <div v-if="nodeConfig.conditionType === 'user-approval'">
-              <v-select
-                v-model="nodeConfig.config.approver"
-                label="Approver"
-                :items="availableUsers"
-                variant="outlined"
-                required
-                :rules="[rules.required]"
-              />
-              <v-text-field
+              <v-alert type="info" variant="tonal" density="compact" class="mb-4">
+                The run stops here until someone approves or rejects it in Run History. Connect the
+                green output for approved and the red one for rejected or no decision in time. Put it
+                before any step an AI answer should not trigger on its own.
+              </v-alert>
+              <v-textarea
                 v-model="nodeConfig.config.message"
-                label="Approval Message"
+                label="What to ask"
                 variant="outlined"
-                multiline
                 rows="3"
+                auto-grow
+                :counter="APPROVAL.MAX_MESSAGE_CHARS"
+                :rules="[rules.approvalMessage]"
+                :hint="`Placeholders work here, e.g. {{device.name}} or an AI step's {{steps.<name>.summary}}. Empty: “Approve the next steps of …?”`"
+                persistent-hint
+                placeholder="Restart the uplink on {{device.name}}? {{steps.probe.summary}}"
+                class="mb-4"
+              />
+              <div class="d-flex flex-wrap ga-2">
+                <v-select
+                  v-model="nodeConfig.config.minRole"
+                  label="Who may decide"
+                  :items="APPROVAL_ROLES"
+                  variant="outlined"
+                  class="ai-field"
+                />
+                <v-select
+                  v-model="nodeConfig.config.timeoutMinutes"
+                  label="Wait up to"
+                  :items="APPROVAL_WAITS"
+                  variant="outlined"
+                  hint="Then the red output is taken"
+                  persistent-hint
+                  class="ai-field"
+                />
+              </div>
+              <v-select
+                v-model="nodeConfig.config.channelId"
+                label="Tell a channel (optional)"
+                :items="notificationChannels"
+                item-title="name"
+                item-value="id"
+                variant="outlined"
+                clearable
+                :hint="notificationChannels.length ? 'Sends the question with a link to the run; people with the app open also see it in the status bar' : channelHint"
+                persistent-hint
+                class="mt-2"
               />
             </div>
           </div>
@@ -940,7 +973,10 @@ import {
   HTTP_METHODS,
   HTTP_MAX_HEADERS,
   WEEKDAYS,
-  NOTIFICATION_CHANNEL_TYPES
+  NOTIFICATION_CHANNEL_TYPES,
+  APPROVAL,
+  APPROVAL_ROLES,
+  APPROVAL_WAITS
 } from '@/models/automation-nodes'
 import {
   AI_ANALYSIS,
@@ -1215,12 +1251,6 @@ async function loadTargetDevices() {
   }
 }
 
-const availableUsers = [
-  { title: 'Admin User', value: 'admin' },
-  { title: 'Network Manager', value: 'netmgr' },
-  { title: 'Operations Team', value: 'ops' }
-]
-
 // Validation rules
 const rules = {
   required: value => !!value || 'This field is required',
@@ -1272,6 +1302,7 @@ const rules = {
   // A whole number in [min, max]; empty means the default.
   range: ([min, max]) => value => (value === '' || value == null || (Number.isInteger(Number(value)) && value >= min && value <= max))
     || `A whole number from ${min} to ${max}`,
+  approvalMessage: value => String(value || '').length <= APPROVAL.MAX_MESSAGE_CHARS || `At most ${APPROVAL.MAX_MESSAGE_CHARS} characters`,
   cooldown: value => (value === '' || value == null || (Number.isInteger(Number(value)) && value >= 0 && value <= AI_ANALYSIS.MAX_COOLDOWN_MINUTES))
     || `0 to ${AI_ANALYSIS.MAX_COOLDOWN_MINUTES}`,
   subnets: value => {
@@ -1323,6 +1354,11 @@ function applyDefaults() {
     config.maxTurns ??= AI_INVESTIGATION.DEFAULT_TURNS
     config.maxRunTokens ??= AI_INVESTIGATION.DEFAULT_RUN_TOKENS
     config.timeoutMinutes ??= AI_INVESTIGATION.DEFAULT_TIMEOUT_MINUTES
+  }
+  if (nodeConfig.value.conditionType === 'user-approval') {
+    delete config.approver // the old placeholder form's field
+    config.minRole ||= 'operator'
+    config.timeoutMinutes ??= APPROVAL.DEFAULT_TIMEOUT_MINUTES
   }
   if (nodeConfig.value.conditionType === 'step-output') {
     config.field ||= 'severity'

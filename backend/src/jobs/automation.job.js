@@ -9,11 +9,17 @@
  *
  * Job 'scheduled': { scheduleId }, a cron tick of an automation's Schedule
  * trigger (services/automation/schedule.service.js), which queues the runs.
+ *
+ * A run that reaches a User Approval step ends this job as `waiting`
+ * (services/automation/approvals.js records what it waits for). Job
+ * 'resume': { executionId } goes on once a decision arrives, with the graph
+ * as it ran; job 'approval-expire': { approvalId } ends an unanswered wait.
  */
 
 const { getPrisma } = require('../config/database');
 const engine = require('../services/automation/engine');
 const scheduleService = require('../services/automation/schedule.service');
+const approvals = require('../services/automation/approvals');
 const logger = require('../utils/logger');
 
 function emit(event, payload) {
@@ -44,47 +50,120 @@ async function runAutomation({ automationId, executionId, deviceId, alertId, con
   }
 
   const startedAt = new Date();
-  const execution = executionId
+  const executionRow = executionId
     ? await prisma.execution.update({ where: { id: executionId }, data: { status: 'running', startedAt } })
     : await prisma.execution.create({
       data: { automationId, deviceId: device?.id || null, status: 'running', startedAt, trigger },
     });
+  emit('automation:started', { executionId: executionRow.id, automationId, automation: { id: automation.id, name: automation.name }, deviceId: device?.id || null, trigger });
+
+  return execute({
+    automation,
+    execution: { id: executionRow.id, startedAt, trigger },
+    device,
+    alert,
+    alertId,
+    configChange,
+    check: () => {
+      if (!automation.enabled) throw new Error('The automation is disabled');
+      if (alertId && !alert) throw new Error('The alert that triggered this run no longer exists');
+    },
+  });
+}
+
+/**
+ * Run the engine (a new pass, or a resumed one) and record the outcome: a
+ * finished run gets its status, duration and output; a waiting one keeps
+ * running time open and records its approvals.
+ */
+async function execute({ automation, execution, device, alert, alertId, configChange, check, resume }) {
+  const prisma = getPrisma();
   const shouldStop = async () => {
     const row = await prisma.execution.findUnique({ where: { id: execution.id }, select: { status: true } });
     return row?.status === 'cancelled';
   };
   const summary = { id: automation.id, name: automation.name };
-  emit('automation:started', { executionId: execution.id, automationId, automation: summary, deviceId: device?.id || null, trigger });
+  const trigger = execution.trigger;
 
   let status = 'failed';
   let output = null;
   let error = null;
+  let result = null;
   try {
-    if (!automation.enabled) throw new Error('The automation is disabled');
-    if (alertId && !alert) throw new Error('The alert that triggered this run no longer exists');
-    const result = await engine.run(automation, { device, alert, configChange, executionId: execution.id, shouldStop });
+    check();
+    result = await engine.run(automation, { device, alert, configChange, executionId: execution.id, shouldStop }, resume || {});
     status = result.status;
     output = { trigger, results: result.results };
-    if (status === 'failed') error = result.results.filter((r) => r.status === 'failed').map((r) => `${r.label}: ${r.error}`).join('; ');
+    const failures = result.results.filter((r) => r.status === 'failed');
+    if (failures.length) error = failures.map((r) => `${r.label}: ${r.error}`).join('; ');
   } catch (err) {
     error = err.message;
     output = { trigger, results: [] };
+    status = 'failed';
+  }
+
+  if (status === 'waiting') {
+    // Cancelled while this pass ran: the cancel route already closed the row.
+    const { count } = await prisma.execution.updateMany({ where: { id: execution.id, status: 'running' }, data: { status, output, error } });
+    if (!count) return { executionId: execution.id, status: 'cancelled' };
+    await approvals.request({ execution, automation, device, alertId: alertId || alert?.id || null, configChange, result });
+    emit('automation:waiting', { executionId: execution.id, automationId: automation.id, automation: summary, deviceId: device?.id || null, trigger });
+    logger.info('Automation run waiting for approval', { automationId: automation.id, executionId: execution.id });
+    return { executionId: execution.id, status };
   }
 
   const completedAt = new Date();
-  const duration = completedAt - startedAt;
+  const duration = completedAt - execution.startedAt;
   await prisma.execution.update({
     where: { id: execution.id },
     data: { status, completedAt, duration, output, error },
   });
-  await prisma.automation.update({ where: { id: automationId }, data: { lastRun: completedAt } });
-  emit('automation:completed', { executionId: execution.id, automationId, automation: summary, deviceId: device?.id || null, status, output, error, duration, trigger });
-  logger.info('Automation run finished', { automationId, executionId: execution.id, status, trigger });
+  await prisma.automation.update({ where: { id: automation.id }, data: { lastRun: completedAt } });
+  emit('automation:completed', { executionId: execution.id, automationId: automation.id, automation: summary, deviceId: device?.id || null, status, output, error, duration, trigger });
+  logger.info('Automation run finished', { automationId: automation.id, executionId: execution.id, status, trigger });
   return { executionId: execution.id, status };
+}
+
+/** Go on with a waiting run after a decision (or an expired wait). */
+async function resumeAutomation({ executionId }) {
+  const prisma = getPrisma();
+  const row = await prisma.execution.findUnique({
+    where: { id: executionId },
+    select: { id: true, status: true, startedAt: true, trigger: true, automationId: true, deviceId: true },
+  });
+  if (!row || row.status !== 'waiting') return { executionId, status: row?.status || 'missing' };
+  const inputs = await approvals.resumeInputs(executionId);
+  if (!inputs) throw new Error(`Execution ${executionId} is waiting but has no approvals`);
+  // Claim the run: a second resume queued for the same decision finds it running.
+  const { count } = await prisma.execution.updateMany({ where: { id: executionId, status: 'waiting' }, data: { status: 'running' } });
+  if (!count) return { executionId, status: 'running' };
+
+  const automation = await prisma.automation.findUnique({ where: { id: row.automationId }, select: { id: true, name: true, enabled: true } });
+  const [device, alert] = await Promise.all([
+    row.deviceId ? prisma.device.findUnique({ where: { id: row.deviceId } }) : null,
+    inputs.alertId ? prisma.alert.findUnique({ where: { id: inputs.alertId } }) : null,
+  ]);
+  emit('automation:resumed', { executionId, automationId: row.automationId, deviceId: row.deviceId || null });
+  return execute({
+    // The graph as it ran, not as it may have been edited since.
+    automation: { id: row.automationId, name: automation?.name || 'Deleted automation', elements: inputs.elements },
+    execution: { id: executionId, startedAt: row.startedAt || new Date(), trigger: row.trigger },
+    device,
+    alert,
+    alertId: inputs.alertId,
+    configChange: inputs.configChange,
+    check: () => {
+      if (!automation?.enabled) throw new Error('The automation was disabled while it waited for approval');
+    },
+    resume: { resume: inputs.state, decisions: inputs.decisions },
+  });
 }
 
 module.exports = (queue) => {
   queue.process('run', 2, (job) => runAutomation(job.data));
+  queue.process('resume', 2, (job) => resumeAutomation(job.data));
+  queue.process('approval-expire', (job) => approvals.expire(job.data.approvalId));
   queue.process('scheduled', (job) => scheduleService.fire(job.data.scheduleId));
 };
 module.exports.runAutomation = runAutomation;
+module.exports.resumeAutomation = resumeAutomation;

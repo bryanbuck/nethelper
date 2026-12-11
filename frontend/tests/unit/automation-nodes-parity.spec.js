@@ -2,7 +2,7 @@
 // backend engine's registry is the truth. A node added on one side only fails here.
 import { createRequire } from 'node:module'
 import Module from 'node:module'
-import { RUNNABLE_NODES, DEVICE_PROPERTY_OPTIONS } from '@/models/automation-nodes'
+import { RUNNABLE_NODES, DEVICE_PROPERTY_OPTIONS, APPROVAL, APPROVAL_ROLES, APPROVAL_WAITS } from '@/models/automation-nodes'
 import { ALERT_RULE_LABELS } from '@/models/alerts'
 
 const require = createRequire(import.meta.url)
@@ -31,5 +31,13 @@ describe('models/automation-nodes mirrors the backend engine', () => {
 
   test('alert rule labels cover every backend rule', () => {
     expect(sorted(Object.keys(ALERT_RULE_LABELS))).toEqual(sorted(Object.keys(ALERT_RULES)))
+  })
+
+  test('User Approval limits match the backend', () => {
+    expect(APPROVAL).toEqual(backend.APPROVAL)
+    expect(APPROVAL_ROLES.map((r) => r.value)).toEqual(backend.APPROVAL.ROLES)
+    const [min, max] = backend.APPROVAL.TIMEOUT_MINUTES
+    expect(APPROVAL_WAITS.every((w) => w.value >= min && w.value <= max)).toBe(true)
+    expect(APPROVAL_WAITS.map((w) => w.value)).toContain(backend.APPROVAL.DEFAULT_TIMEOUT_MINUTES)
   })
 })

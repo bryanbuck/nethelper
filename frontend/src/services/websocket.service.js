@@ -12,6 +12,7 @@ import { useDiscoveryStore } from '@/stores/discovery'
 import { useBackupsStore } from '@/stores/backups'
 import { useTopologyStore } from '@/stores/topology'
 import { useAlertsStore } from '@/stores/alerts'
+import { useAuthStore } from '@/stores/auth'
 
 // One activity-log slot for the socket state: lost/restored/failed replace each
 // other. Lost and failed are pinned while true; "restored" only flashes and
@@ -176,6 +177,9 @@ class WebSocketService {
     // Automation lifecycle events
     this.socket.on('automation:started', (data) => this.handleAutomationStarted(data))
     this.socket.on('automation:completed', (data) => this.handleAutomationCompleted(data))
+    this.socket.on('automation:waiting', (data) => this.stores.executions.handleWaiting(data))
+    this.socket.on('automation:resumed', (data) => this.stores.executions.handleResumed(data))
+    this.socket.on('automation:approval', (data) => this.handleAutomationApproval(data))
 
     // Discovery scan events
     this.socket.on('discovery:progress', (data) => this.handleDiscoveryProgress(data))
@@ -470,6 +474,38 @@ class WebSocketService {
    * An automation run finished: success, failed or cancelled.
    * @param {Object} data - { executionId, automationId, automation, status, output, error, duration, trigger }
    */
+  /**
+   * A User Approval step asks for a decision: operators and admins who may
+   * decide hear about it (kept in the history: it waits on them); a
+   * decision replaces the message.
+   */
+  handleAutomationApproval({ event, approval }) {
+    try {
+      this.stores.executions.handleApproval()
+      if (!approval) return
+      const id = `automation-approval-${approval.id}`
+      if (event === 'decided') {
+        this.stores.notifications.remove(id)
+        return
+      }
+      const role = useAuthStore().userRole
+      const may = role === 'admin' || (role === 'operator' && approval.minRole !== 'admin')
+      if (event !== 'requested' || !may) return
+      const device = approval.execution?.device?.name
+      this.stores.notifications.addNotification({
+        id,
+        type: 'warning',
+        title: 'Approval needed',
+        message: `${approval.automation?.name || 'An automation'}${device ? ` (${device})` : ''}: ${approval.message}`,
+        history: true,
+        timeout: 8000,
+        actions: [{ label: 'Review', to: `/automations/executions?execution=${approval.executionId}` }]
+      })
+    } catch (error) {
+      console.error('Error handling an approval event:', error)
+    }
+  }
+
   handleAutomationCompleted(data) {
     try {
       this.stores.executions.handleCompleted(data)

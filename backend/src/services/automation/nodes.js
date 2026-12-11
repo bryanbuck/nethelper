@@ -29,7 +29,20 @@ const { ALERT_RULES, SEVERITIES } = require('../../constants/alert-rules');
 const { isStored } = require('./secrets');
 const { AI_ANALYSIS } = require('../../constants/ai');
 
+const { StepWaiting } = require('./errors');
+
 const AUTOMATION_RULE = 'automation.raised';
+
+// User Approval steps (services/automation/approvals.js). Mirrored by
+// APPROVAL in frontend/src/models/automation-nodes.js (parity-tested).
+const APPROVAL = {
+  ROLES: ['operator', 'admin'],
+  TIMEOUT_MINUTES: [15, 10080],
+  DEFAULT_TIMEOUT_MINUTES: 1440,
+  MAX_MESSAGE_CHARS: 1000,
+  // approved → the true output; rejected, expired → false
+  DECISIONS: ['approved', 'rejected', 'expired'],
+};
 const ALERT_EVENTS = ['opened', 'resolved'];
 const CONFIG_KINDS = ['cli', 'structured']; // ConfigBackupArtifact kinds
 
@@ -530,6 +543,37 @@ const NODES = {
     },
   },
 
+  // Pause the run until a person approves or rejects (approvals.js): the
+  // true output on approval, false on rejection or when the wait runs out.
+  // The message is a template, so it can carry an AI step's answer.
+  'condition:user-approval': {
+    validate(config) {
+      const errors = [];
+      if (config.minRole != null && !APPROVAL.ROLES.includes(config.minRole)) errors.push(`minRole must be one of ${APPROVAL.ROLES.join(', ')}`);
+      if (config.timeoutMinutes != null && config.timeoutMinutes !== '') {
+        const n = Number(config.timeoutMinutes);
+        const [min, max] = APPROVAL.TIMEOUT_MINUTES;
+        if (!Number.isInteger(n) || n < min || n > max) errors.push(`the wait must be ${min} to ${max} minutes`);
+      }
+      if (String(config.message ?? '').length > APPROVAL.MAX_MESSAGE_CHARS) errors.push(`the message is longer than ${APPROVAL.MAX_MESSAGE_CHARS} characters`);
+      if (config.channelId != null && config.channelId !== '' && typeof config.channelId !== 'string') errors.push('channelId must be a channel id');
+      return errors;
+    },
+    run(ctx, config, { nodeId }) {
+      const decided = ctx.decisions?.[nodeId];
+      if (decided) return decided.decision === 'approved';
+      const fallback = `Approve the next steps of "${ctx.automation.name}"${ctx.device ? ` for ${ctx.device.name}` : ''}?`;
+      throw new StepWaiting({
+        message: (render(config.message, ctx).trim() || fallback).slice(0, APPROVAL.MAX_MESSAGE_CHARS),
+        minRole: config.minRole || 'operator',
+        timeoutMinutes: config.timeoutMinutes === '' || config.timeoutMinutes == null ? APPROVAL.DEFAULT_TIMEOUT_MINUTES : Number(config.timeoutMinutes),
+        channelId: config.channelId || null,
+      });
+    },
+    // Run history: who decided, when, and their note.
+    detail: (ctx, config, { nodeId }) => ctx.decisions?.[nodeId] || null,
+  },
+
   'condition:time-window': {
     validate(config) {
       const errors = [];
@@ -556,6 +600,7 @@ async function deviceInGroup(deviceId, groupId) {
 
 module.exports = {
   NODES,
+  APPROVAL,
   AUTOMATION_RULE,
   DEVICE_PROPERTIES,
   automationSubject,

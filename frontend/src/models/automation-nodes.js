@@ -13,6 +13,7 @@ export const RUNNABLE_NODES = new Set([
   'condition:alert-severity',
   'condition:time-window',
   'condition:step-output',
+  'condition:user-approval',
   'action:create-backup',
   'action:raise-alert',
   'action:clear-alert',
@@ -66,6 +67,36 @@ export const CONFIG_CHANGE_KINDS = [
 // device field, the triggering alert, what changed, a link to it in NetHelper,
 // and an earlier AI step's answer by its name (.report: AI Investigate only)
 export const TEMPLATE_HINT = '{{device.name}}, {{device.ipAddress}}, {{alert.title}}, {{alert.severity}}, {{change.kinds}}, {{automation.name}}, {{link}}, and an AI step\'s answer: {{steps.<name>.summary}}, .severity, .label, .findings, .report (AI Investigate)'
+
+// User Approval steps (backend nodes.js APPROVAL)
+export const APPROVAL = {
+  ROLES: ['operator', 'admin'],
+  TIMEOUT_MINUTES: [15, 10080],
+  DEFAULT_TIMEOUT_MINUTES: 1440,
+  MAX_MESSAGE_CHARS: 1000,
+  DECISIONS: ['approved', 'rejected', 'expired']
+}
+
+export const APPROVAL_ROLES = [
+  { title: 'An operator or admin', value: 'operator' },
+  { title: 'An admin', value: 'admin' }
+]
+
+export const APPROVAL_WAITS = [
+  { title: '15 minutes', value: 15 },
+  { title: '1 hour', value: 60 },
+  { title: '4 hours', value: 240 },
+  { title: '1 day', value: 1440 },
+  { title: '3 days', value: 4320 },
+  { title: '7 days', value: 10080 }
+]
+
+export const APPROVAL_DECISIONS = {
+  approved: { title: 'Approved', color: 'success', icon: 'mdi-check-decagram' },
+  rejected: { title: 'Rejected', color: 'error', icon: 'mdi-close-octagon' },
+  expired: { title: 'No decision in time', color: 'grey', icon: 'mdi-timer-off' },
+  cancelled: { title: 'Cancelled', color: 'grey', icon: 'mdi-cancel' }
+}
 
 export const HTTP_METHODS = ['POST', 'GET', 'PUT', 'PATCH', 'DELETE']
 export const HTTP_MAX_HEADERS = 10
