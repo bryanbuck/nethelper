@@ -83,13 +83,12 @@
             aria-label="Map view"
           >
             <v-btn value="2d" size="small">2D</v-btn>
-            <v-btn value="3d" size="small">3D</v-btn>
+            <v-tooltip location="bottom" text="The same map with VLAN and VXLAN layers stacked above it, several at once, and a path traced hop by hop">
+              <template #activator="{ props: tip }">
+                <v-btn v-bind="tip" value="3d" size="small">3D</v-btn>
+              </template>
+            </v-tooltip>
           </v-btn-toggle>
-          <v-tooltip location="bottom" text="The 3D view is experimental: the same map with VLAN and VXLAN layers stacked above it, several at once, and a path traced hop by hop">
-            <template #activator="{ props: tip }">
-              <v-chip v-bind="tip" size="x-small" color="warning" variant="tonal" label>Experimental</v-chip>
-            </template>
-          </v-tooltip>
         </div>
         <template v-if="is3d">
           <v-autocomplete
@@ -806,7 +805,7 @@ const notifications = useNotificationsStore()
 // Holds the shared socket open: topology progress and ping status arrive on it.
 useWebSocket()
 
-// The experimental 3D view (three.js) is its own chunk, fetched only when picked.
+// The 3D view (three.js) is its own chunk, fetched only when picked.
 const TopologyCanvas3D = defineAsyncComponent(() => import('@/components/topology/TopologyCanvas3D.vue'))
 
 const canvas = ref(null)
@@ -828,7 +827,7 @@ const selectedVni = ref(initialVni >= 1 && initialVni <= 16777215 ? initialVni :
 // The overlay (vlan | vxlan) is in the URL with its value; ?vlan= alone, as
 // older links have it, means the VLAN overlay.
 const overlay = ref(route.query.overlay === 'vxlan' ? 'vxlan' : 'vlan')
-// 2D (the map) or the experimental 3D view, also in the URL (?view=3d).
+// 2D (the map) or the 3D view, also in the URL (?view=3d).
 const mapView = ref(route.query.view === '3d' ? '3d' : '2d')
 const is3d = computed(() => mapView.value === '3d')
 const mapViewModel = computed({

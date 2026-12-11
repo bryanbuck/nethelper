@@ -1,5 +1,5 @@
 /**
- * The Network Map's experimental 3D view, as plain data (no three.js): where
+ * The Network Map's 3D view, as plain data (no three.js): where
  * each node, link, VTEP and tunnel goes, and how each is styled. The renderer
  * (components/topology/TopologyCanvas3D.vue) only turns this into meshes, so
  * everything here is unit-tested.

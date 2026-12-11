@@ -19,7 +19,7 @@
 
 <script setup>
 /**
- * Experimental 3D view of the Network Map (three.js, loaded only when the 3D
+ * The 3D view of the Network Map (three.js, loaded only when the 3D
  * toggle is on). It draws the plain-data plan from utils/topology3d.js:
  * devices on a floor laid out like the 2D map, a plane per VLAN layer above it
  * (pads, spans, routed markers, VXLAN extensions), and with the VXLAN layer a
