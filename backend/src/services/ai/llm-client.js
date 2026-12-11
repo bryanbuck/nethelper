@@ -6,9 +6,14 @@
  *
  * complete({ config, model, system, user, schema, maxTokens, signal })
  *   → { data, model, usage: { inputTokens, outputTokens }, stopReason }
- * `config` is the provider config in the clear (ai-config.service current()).
- * `schema` is the JSON schema the answer must follow (structured outputs);
- * the caller still checks the answer, since a local model may not honor it.
+ * One call (the AI Analyze step). `config` is the provider config in the
+ * clear (ai-config.service current()). `schema` is the JSON schema the answer
+ * must follow (structured outputs); the caller still checks the answer, since
+ * a local model may not honor it.
+ *
+ * conversation({ config, model, system, tools }) → a tool-using exchange (the
+ * AI Investigate step), see below. The model may only ask for the tools it
+ * was given; running them, and deciding when to stop, is the caller's.
  *
  * Failures are LlmError with a code (AUTH, RATE_LIMITED, TIMEOUT,
  * UNAVAILABLE, BAD_REQUEST, REFUSED, TRUNCATED, BAD_ANSWER, CANCELLED) and a
@@ -20,6 +25,7 @@ const { ANTHROPIC_MODELS } = require('../../constants/ai');
 
 const FALLBACK_BETA = 'server-side-fallback-2026-07-01';
 const MAX_ERROR_CHARS = 300;
+const TRUNCATED_MESSAGE = 'The answer was cut off at the output token limit (Settings → AI)';
 
 class LlmError extends Error {
   constructor(code, message, { status, usage } = {}) {
@@ -70,27 +76,24 @@ function anthropicError(error) {
   return new LlmError('UNAVAILABLE', `The Anthropic call failed: ${clip(error?.message)}`);
 }
 
-async function completeAnthropic({ config, model, system, user, schema, maxTokens, signal, timeoutMs }) {
+/**
+ * One Messages API call. Adds effort and refusal fallbacks where the model
+ * takes them; a refusal and a cut-off answer throw (with the tokens spent).
+ */
+async function anthropicCall(config, body, { signal, timeoutMs, outputConfig = {} }) {
   if (!config.apiKey) throw new LlmError('AUTH', 'No Anthropic API key is set');
-  const known = ANTHROPIC_MODELS.find((m) => m.id === model);
-  const body = {
-    model,
-    max_tokens: maxTokens,
-    system,
-    messages: [{ role: 'user', content: user }],
-    output_config: {
-      format: { type: 'json_schema', schema },
-      ...(known?.effort && config.effort ? { effort: config.effort } : {}),
-    },
-  };
+  const known = ANTHROPIC_MODELS.find((m) => m.id === body.model);
+  const effort = known?.effort && config.effort ? { effort: config.effort } : {};
+  const output = { ...outputConfig, ...effort };
+  const request = { ...body, ...(Object.keys(output).length ? { output_config: output } : {}) };
   const client = anthropicClient(config, timeoutMs);
   let response;
   try {
     // A safety decline is retried on the model Anthropic picks for that
     // category, inside the same call, where the model offers it.
     response = known?.fallbacks
-      ? await client.beta.messages.create({ ...body, betas: [FALLBACK_BETA], fallbacks: 'default' }, { signal })
-      : await client.messages.create(body, { signal });
+      ? await client.beta.messages.create({ ...request, betas: [FALLBACK_BETA], fallbacks: 'default' }, { signal })
+      : await client.messages.create(request, { signal });
   } catch (error) {
     throw anthropicError(error);
   }
@@ -103,11 +106,20 @@ async function completeAnthropic({ config, model, system, user, schema, maxToken
     const category = response.stop_details?.category;
     throw new LlmError('REFUSED', `The model declined to answer${category ? ` (${category})` : ''}`, { usage });
   }
-  if (response.stop_reason === 'max_tokens') {
-    throw new LlmError('TRUNCATED', 'The answer was cut off at the output token limit (Settings → AI)', { usage });
-  }
-  const text = (response.content || []).filter((b) => b.type === 'text').map((b) => b.text).join('');
-  return { data: parseAnswer(text, usage), model: response.model || model, usage, stopReason: response.stop_reason };
+  if (response.stop_reason === 'max_tokens') throw new LlmError('TRUNCATED', TRUNCATED_MESSAGE, { usage });
+  return { response, usage, model: response.model || body.model };
+}
+
+const anthropicText = (response) => (response.content || []).filter((b) => b.type === 'text').map((b) => b.text).join('');
+
+async function completeAnthropic({ config, model, system, user, schema, maxTokens, signal, timeoutMs }) {
+  const { response, usage, model: answered } = await anthropicCall(config, {
+    model,
+    max_tokens: maxTokens,
+    system,
+    messages: [{ role: 'user', content: user }],
+  }, { signal, timeoutMs, outputConfig: { format: { type: 'json_schema', schema } } });
+  return { data: parseAnswer(anthropicText(response), usage), model: answered, usage, stopReason: response.stop_reason };
 }
 
 // --------------------------------------------------- OpenAI-compatible (local)
@@ -116,17 +128,12 @@ function chatUrl(baseUrl) {
   return `${String(baseUrl || '').replace(/\/+$/, '')}/chat/completions`;
 }
 
-async function completeOpenAi({ config, model, system, user, schema, maxTokens, signal, timeoutMs }) {
+/** One /chat/completions call; returns { choice, usage, model }. */
+async function openAiCall(config, body, { signal, timeoutMs }) {
   if (!config.baseUrl) throw new LlmError('BAD_REQUEST', 'No endpoint URL is set');
   let response;
   try {
-    response = await axios.post(chatUrl(config.baseUrl), {
-      model,
-      max_tokens: maxTokens,
-      stream: false,
-      messages: [{ role: 'system', content: system }, { role: 'user', content: user }],
-      response_format: { type: 'json_schema', json_schema: { name: 'answer', strict: true, schema } },
-    }, {
+    response = await axios.post(chatUrl(config.baseUrl), { ...body, stream: false }, {
       headers: config.apiKey ? { Authorization: `Bearer ${config.apiKey}` } : {},
       timeout: timeoutMs,
       signal,
@@ -147,28 +154,153 @@ async function completeOpenAi({ config, model, system, user, schema, maxTokens, 
 
   const usage = { inputTokens: data?.usage?.prompt_tokens || 0, outputTokens: data?.usage?.completion_tokens || 0 };
   const choice = data?.choices?.[0];
-  if (choice?.finish_reason === 'length') {
-    throw new LlmError('TRUNCATED', 'The answer was cut off at the output token limit (Settings → AI)', { usage });
-  }
+  if (choice?.finish_reason === 'length') throw new LlmError('TRUNCATED', TRUNCATED_MESSAGE, { usage });
   if (choice?.message?.refusal) throw new LlmError('REFUSED', 'The model declined to answer', { usage });
-  return { data: parseAnswer(choice?.message?.content, usage), model: data?.model || model, usage, stopReason: choice?.finish_reason || null };
+  return { choice, usage, model: data?.model || body.model };
+}
+
+const jsonFormat = (schema) => ({ type: 'json_schema', json_schema: { name: 'answer', strict: true, schema } });
+
+async function completeOpenAi({ config, model, system, user, schema, maxTokens, signal, timeoutMs }) {
+  const { choice, usage, model: answered } = await openAiCall(config, {
+    model,
+    max_tokens: maxTokens,
+    messages: [{ role: 'system', content: system }, { role: 'user', content: user }],
+    response_format: jsonFormat(schema),
+  }, { signal, timeoutMs });
+  return { data: parseAnswer(choice?.message?.content, usage), model: answered, usage, stopReason: choice?.finish_reason || null };
+}
+
+// ------------------------------------------------------------ conversations
+
+/**
+ * A tool-using exchange. Usage:
+ *
+ *   const convo = conversation({ config, model, system, tools })
+ *   convo.say(text)                         the first user message
+ *   const turn = await convo.next(options)  → { calls, text, usage, model }
+ *     calls: [{ id, name, input }] the tools the model asks for (input null
+ *     when its arguments were not JSON); none means it is done
+ *   convo.answer([{ id, content, isError }]) one result per call, in order
+ *   const final = await convo.finish({ schema, instruction, ...options })
+ *     → { data, usage, model } the closing answer in the schema, with tools
+ *     still defined (the history holds tool calls) but no call allowed
+ *
+ * options: { signal, timeoutMs }. tools: [{ name, description, inputSchema }].
+ * The provider's own message shapes are kept as returned (thinking blocks
+ * included), so the history is only ever appended to.
+ */
+
+function anthropicConversation({ config, model, system, tools, maxTokens }) {
+  const messages = [];
+  const toolDefs = tools.map((t) => ({ name: t.name, description: t.description, input_schema: t.inputSchema }));
+  const base = (toolChoice) => ({
+    model,
+    max_tokens: maxTokens,
+    system,
+    messages,
+    tools: toolDefs,
+    tool_choice: { type: toolChoice },
+    // Each turn re-sends the whole exchange: cache its prefix.
+    cache_control: { type: 'ephemeral' },
+  });
+  const sayText = (text) => {
+    const last = messages[messages.length - 1];
+    if (last?.role === 'user') {
+      if (typeof last.content === 'string') last.content = [{ type: 'text', text: last.content }];
+      last.content.push({ type: 'text', text });
+    } else messages.push({ role: 'user', content: text });
+  };
+  return {
+    say: sayText,
+    async next({ signal, timeoutMs } = {}) {
+      // tool_choice auto: forcing a tool is refused by current Claude models.
+      const { response, usage, model: answered } = await anthropicCall(config, base('auto'), { signal, timeoutMs });
+      messages.push({ role: 'assistant', content: response.content });
+      const calls = (response.content || []).filter((b) => b.type === 'tool_use')
+        .map((b) => ({ id: b.id, name: b.name, input: b.input && typeof b.input === 'object' ? b.input : null }));
+      return { calls, text: anthropicText(response), usage, model: answered };
+    },
+    answer(results) {
+      messages.push({
+        role: 'user',
+        content: results.map((r) => ({
+          type: 'tool_result', tool_use_id: r.id, content: r.content, ...(r.isError ? { is_error: true } : {}),
+        })),
+      });
+    },
+    async finish({ schema, instruction, signal, timeoutMs } = {}) {
+      sayText(instruction);
+      const { response, usage, model: answered } = await anthropicCall(config, base('none'), {
+        signal, timeoutMs, outputConfig: { format: { type: 'json_schema', schema } },
+      });
+      messages.push({ role: 'assistant', content: response.content });
+      return { data: parseAnswer(anthropicText(response), usage), usage, model: answered };
+    },
+    messages,
+  };
+}
+
+function parseArguments(text) {
+  if (text && typeof text === 'object') return text;
+  try {
+    const value = JSON.parse(text || '{}');
+    return value && typeof value === 'object' && !Array.isArray(value) ? value : null;
+  } catch {
+    return null;
+  }
+}
+
+function openAiConversation({ config, model, system, tools, maxTokens }) {
+  const messages = [{ role: 'system', content: system }];
+  const toolDefs = tools.map((t) => ({ type: 'function', function: { name: t.name, description: t.description, parameters: t.inputSchema } }));
+  const base = (toolChoice) => ({ model, max_tokens: maxTokens, messages, tools: toolDefs, tool_choice: toolChoice });
+  return {
+    say(text) {
+      messages.push({ role: 'user', content: text });
+    },
+    async next({ signal, timeoutMs } = {}) {
+      const { choice, usage, model: answered } = await openAiCall(config, base('auto'), { signal, timeoutMs });
+      const message = choice?.message || {};
+      const toolCalls = Array.isArray(message.tool_calls) ? message.tool_calls : [];
+      messages.push({ role: 'assistant', content: message.content ?? null, ...(toolCalls.length ? { tool_calls: toolCalls } : {}) });
+      const calls = toolCalls.map((c) => ({ id: c.id, name: c.function?.name, input: parseArguments(c.function?.arguments) }));
+      return { calls, text: message.content || '', usage, model: answered };
+    },
+    answer(results) {
+      for (const r of results) {
+        messages.push({ role: 'tool', tool_call_id: r.id, content: r.isError ? `Error: ${r.content}` : r.content });
+      }
+    },
+    async finish({ schema, instruction, signal, timeoutMs } = {}) {
+      messages.push({ role: 'user', content: instruction });
+      const { choice, usage, model: answered } = await openAiCall(config, { ...base('none'), response_format: jsonFormat(schema) }, { signal, timeoutMs });
+      messages.push({ role: 'assistant', content: choice?.message?.content ?? null });
+      return { data: parseAnswer(choice?.message?.content, usage), usage, model: answered };
+    },
+    messages,
+  };
 }
 
 // ------------------------------------------------------------------ public
 
 const PROVIDERS = {
-  anthropic: completeAnthropic,
-  'openai-compatible': completeOpenAi,
+  anthropic: { complete: completeAnthropic, conversation: anthropicConversation },
+  'openai-compatible': { complete: completeOpenAi, conversation: openAiConversation },
 };
+
+function providerOf(config) {
+  const provider = PROVIDERS[config?.provider];
+  if (!provider) throw new LlmError('BAD_REQUEST', `Unknown provider ${config?.provider}`);
+  return provider;
+}
 
 /**
  * One call. `timeoutMs` bounds each attempt; `signal` aborts it (a cancelled
  * run).
  */
 async function complete({ config, model, system, user, schema, maxTokens, signal, timeoutMs }) {
-  const provider = PROVIDERS[config?.provider];
-  if (!provider) throw new LlmError('BAD_REQUEST', `Unknown provider ${config?.provider}`);
-  return provider({
+  return providerOf(config).complete({
     config,
     model: model || config.model,
     system,
@@ -180,4 +312,13 @@ async function complete({ config, model, system, user, schema, maxTokens, signal
   });
 }
 
-module.exports = { complete, LlmError, parseAnswer, chatUrl, FALLBACK_BETA };
+/** A tool-using exchange (see above). Each call's timeout defaults to the provider's. */
+function conversation({ config, model, system, tools, maxTokens }) {
+  const convo = providerOf(config).conversation({
+    config, model: model || config.model, system, tools, maxTokens: maxTokens || config.maxOutputTokens,
+  });
+  const withTimeout = (fn) => (options = {}) => fn({ ...options, timeoutMs: options.timeoutMs || config.timeoutSeconds * 1000 });
+  return { ...convo, next: withTimeout(convo.next), finish: withTimeout(convo.finish) };
+}
+
+module.exports = { complete, conversation, LlmError, parseAnswer, chatUrl, FALLBACK_BETA };

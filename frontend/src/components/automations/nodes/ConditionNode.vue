@@ -122,7 +122,7 @@ const nodeDescription = computed(() => {
     case 'time-window':
       return `Only between ${props.data.config.startTime} and ${props.data.config.endTime}`
     case 'step-output':
-      return 'Checks an AI Analyze step\'s answer'
+      return 'Checks an AI step\'s answer'
     case 'user-approval':
       return `Requires approval from ${props.data.config.approver}`
     case 'custom-script':

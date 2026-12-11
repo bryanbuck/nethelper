@@ -3,7 +3,7 @@
     <div class="mb-4">
       <h2 class="text-h6 font-weight-bold mb-1">AI</h2>
       <p class="text-body-2 text-medium-emphasis mb-0">
-        The model automation AI Analyze steps call, what it may read, and how much it may spend.
+        The model automation AI steps (Analyze, Investigate) call, what it may read, and how much it may spend.
         Assistants connected over MCP (Settings → API tokens) don't use this: they bring their own model.
       </p>
     </div>

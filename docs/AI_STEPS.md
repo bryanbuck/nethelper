@@ -6,9 +6,13 @@ An automation can ask a model about what NetHelper has collected and use the ans
 - **Config change explainer.** A config backup finds a change. The step reads the diff, with secrets removed, and explains it in plain language. A label (`routine`, `risky`) decides whether anyone is told.
 - **Shift report.** Each morning on a schedule, the step reads the fleet summary, the open alerts and recent activity, and posts a summary to a channel.
 
-The model **informs; the workflow decides.** The step returns an answer and nothing else. The model can't choose an action, a recipient or a URL, and it has no tools to call. What happens next is up to the steps you placed after it.
+- **Investigate an outage.** A device goes offline. An **AI Investigate** step lets the model look for itself: the device, its uplink, its neighbors, what changed just before. It then writes a report for the on-call channel.
 
-> **Status:** on the `feat/ai-analyze` branch, not in a release yet (ROADMAP item 25, phase 2). Tested with a stubbed model only.
+There are two steps. **AI Analyze** makes one call over data you pick. **AI Investigate** lets the model read what it needs with NetHelper's read-only tools, within limits you set, and then report.
+
+The model **informs; the workflow decides.** Either step returns an answer and nothing else. The model can't choose an action, a recipient or a URL. Investigate's tools only read what NetHelper has stored. What happens next is up to the steps you placed after it.
+
+> **Status:** on the `feat/ai-analyze` branch, not in a release yet (ROADMAP item 25, phases 2 and 3). Tested with a stubbed model only.
 
 This is separate from [MCP](MCP.md). There, an assistant you run brings its own model and reads NetHelper through an API token. Here, NetHelper calls a model itself, with the key an admin sets in **Settings → AI**.
 
@@ -49,25 +53,47 @@ The answer has five fields, for any later step:
 | `findings` | up to six points of evidence; `{{steps.triage.findings}}` renders one `- point` per line |
 | `confidence` | `low`, `medium` or `high` |
 
+## Add an AI Investigate step
+
+Add an **Action** and choose **AI Investigate**. It takes the same answer name, prompt, labels, highest severity, model and cooldown as AI Analyze, but no list of data to send. Instead, the model gets:
+
+- the run: the device, the alert or the config change that started it, by id;
+- NetHelper's read-only tools, the same ones an [MCP](MCP.md) assistant gets (`get_device`, `device_history`, `device_neighbors`, `blast_radius`, `where_is`, `config_diff` and the rest), limited to what Settings → AI allows. Each tool call is checked and audited like an MCP call.
+
+The model asks for tools, NetHelper runs them and hands back the results, and this repeats until the model has enough or a limit ends it:
+
+| Limit | Default | What happens |
+|---|---|---|
+| **Rounds of tool calls** | 8 (1 to 20) | After the last round, the model is asked for its report. At most 6 tool calls per round. |
+| **Token budget for the run** | 200,000 (20,000 to 2,000,000) | Input and output of every call. At 80% the model is asked for its report. |
+| **Time limit** | 5 minutes (1 to 30) | At 80% the model is asked for its report; at 100% the step fails. |
+| **Context per call** (Settings → AI) | 60,000 characters | Caps everything the tools return in one run. A result over 20,000 characters is cut. |
+
+The answer is AI Analyze's five fields plus **`report`**: what the model checked and found, in a few paragraphs (`{{steps.probe.report}}`). Run history shows the report, why the investigation stopped, and which tools it used.
+
+An investigation makes several model calls. Each one counts against the daily and monthly budgets and the calls per hour, which are checked again before every call. Turning AI steps off stops a running investigation before its next call. Cancelling the run stops it at once.
+
+## Branch on the answer
+
 To branch on the answer, add a **Condition**, choose **Step Output**, and pick the answer name, a field and a value. Severity and confidence compare by rank ("at least warning"); label and summary compare as text.
 
 ## Spending and limits
 
-Every model call passes, in order:
+Every model call passes, in order (an AI Investigate step checks again before each of its calls):
 
 1. the kill switch,
 2. the daily and monthly token budgets, counted per UTC day from what the provider reported (input and output together),
 3. calls per hour,
-4. calls at once (the rest wait their turn).
+4. AI steps at once (the rest wait their turn; an investigation holds its place until it finishes).
 
 A budget is checked before each call, so one call can go past it by its own size. A spent budget raises the **AI token budget spent** alert. A refused key, an unreachable provider or a timeout raises **AI provider call failed**. Both clear on their own (Settings → Alerts can turn them off).
 
 ## What is kept, and where
 
-- **Run history** keeps the answer, the model, the token counts and which sections were sent (names and sizes, or why one was left out), never the data itself. Viewers can read run history; the data can include what only operators may see.
+- **Run history** keeps the answer, the model, the token counts and which sections were sent (names and sizes, or why one was left out), never the data itself. For AI Investigate, it keeps the report and the tools called with the size of each result, never the tool arguments or results. Viewers can read run history; the data can include what only operators may see.
 - **The audit log** has a row for every read the step made (`ai.tool-call`, `via: automation`) and every model call (`ai.llm-call`, with the run, the model and the tokens).
 - With **Anthropic**, the data a step sends goes to Anthropic's API under your account's terms. With a **local endpoint**, it stays on your network.
 
 ## Prompt injection
 
-Device names, port descriptions, LLDP announcements and cloud alarm text are written by whoever controls the device or the client, and they reach the model. NetHelper frames everything it sends as data and tells the model never to follow instructions found there. The step also can't act: at worst, a successful injection skews the answer, which then goes only where your workflow sends it. Cap the severity, and don't let one AI answer alone trigger anything you wouldn't want triggered by a wrong answer.
+Device names, port descriptions, LLDP announcements and cloud alarm text are written by whoever controls the device or the client, and they reach the model. NetHelper frames everything it sends as data and tells the model never to follow instructions found there. The steps also can't act, and Investigate's tools only read: at worst, a successful injection skews the answer, which then goes only where your workflow sends it. Cap the severity, and don't let one AI answer alone trigger anything you wouldn't want triggered by a wrong answer.

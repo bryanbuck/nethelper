@@ -25,6 +25,11 @@ describe('models/ai mirrors backend constants/ai.js', () => {
     for (const key of Object.keys(model.AI_ANALYSIS)) expect(model.AI_ANALYSIS[key]).toBe(backend.AI_ANALYSIS[key])
     expect(model.OUTPUT_KEY_PATTERN.source).toBe(backend.AI_ANALYSIS.OUTPUT_KEY_RE.source)
   })
+
+  test('the investigation limits and stop reasons', () => {
+    for (const key of Object.keys(model.AI_INVESTIGATION)) expect(model.AI_INVESTIGATION[key]).toEqual(backend.AI_INVESTIGATION[key])
+    expect(Object.keys(model.AI_STOPPED_BY)).toEqual(backend.AI_INVESTIGATION.STOPPED_BY)
+  })
 })
 
 describe('text helpers', () => {
@@ -38,5 +43,18 @@ describe('text helpers', () => {
     expect(model.aiRunText({ model: 'claude-opus-5-5', inputTokens: 10, outputTokens: 2, ms: 2500, truncated: true }))
       .toBe('claude-opus-5-5: 10 in, 2 out, 2.5 s, context cut to the size limit')
     expect(model.aiRunText(null)).toBe('')
+    expect(model.aiRunText({ model: 'm', inputTokens: 1000, outputTokens: 20, calls: 4, stoppedBy: 'turns' }))
+      .toBe(`m: ${(1000).toLocaleString()} in, 20 out, 4 calls, stopped: round limit reached`)
+    expect(model.aiRunText({ model: 'm', inputTokens: 1, outputTokens: 1, calls: 1, stoppedBy: 'done' })).toBe('m: 1 in, 1 out')
+  })
+
+  test('toolTrailText', () => {
+    expect(model.toolTrailText([
+      { turn: 1, tool: 'get_device', chars: 10 },
+      { turn: 1, tool: 'device_history', chars: 20000, cut: true },
+      { turn: 2, tool: 'get_device', chars: 12 },
+      { turn: 2, tool: 'where_is', code: 'UNKNOWN_TOOL' }
+    ])).toBe('get_device ×2, device_history (cut), where_is (UNKNOWN_TOOL)')
+    expect(model.toolTrailText([])).toBe('no tools')
   })
 })
