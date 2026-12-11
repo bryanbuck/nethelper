@@ -25,6 +25,7 @@ const { SEVERITIES } = require('../../constants/alert-rules');
 const { AI_ANALYSIS, AI_CONTEXT_SECTIONS, AI_HISTORY_RANGES, ROLE_RANK } = require('../../constants/ai');
 const logger = require('../../utils/logger');
 const actions = require('./actions');
+const { forConfig: pseudonymizerFor, PROMPT_NOTE } = require('./pseudonymize');
 
 const MODEL_TIERS = ['default', 'fast'];
 const STOP_POLL_MS = 5000;
@@ -185,7 +186,7 @@ function accessFor(config, owner) {
 }
 
 /** Read every section; returns { sections: [{ name, text, note }], log }. */
-async function gather(ctx, stepConfig, providerConfig, owner) {
+async function gather(ctx, stepConfig, providerConfig, owner, pseudo = null) {
   const { callTool, ToolError } = require('./tools');
   const access = accessFor(providerConfig, owner);
   const user = { id: owner?.id || 'automation', role: access.role };
@@ -210,7 +211,10 @@ async function gather(ctx, stepConfig, providerConfig, owner) {
       }
     }
     if (note) sections.push({ name, note });
-    else sections.push({ name, text: JSON.stringify(parts.length === 1 ? parts[0] : parts) });
+    else {
+      const value = parts.length === 1 ? parts[0] : parts;
+      sections.push({ name, text: JSON.stringify(pseudo ? pseudo.json(value) : value) });
+    }
   }
   return sections;
 }
@@ -257,6 +261,9 @@ function buildUserMessage(ctx, stepConfig, sections, maxChars) {
   return { user, sent, truncated };
 }
 
+/** The system prompt, with the token note when values are pseudonymized. */
+const systemPrompt = (base, pseudo) => (pseudo ? `${base}\n${PROMPT_NOTE}` : base);
+
 /** The <proposals> block of a step that may propose actions (nothing otherwise). */
 function proposalBlock(stepConfig) {
   const lines = actions.promptLines(stepConfig);
@@ -301,19 +308,21 @@ async function run(ctx, config, { nodeId }) {
   let sent = [];
   try {
     return await usage.gate(provider, async (live) => {
-      const sections = await gather(ctx, config, live, owner);
-      const message = buildUserMessage(ctx, config, sections, live.maxContextChars);
+      const pseudo = pseudonymizerFor(live);
+      const sections = await gather(ctx, config, live, owner, pseudo);
+      const promptConfig = pseudo ? { ...config, prompt: pseudo.text(config.prompt) } : config;
+      const message = buildUserMessage(ctx, promptConfig, sections, live.maxContextChars);
       sent = message.sent;
       let answer;
       try {
         answer = await complete({
-          config: live, model, system: SYSTEM_PROMPT, user: message.user, schema: answerSchema(config), signal: watch.signal,
+          config: live, model, system: systemPrompt(SYSTEM_PROMPT, pseudo), user: message.user, schema: answerSchema(config), signal: watch.signal,
         });
       } catch (error) {
         await usage.record({ model, usage: error.usage, ok: false, error });
         throw error;
       }
-      const checked = normalizeAnswer(answer.data, config);
+      const checked = normalizeAnswer(pseudo ? pseudo.restoreDeep(answer.data) : answer.data, config);
       await usage.record({ model: answer.model, usage: answer.usage, ok: true });
       const result = await withResolvedProposals(checked, ctx, live);
       usage.startCooldown(key, cooldownOf(config));
@@ -325,6 +334,7 @@ async function run(ctx, config, { nodeId }) {
         ms: Date.now() - started,
         sections: sent,
         ...(message.truncated ? { truncated: true } : {}),
+        ...(pseudo ? { pseudonymized: pseudo.summary() } : {}),
       };
       await audit.record({
         action: 'ai.llm-call',
@@ -374,6 +384,7 @@ module.exports = {
   normalizeAnswer,
   withResolvedProposals,
   proposalBlock,
+  systemPrompt,
   buildUserMessage,
   sectionCalls,
   accessFor,

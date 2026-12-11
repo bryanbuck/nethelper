@@ -140,6 +140,7 @@ class AiConfigService {
       dataClasses: row.dataClasses || [],
       deviceScope: row.deviceScope?.groupIds ? { groupIds: row.deviceScope.groupIds } : null,
       askMinRole: row.askMinRole || AI_DEFAULTS.askMinRole,
+      pseudonymize: row.pseudonymize ?? AI_DEFAULTS.pseudonymize,
       updatedAt: row.updatedAt,
     };
   }
@@ -204,6 +205,7 @@ class AiConfigService {
       dataClasses: classesField(fields.dataClasses),
       deviceScope: await scopeField(fields.deviceScope),
       askMinRole: askRoleField(fields.askMinRole),
+      pseudonymize: fields.pseudonymize === undefined ? AI_DEFAULTS.pseudonymize : fields.pseudonymize === true,
     };
   }
 

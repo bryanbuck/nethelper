@@ -373,6 +373,29 @@ describe('engine: AI Analyze, step outputs and held steps', () => {
     expect(mockAlerts.raise).not.toHaveBeenCalled();
   });
 
+  test('pseudonymize on: the model sees tokens, the answer and run history the real values', async () => {
+    jest.spyOn(aiConfig, 'current').mockResolvedValue(providerConfig({ pseudonymize: true }));
+    mockCallTool.mockImplementation(async (name) => {
+      if (name === 'config_diff') throw new ToolError('UNKNOWN_TOOL', 'No tool named config_diff');
+      return { device: { name: 'sw1', ipAddress: '10.9.8.7', macAddress: 'aa:bb:cc:dd:ee:01' } };
+    });
+    mockBetaCreate.mockResolvedValue(answerMessage({
+      summary: 'IP#1 (MAC#1) stopped answering.', severity: 'warning', label: 'upstream', findings: ['IP#1 down'], confidence: 'high',
+    }));
+    const pseudoAutomation = { ...automation, id: 'auto-pseudo', elements: automation.elements.map((n) => (n.id === 'ai'
+      ? { ...n, data: { ...n.data, config: { ...n.data.config, prompt: 'Why is 10.9.8.7 down?' } } }
+      : n)) };
+    const { results } = await run(pseudoAutomation, { device, executionId: 'e9' });
+    const sent = JSON.stringify(mockBetaCreate.mock.calls[0][0]);
+    expect(sent).not.toMatch(/10\.9\.8\.7|aa:bb:cc:dd:ee:01/);
+    expect(sent).toContain('Why is IP#1 down?');
+    expect(sent).toContain('MAC#1');
+    const ai = results.find((r) => r.nodeId === 'ai').result;
+    expect(ai.summary).toBe('10.9.8.7 (aa:bb:cc:dd:ee:01) stopped answering.');
+    expect(ai.findings).toEqual(['10.9.8.7 down']);
+    expect(ai.ai.pseudonymized).toEqual({ mac: 1, ip: 1 });
+  });
+
   test('turned off in Settings → AI: the step fails with the reason and calls nothing', async () => {
     jest.spyOn(aiConfig, 'current').mockResolvedValue(providerConfig({ enabled: false }));
     const { status, results } = await run(automation, { device: { ...device, id: 'd2' } });
