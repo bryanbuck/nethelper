@@ -1,6 +1,7 @@
 /**
  * Usage control for automation AI steps (ROADMAP item 25): every model call
- * goes through `gate()` here, which applies, in order:
+ * goes through `gate()` (a step's first) or `admit()` (each further call of
+ * an AI Investigate step) here, which apply, in order:
  *
  *   kill switch   Settings → AI `enabled`
  *   budgets       daily and monthly tokens (input + output), from the
@@ -132,12 +133,12 @@ function release() {
 }
 
 /**
- * Run `fn(config)` (one model call) under the limits. Throws AiLimitError
- * when a limit refuses it.
- * @param {Object} config  the provider config in the clear (ai-config.service current())
- * @param {(config) => Promise} fn
+ * The kill switch, budgets and hourly cap for one model call, which is then
+ * counted. `gate()` admits a step's first call; a step that makes more (AI
+ * Investigate) admits each further one with the settings as they are now,
+ * so turning AI off or a spent budget stops it between calls.
  */
-async function gate(config, fn, { signal } = {}) {
+async function admit(config) {
   if (!config) throw new AiLimitError('NOT_CONFIGURED', 'No AI provider is set up (Settings → AI)');
   if (!config.enabled) throw new AiLimitError('DISABLED', 'AI steps are turned off (Settings → AI)');
   await checkBudgets(config);
@@ -146,6 +147,18 @@ async function gate(config, fn, { signal } = {}) {
     throw new AiLimitError('RATE_CAP', `The AI call cap is reached (${config.callsPerHour} an hour, Settings → AI)`);
   }
   state.calls.push(Date.now()); // counted from the start, so waiting calls count too
+}
+
+/**
+ * Run `fn(config)` (one model call, or one step's calls) under the limits:
+ * the first call is admitted and the step holds one of the concurrent slots
+ * until `fn` returns. Throws AiLimitError
+ * when a limit refuses it.
+ * @param {Object} config  the provider config in the clear (ai-config.service current())
+ * @param {(config) => Promise} fn
+ */
+async function gate(config, fn, { signal } = {}) {
+  await admit(config);
   await acquire(config.concurrency, signal);
   try {
     return await fn(config);
@@ -253,6 +266,7 @@ function reset() {
 
 module.exports = {
   gate,
+  admit,
   record,
   totals,
   stats,

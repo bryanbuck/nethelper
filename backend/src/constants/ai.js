@@ -107,6 +107,30 @@ const AI_ANALYSIS = {
   FIELDS: ['severity', 'label', 'confidence', 'summary'],
 };
 
+// The AI Investigate step (services/ai/investigate.js): a bounded loop in
+// which the model calls the registry's read-only tools, then reports. The
+// step sets its own limits within these ranges; Settings → AI's budgets,
+// hourly cap, kill switch and per-call limits apply to every call it makes,
+// and `maxContextChars` caps everything the tools return in one run.
+const AI_INVESTIGATION = {
+  TURNS: [1, 20],
+  DEFAULT_TURNS: 8,
+  RUN_TOKENS: [20000, 2000000],
+  DEFAULT_RUN_TOKENS: 200000,
+  TIMEOUT_MINUTES: [1, 30],
+  DEFAULT_TIMEOUT_MINUTES: 5,
+  // At this share of the token budget or the time limit the step stops
+  // investigating and asks for the report, so the report still fits.
+  SOFT_LIMIT: 0.8,
+  MAX_CALLS_PER_TURN: 6,
+  MAX_RESULT_CHARS: 20000,
+  MAX_REPORT_CHARS: 6000,
+  // Why an investigation stopped (run history `ai.stoppedBy`).
+  STOPPED_BY: ['done', 'turns', 'tokens', 'time', 'data'],
+  // Tool calls kept in run history (names and sizes only).
+  MAX_TRAIL: 60,
+};
+
 module.exports = {
   DATA_CLASSES,
   SELF_SERVICE_DATA_CLASSES,
@@ -121,4 +145,5 @@ module.exports = {
   AI_CONTEXT_SECTIONS,
   AI_HISTORY_RANGES,
   AI_ANALYSIS,
+  AI_INVESTIGATION,
 };

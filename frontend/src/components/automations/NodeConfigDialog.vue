@@ -338,7 +338,7 @@
               </p>
             </div>
             
-            <!-- Step Output Condition: branch on an AI Analyze step's answer -->
+            <!-- Step Output Condition: branch on an AI step's answer -->
             <div v-if="nodeConfig.conditionType === 'step-output'">
               <v-combobox
                 v-model="nodeConfig.config.step"
@@ -346,7 +346,7 @@
                 :items="aiStepKeys"
                 variant="outlined"
                 :rules="[rules.required]"
-                :hint="aiStepKeys.length ? 'An AI Analyze step that runs before this one' : 'Add an AI Analyze step before this one first'"
+                :hint="aiStepKeys.length ? 'An AI Analyze or AI Investigate step that runs before this one' : 'Add an AI Analyze or AI Investigate step before this one first'"
                 persistent-hint
                 class="mb-4"
               />
@@ -640,13 +640,20 @@
               </p>
             </div>
 
-            <!-- AI Analyze Action: one model call; its answer feeds later steps -->
-            <div v-if="nodeConfig.actionType === 'ai-analyze'">
-              <v-alert type="info" variant="tonal" density="compact" class="mb-4">
+            <!-- AI Analyze / AI Investigate Actions: the model answers; later steps use the answer -->
+            <div v-if="isAiStep">
+              <v-alert v-if="nodeConfig.actionType === 'ai-analyze'" type="info" variant="tonal" density="compact" class="mb-4">
                 Sends the data you pick to the model set up in Settings → AI and keeps its answer
                 (summary, severity, label, findings) for later steps. The model takes no action:
                 use the answer in a message as <code v-text="'{{steps.' + (nodeConfig.config.outputKey || 'name') + '.summary}}'" />
                 or branch on it with a Step Output condition.
+              </v-alert>
+              <v-alert v-else type="info" variant="tonal" density="compact" class="mb-4">
+                The model looks into your question itself, with NetHelper's read-only tools (the data classes
+                and devices Settings → AI allows), for a few rounds within the limits below, then writes a
+                report and the same answer as AI Analyze. It takes no action: use
+                <code v-text="'{{steps.' + (nodeConfig.config.outputKey || 'name') + '.report}}'" /> or
+                <code v-text="'.summary'" /> in a message, or branch with a Step Output condition.
               </v-alert>
               <v-text-field
                 v-model="nodeConfig.config.outputKey"
@@ -665,9 +672,12 @@
                 auto-grow
                 :counter="AI_ANALYSIS.MAX_PROMPT_CHARS"
                 :rules="[rules.required, rules.promptLength]"
-                placeholder="Explain the most likely cause of this alert and what to check first."
+                :placeholder="nodeConfig.actionType === 'ai-analyze'
+                  ? 'Explain the most likely cause of this alert and what to check first.'
+                  : 'Find out why this device went offline: check its uplink, its neighbors and what changed just before.'"
               />
               <v-select
+                v-if="nodeConfig.actionType === 'ai-analyze'"
                 v-model="nodeConfig.config.context"
                 label="Data to send"
                 :items="AI_CONTEXT_SECTIONS"
@@ -687,7 +697,7 @@
                 </template>
               </v-select>
               <v-select
-                v-if="(nodeConfig.config.context || []).includes('history')"
+                v-if="nodeConfig.actionType === 'ai-analyze' && (nodeConfig.config.context || []).includes('history')"
                 v-model="nodeConfig.config.historyRange"
                 label="History window"
                 :items="AI_HISTORY_RANGES"
@@ -731,6 +741,44 @@
                   variant="outlined"
                   :rules="[rules.cooldown]"
                   hint="Per device: a run within this time is held back, not sent again"
+                  persistent-hint
+                  class="ai-field"
+                />
+              </div>
+              <div v-if="nodeConfig.actionType === 'ai-investigate'" class="d-flex flex-wrap ga-2 mt-2">
+                <v-text-field
+                  v-model.number="nodeConfig.config.maxTurns"
+                  label="Rounds of tool calls"
+                  type="number"
+                  :min="AI_INVESTIGATION.TURNS[0]"
+                  :max="AI_INVESTIGATION.TURNS[1]"
+                  variant="outlined"
+                  :rules="[rules.range(AI_INVESTIGATION.TURNS)]"
+                  :hint="`Up to ${AI_INVESTIGATION.MAX_CALLS_PER_TURN} tools a round`"
+                  persistent-hint
+                  class="ai-field"
+                />
+                <v-text-field
+                  v-model.number="nodeConfig.config.maxRunTokens"
+                  label="Token budget for the run"
+                  type="number"
+                  :min="AI_INVESTIGATION.RUN_TOKENS[0]"
+                  :max="AI_INVESTIGATION.RUN_TOKENS[1]"
+                  variant="outlined"
+                  :rules="[rules.range(AI_INVESTIGATION.RUN_TOKENS)]"
+                  hint="Input and output, every call; the report is asked for at 80%"
+                  persistent-hint
+                  class="ai-field"
+                />
+                <v-text-field
+                  v-model.number="nodeConfig.config.timeoutMinutes"
+                  label="Time limit (minutes)"
+                  type="number"
+                  :min="AI_INVESTIGATION.TIMEOUT_MINUTES[0]"
+                  :max="AI_INVESTIGATION.TIMEOUT_MINUTES[1]"
+                  variant="outlined"
+                  :rules="[rules.range(AI_INVESTIGATION.TIMEOUT_MINUTES)]"
+                  hint="The report is asked for at 80%"
                   persistent-hint
                   class="ai-field"
                 />
@@ -896,6 +944,8 @@ import {
 } from '@/models/automation-nodes'
 import {
   AI_ANALYSIS,
+  AI_INVESTIGATION,
+  AI_STEP_TYPES,
   AI_CONTEXT_SECTIONS,
   AI_HISTORY_RANGES,
   AI_MODEL_TIERS,
@@ -1003,7 +1053,8 @@ const actionTypes = markRunnable('action', [
   { title: 'Generate Report', value: 'generate-report' },
   { title: 'Run Script', value: 'run-script' },
   { title: 'HTTP Request', value: 'http-request' },
-  { title: 'AI Analyze', value: 'ai-analyze' }
+  { title: 'AI Analyze', value: 'ai-analyze' },
+  { title: 'AI Investigate', value: 'ai-investigate' }
 ])
 
 // Slack, Teams and webhooks go through a Notification Channel. The old
@@ -1027,9 +1078,11 @@ const alertRuleItems = Object.entries(ALERT_RULE_LABELS)
   .filter(([value]) => value !== 'automation.raised')
   .map(([value, title]) => ({ value, title }))
 
-// Answer names of this workflow's AI Analyze steps (for Step Output conditions)
+const isAiStep = computed(() => AI_STEP_TYPES.includes(nodeConfig.value.actionType))
+
+// Answer names of this workflow's AI steps (for Step Output conditions)
 const aiStepKeys = computed(() => [...new Set(props.nodes
-  .filter((n) => n.data?.actionType === 'ai-analyze' && n.data.config?.outputKey)
+  .filter((n) => AI_STEP_TYPES.includes(n.data?.actionType) && n.data.config?.outputKey)
   .map((n) => n.data.config.outputKey))])
 
 const stepOutputField = computed(() => STEP_OUTPUT_FIELDS.find((f) => f.value === nodeConfig.value.config?.field))
@@ -1216,6 +1269,9 @@ const rules = {
     if (new Set(list.map((l) => l.toLowerCase())).size !== list.length) return 'The labels repeat'
     return true
   },
+  // A whole number in [min, max]; empty means the default.
+  range: ([min, max]) => value => (value === '' || value == null || (Number.isInteger(Number(value)) && value >= min && value <= max))
+    || `A whole number from ${min} to ${max}`,
   cooldown: value => (value === '' || value == null || (Number.isInteger(Number(value)) && value >= 0 && value <= AI_ANALYSIS.MAX_COOLDOWN_MINUTES))
     || `0 to ${AI_ANALYSIS.MAX_COOLDOWN_MINUTES}`,
   subnets: value => {
@@ -1253,13 +1309,20 @@ function applyDefaults() {
   if (nodeConfig.value.conditionType === 'time-window') {
     config.timezone ||= Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC'
   }
-  if (nodeConfig.value.actionType === 'ai-analyze') {
-    if (!Array.isArray(config.context)) config.context = ['device']
+  if (AI_STEP_TYPES.includes(nodeConfig.value.actionType)) {
     if (!Array.isArray(config.labels)) config.labels = []
     config.maxSeverity ||= 'warning'
     config.modelTier ||= 'default'
-    config.historyRange ||= '24h'
     config.cooldownMinutes ??= AI_ANALYSIS.DEFAULT_COOLDOWN_MINUTES
+  }
+  if (nodeConfig.value.actionType === 'ai-analyze') {
+    if (!Array.isArray(config.context)) config.context = ['device']
+    config.historyRange ||= '24h'
+  }
+  if (nodeConfig.value.actionType === 'ai-investigate') {
+    config.maxTurns ??= AI_INVESTIGATION.DEFAULT_TURNS
+    config.maxRunTokens ??= AI_INVESTIGATION.DEFAULT_RUN_TOKENS
+    config.timeoutMinutes ??= AI_INVESTIGATION.DEFAULT_TIMEOUT_MINUTES
   }
   if (nodeConfig.value.conditionType === 'step-output') {
     config.field ||= 'severity'

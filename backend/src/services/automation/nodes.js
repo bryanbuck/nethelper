@@ -480,8 +480,18 @@ const NODES = {
     run: (ctx, config, step) => require('../ai/analyze').run(ctx, config, step),
   },
 
-  // Branch on an earlier step's answer (an AI Analyze step's severity,
-  // label, confidence or summary).
+  // A bounded agent loop over the read-only AI tools, then a report and the
+  // same verdict as AI Analyze (services/ai/investigate.js). Like Analyze,
+  // its answer is data for later steps; it never acts.
+  'action:ai-investigate': {
+    validate: (config) => require('../ai/investigate').validateConfig(config),
+    output: (config) => config.outputKey,
+    exposes: (result) => require('../ai/investigate').exposed(result),
+    run: (ctx, config, step) => require('../ai/investigate').run(ctx, config, step),
+  },
+
+  // Branch on an earlier step's answer (an AI Analyze or AI Investigate
+  // step's severity, label, confidence or summary).
   'condition:step-output': {
     validate(config) {
       const errors = required(config, ['step', 'field']);
