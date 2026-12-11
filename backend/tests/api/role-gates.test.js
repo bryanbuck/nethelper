@@ -27,6 +27,7 @@ const ROUTERS = {
   system: require('../../src/routes/system.routes'),
   'app-backups': require('../../src/routes/app-backup.routes'),
   'api-tokens': require('../../src/routes/api-token.routes'),
+  ai: require('../../src/routes/ai.routes'),
 };
 
 // Reads that are still restricted, because the response carries secrets or
@@ -113,6 +114,8 @@ const SELF_SERVICE = [
   'DELETE /devices/saved-filters/:filterId',
   'POST /api-tokens/',
   'DELETE /api-tokens/:id',
+  'POST /ai/ask',
+  'DELETE /ai/ask/:id',
 ];
 
 const UUID = '00000000-0000-4000-8000-000000000000';

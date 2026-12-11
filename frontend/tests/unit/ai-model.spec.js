@@ -25,6 +25,8 @@ describe('models/ai mirrors backend constants/ai.js', () => {
     expect(model.AI_ACTIONS.map((a) => [a.value, a.title, a.target]))
       .toEqual(Object.entries(backend.AI_ACTIONS.ACTIONS).map(([k, v]) => [k, v.title, v.target]))
     expect(model.AI_MAX_PROPOSALS).toBe(backend.AI_ACTIONS.MAX_PROPOSALS)
+    expect(model.AI_ASK_ROLES.map((r) => r.value)).toEqual(backend.AI_ASK_ROLES)
+    expect(model.AI_ASK).toEqual(backend.AI_ASK)
     for (const key of Object.keys(model.AI_ANALYSIS)) expect(model.AI_ANALYSIS[key]).toBe(backend.AI_ANALYSIS[key])
     expect(model.OUTPUT_KEY_PATTERN.source).toBe(backend.AI_ANALYSIS.OUTPUT_KEY_RE.source)
   })

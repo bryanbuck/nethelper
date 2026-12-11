@@ -64,6 +64,7 @@ const AI_DEFAULTS = {
   concurrency: 1,
   callsPerHour: 30,
   dataClasses: ['inventory', 'network'],
+  askMinRole: 'operator',
 };
 
 // [min, max] of each number setting.
@@ -148,6 +149,24 @@ const AI_INVESTIGATION = {
   MAX_TRAIL: 60,
 };
 
+// The Ask panel (services/ai/ask.service.js, ROADMAP item 25 phase 4c): a
+// question from the signed-in user, answered by the Investigate loop with
+// that user's own role, inside Settings → AI's data classes, device scope
+// and budgets. `askMinRole` in Settings → AI says who may ask ('off' = no one).
+const AI_ASK_ROLES = ['off', 'viewer', 'operator', 'admin'];
+const AI_ASK = {
+  MAX_QUESTION_CHARS: 2000,
+  // Earlier questions and answers sent along as context (text only).
+  MAX_HISTORY: 6,
+  MAX_HISTORY_ANSWER_CHARS: 1500,
+  MAX_ANSWER_CHARS: 6000,
+  TURNS: 8,
+  RUN_TOKENS: 150000,
+  TIMEOUT_MINUTES: 3,
+  // A finished question is kept this long for GET /ai/ask/:id.
+  KEEP_MINUTES: 60,
+};
+
 module.exports = {
   DATA_CLASSES,
   SELF_SERVICE_DATA_CLASSES,
@@ -164,4 +183,6 @@ module.exports = {
   AI_ANALYSIS,
   AI_INVESTIGATION,
   AI_ACTIONS,
+  AI_ASK_ROLES,
+  AI_ASK,
 };

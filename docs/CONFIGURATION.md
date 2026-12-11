@@ -116,7 +116,7 @@ Production writes JSON logs to stdout. Values under secret-looking keys (passwor
 
 The same daily cleanup marks a backup, automation run or discovery scan that is still "running" a day after it began as failed: it belonged to a process that stopped mid-run.
 
-Automation AI steps take no environment variables: the model provider, its key, what it may read and its limits are set in **Settings → AI** (admin), described in [AI_STEPS.md](AI_STEPS.md).
+Automation AI steps and the Ask panel take no environment variables: the model provider, its key, what it may read, who may ask and its limits are set in **Settings → AI** (admin), described in [AI_STEPS.md](AI_STEPS.md).
 
 ### System Status page
 

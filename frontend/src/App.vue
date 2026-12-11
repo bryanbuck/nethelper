@@ -1,11 +1,13 @@
 <script setup>
-import { ref, computed, onMounted } from 'vue'
+import { ref, computed, watch, onMounted } from 'vue'
 import { useTheme, useDisplay } from 'vuetify'
 import { useRoute } from 'vue-router'
 import { useAuthStore } from '@/stores/auth'
 import StatusBar from '@/components/common/StatusBar.vue'
 import ChangePasswordDialog from '@/components/common/ChangePasswordDialog.vue'
 import AlertBell from '@/components/common/AlertBell.vue'
+import AskPanel from '@/components/ai/AskPanel.vue'
+import { useAskStore } from '@/stores/ask'
 import { THEMES, writeThemePreference } from '@/utils/theme-preference'
 import { appDefaults } from '@/plugins/theme-defaults'
 import { prereleaseLabel } from '@/utils/version'
@@ -16,6 +18,10 @@ const { xs } = useDisplay()
 const themeDefaults = computed(() => appDefaults(theme.global.name.value, xs.value))
 const route = useRoute()
 const authStore = useAuthStore()
+// The Ask panel: offered when Settings → AI lets this user ask; checked again
+// whenever the signed-in user changes.
+const askStore = useAskStore()
+watch(() => (authStore.isAuthenticated ? authStore.user?.id : null), (id) => askStore.load(id || null), { immediate: true })
 
 const drawer = ref(false)
 const changePasswordOpen = ref(false)
@@ -139,6 +145,17 @@ onMounted(() => {
           </v-toolbar-title>
 
           <!-- No v-spacer: the title already grows, and a spacer would halve its room on phones. -->
+
+          <v-btn
+            v-if="askStore.available"
+            icon
+            :color="onPrimary"
+            title="Ask about the network"
+            aria-label="Ask about the network"
+            @click="askStore.open = !askStore.open"
+          >
+            <v-icon>mdi-creation</v-icon>
+          </v-btn>
 
           <AlertBell :color="onPrimary" />
 
@@ -267,6 +284,8 @@ onMounted(() => {
             </div>
           </template>
         </v-navigation-drawer>
+
+        <AskPanel v-if="askStore.available" />
       </template>
 
       <v-main>

@@ -108,6 +108,34 @@ export const AI_ACTIONS = [
 ]
 export const AI_MAX_PROPOSALS = 3
 
+// Who may use the Ask panel (backend AI_ASK_ROLES; Settings → AI askMinRole)
+export const AI_ASK_ROLES = [
+  { value: 'off', title: 'No one (panel off)' },
+  { value: 'viewer', title: 'Everyone (viewers too)' },
+  { value: 'operator', title: 'Operators and admins' },
+  { value: 'admin', title: 'Admins only' }
+]
+
+// The Ask panel's per-question limits (backend AI_ASK)
+export const AI_ASK = {
+  MAX_QUESTION_CHARS: 2000,
+  MAX_HISTORY: 6,
+  MAX_HISTORY_ANSWER_CHARS: 1500,
+  MAX_ANSWER_CHARS: 6000,
+  TURNS: 8,
+  RUN_TOKENS: 150000,
+  TIMEOUT_MINUTES: 3,
+  KEEP_MINUTES: 60
+}
+
+// Why the Ask panel is not available (ask.service.js availability reasons)
+export const ASK_UNAVAILABLE = {
+  'not-configured': 'No AI provider is set up (Settings → AI).',
+  disabled: 'AI is turned off in Settings → AI.',
+  off: 'The Ask panel is turned off in Settings → AI.',
+  role: 'Your role may not use the Ask panel.'
+}
+
 /** One proposal as a line, as the backend's {{steps.<name>.proposals}} renders it. */
 export function proposalText(p) {
   const what = {
