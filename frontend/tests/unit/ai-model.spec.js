@@ -48,6 +48,8 @@ describe('text helpers', () => {
     expect(model.aiRunText({ model: 'claude-opus-5-5', inputTokens: 10, outputTokens: 2, ms: 2500, truncated: true }))
       .toBe('claude-opus-5-5: 10 in, 2 out, 2.5 s, context cut to the size limit')
     expect(model.aiRunText(null)).toBe('')
+    expect(model.aiRunText({ model: 'm', inputTokens: 1, outputTokens: 1, pseudonymized: { mac: 2, ip: 1 } }))
+      .toBe('m: 1 in, 1 out, 3 addresses/names sent as tokens')
     expect(model.aiRunText({ model: 'm', inputTokens: 1000, outputTokens: 20, calls: 4, stoppedBy: 'turns' }))
       .toBe(`m: ${(1000).toLocaleString()} in, 20 out, 4 calls, stopped: round limit reached`)
     expect(model.aiRunText({ model: 'm', inputTokens: 1, outputTokens: 1, calls: 1, stoppedBy: 'done' })).toBe('m: 1 in, 1 out')

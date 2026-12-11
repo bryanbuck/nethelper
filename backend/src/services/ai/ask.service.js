@@ -210,7 +210,7 @@ async function execute(entry, user, history, device) {
         userId: user.id,
         changes: { via: 'ask', ok: true, questionChars: entry.question.length, history: history.length, ...ai },
       });
-      done({ status: 'done', answer: { text: answer, confidence }, ai: { model: ai.model, inputTokens: ai.inputTokens, outputTokens: ai.outputTokens, calls: ai.calls, turns: ai.turns, ms: ai.ms, stoppedBy: ai.stoppedBy } });
+      done({ status: 'done', answer: { text: answer, confidence }, ai: { model: ai.model, inputTokens: ai.inputTokens, outputTokens: ai.outputTokens, calls: ai.calls, turns: ai.turns, ms: ai.ms, stoppedBy: ai.stoppedBy, ...(ai.pseudonymized ? { pseudonymized: ai.pseudonymized } : {}) } });
     }, { signal: stop.signal });
   } catch (error) {
     const cancelled = error.code === 'CANCELLED' && !stop.state.timedOut;
