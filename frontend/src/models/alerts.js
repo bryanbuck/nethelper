@@ -29,6 +29,7 @@ export const ALERT_RULE_LABELS = {
   'device.cloud-config': 'Config out of sync (cloud)',
   'live.poe-fault': 'PoE fault',
   'port.stp-inconsistent': 'Port held by spanning tree',
+  'port.expected-client': 'Expected device missing from its port',
   'live.monitor-down': 'Live monitor lost',
   'backup.failed': 'Backup failed',
   'sync.failed': 'Cloud sync failed',

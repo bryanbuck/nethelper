@@ -118,6 +118,13 @@ const ALERT_RULES = {
     // Read every Port Identity interval (30 min by default): one read is enough.
     settleSeconds: 0,
   },
+  'port.expected-client': {
+    label: 'Expected device missing from its port',
+    description: 'A port whose note names an expected device (Ports tab, Expected device) doesn\'t have it: it moved to another port, other devices are there instead, or nothing is. Checked after each Port Identity read of the switch; a device that is only quiet still counts as there. Resolves when it is back or the pin is removed.',
+    severity: 'warning',
+    // Client aging already rides out a quiet device: one read is enough.
+    settleSeconds: 0,
+  },
   'live.monitor-down': {
     label: 'Live monitor lost',
     description: 'The live monitor lost its session to a device with Always monitor on.',

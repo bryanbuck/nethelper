@@ -80,6 +80,8 @@ const mockQueue = { getWaiting: jest.fn(async () => []), add: jest.fn(async () =
 jest.mock('../../src/config/bull', () => ({ getQueue: () => mockQueue }));
 const mockAlerts = { raise: jest.fn(async () => null), clearPortsExcept: jest.fn(async () => 0) };
 jest.mock('../../src/services/alert.service', () => mockAlerts);
+const mockExpected = { reconcile: jest.fn(async () => ({ missing: 0 })) };
+jest.mock('../../src/services/ports/expected-alerts', () => mockExpected);
 
 const { parseCentralWiredClients } = require('../../src/services/ports/parsers/cloud-clients');
 const devicePoller = require('../../src/services/device-poller.service');
@@ -149,6 +151,9 @@ describe('collectAll', () => {
       expect.objectContaining({ deviceId: 'no-cred', source: 'cloud', error: null }),
     ]));
     expect(states.find((s) => s.deviceId === 'd-studio').portSummary['1/1/13']).toMatchObject({ uplink: true, macCount: 56 });
+    // Pinned devices are checked once, after moves, on the switches read this time.
+    expect(mockExpected.reconcile).toHaveBeenCalledTimes(1);
+    expect(mockExpected.reconcile.mock.calls[0][0].sort()).toEqual(['d-studio', 'no-cred']);
   });
 
   it('a failed switch read with no cloud records the failure and changes no sighting', async () => {

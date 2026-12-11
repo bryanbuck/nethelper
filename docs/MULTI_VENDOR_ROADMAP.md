@@ -179,7 +179,7 @@ A provider that supports `events` offers `openEventStream(channels)`. `cloud/clo
 "What is plugged into this switch port?", plus a place to record what people know about the port. Status and open work: `ROADMAP_AND_TODO.md` item 19.
 
 **Ports and clients are different things.**
-- `PortNote` belongs to the port: a label (≤ 64 characters, the future port description), location, owner, notes, a kind override, an optional expected MAC. Every save or clear is a `PortNoteRevision`.
+- `PortNote` belongs to the port: a label (≤ 64 characters, the future port description), location, owner, notes, a kind override, an optional expected MAC. Every save or clear is a `PortNoteRevision`. **Alert** `port.expected-client` (`ports/expected-alerts.js`, since 0.9.2): after each collection, on the switches read successfully and after moves are worked out, a port whose expected MAC has no live sighting (`present` or `unconfirmed`) gets one alert, with `data.case` `moved` (live on another port, named), `replaced` (other clients live on the port) or `missing` (with the port's link state); a pin set, changed or removed only resolves (never opens) at once. Stored data only. Turning collection off or purging its data resolves this rule's and `port.stp-inconsistent`'s alerts, which no read would clear.
 - `PortClient` sightings are what reads see: MAC, vendor, IP, hostname, 802.1X user, the cloud's profile, VLAN, LLDP identity, sources. They come and go.
 - `PortReadState` (per device and source `device-rest|ssh|cloud`): last read, last success, error, per-port summary (MAC counts, PoE, STP).
 

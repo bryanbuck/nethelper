@@ -39,6 +39,7 @@ const {
 } = require('./client-merge');
 const aging = require('./client-aging');
 const stpAlerts = require('./stp-alerts');
+const expectedAlerts = require('./expected-alerts');
 const logger = require('../../utils/logger');
 
 /**
@@ -565,6 +566,9 @@ class PortClientService {
     const moved = await this.applyMoves(placements, now)
       .catch((error) => { logger.warn(`port-clients: move detection failed: ${error.message}`); return 0; });
     await this.prune().catch((error) => logger.warn(`port-clients: prune failed: ${error.message}`));
+    // Pinned devices (a port note's expected MAC) missing from their port, on
+    // the switches read this time; after moves, so a moved one says where.
+    await expectedAlerts.reconcile(results.filter((r) => r.status === 'ok').map((r) => r.deviceId));
 
     const summary = {
       trigger,
