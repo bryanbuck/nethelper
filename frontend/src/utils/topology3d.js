@@ -16,12 +16,18 @@
  * one overlay; here they show together. Styles come from the same models the
  * 2D canvas uses (models/topology-vlans.js, models/topology-vxlan.js).
  *
+ * Spanning tree (models/topology-stp.js): a floor link carries `stp`
+ * ('blocked' | 'partial' | null, as in 2D) and a VLAN span `blocked` for its
+ * VLAN; both carry `stops`, a point a quarter of the way in from each end STP
+ * blocks, where the renderer draws a collar around the line.
+ *
  * Scene ids: a floor node is its graph id, `vlan:<vlan>:<id>` its pad on a
  * VLAN tier, `vtep:<id>` its VTEP ring.
  */
 import { NODE_SIZE } from './topologyLayout'
 import { edgeVlanStatus, edgeMismatch, vlanNodeRoles, vlanEdgeAt, vlanEdgeKind, isManagementVlan } from '@/models/topology-vlans'
 import { visibleTunnels, tunnelStatusFor } from '@/models/topology-vxlan'
+import { edgeStpState, edgeStpBlocked, stpBlockedEnds } from '@/models/topology-stp'
 
 /** 2D layout pixels per 3D world unit. */
 export const UNIT = 40
@@ -29,6 +35,19 @@ export const UNIT = 40
 export const FLOOR_TOP = 0.8
 /** Lowest overlay plane height; a wider map raises it so the planes stay apart. */
 export const OVERLAY_Y = 9
+/** How far along a link, from the blocked end, its STP collar sits. */
+const STOP_AT = 0.25
+
+/** Where to draw the STP collars on a line from `a` (source end) to `b` (target end). */
+function stpStops(edge, a, b) {
+  return stpBlockedEnds(edge)
+    .filter((node) => node === edge.source || node === edge.target)
+    .map((node) => {
+      const [from, to] = node === edge.source ? [a, b] : [b, a]
+      return { node, at: from.map((v, i) => v + (to[i] - v) * STOP_AT), toward: to }
+    })
+}
+
 /** Gap between parallel links of one pair of nodes. */
 const PARALLEL_GAP = 0.35
 /** VLAN tiers shown at once. */
@@ -151,6 +170,7 @@ export function scenePlan(graph, positions, {
       const status = vlan === null ? null : edgeVlanStatus(e, vlan, nodesById)
       const mismatch = vlan === null && showMismatches && !!edgeMismatch(e)
       const ghost = byId.get(e.source).kind === 'ghost' || byId.get(e.target).kind === 'ghost'
+      const stp = vxlan || status === 'absent' ? null : edgeStpState(e, vlan)
       links.push({
         id: e.id,
         source: e.source,
@@ -161,6 +181,8 @@ export function scenePlan(graph, positions, {
         mismatch,
         ghost,
         oneway: !e.bidirectional && !ghost && !status,
+        stp,
+        stops: stp ? stpStops(e, shift(a), shift(b)) : [],
         faded: vxlan || layerIds.length > 0 || (vlan === null && showMismatches && !mismatch)
       })
     })
@@ -227,7 +249,11 @@ export function scenePlan(graph, positions, {
       if (!padOf.has(link.source) || !padOf.has(link.target)) continue
       const status = edgeVlanStatus(edgesById.get(link.id), id, nodesById)
       if (status !== 'carried' && status !== 'pruned') continue
-      spans.push({ id: `${id}:${link.id}`, edgeId: link.id, status, a: [link.a[0], y, link.a[2]], b: [link.b[0], y, link.b[2]] })
+      const edge = edgesById.get(link.id)
+      const a = [link.a[0], y, link.a[2]]
+      const b = [link.b[0], y, link.b[2]]
+      const blocked = edgeStpBlocked(edge, id)
+      spans.push({ id: `${id}:${link.id}`, edgeId: link.id, status, a, b, blocked, stops: blocked ? stpStops(edge, a, b) : [] })
     }
     // Tunnels that carry a VNI both ends map to this VLAN: the VLAN's own L2
     // extension, as an arc on this tier (or, with the VXLAN layer, a join

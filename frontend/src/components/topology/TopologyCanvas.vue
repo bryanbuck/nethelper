@@ -49,6 +49,11 @@
  * `vni`) are drawn as extra edges between the nodes' side handles, styled by
  * status (models/topology-vxlan.js); cabled links fade, and nodes are styled
  * by `vxlanRoles`. Tunnel-only nodes (another site's VTEP) appear only then.
+ *
+ * Spanning tree (models/topology-stp.js): a link STP blocks for the view (no
+ * VLAN: blocked for every VLAN; with the VLAN overlay: for that VLAN) is drawn
+ * dashed and faded and labelled "STP blocked"; with no VLAN picked, a link
+ * blocked for some VLANs only names them in its label. Not with VXLAN on.
  */
 import { ref, computed, watch, markRaw, nextTick } from 'vue'
 import { VueFlow, useVueFlow } from '@vue-flow/core'
@@ -66,6 +71,7 @@ import SubnetGroupNode from './nodes/SubnetGroupNode.vue'
 import { layoutTopology } from '@/utils/topologyLayout'
 import { edgeVlanStatus, edgeMismatch, vlanEdgeAt, vlanEdgeKind, isManagementVlan } from '@/models/topology-vlans'
 import { visibleTunnels, tunnelStatusFor, tunnelLabel } from '@/models/topology-vxlan'
+import { edgeStpState, stpEdgeLabel } from '@/models/topology-stp'
 
 const props = defineProps({
   graph: { type: Object, required: true },
@@ -147,11 +153,14 @@ const cabledEdges = computed(() => props.graph.edges.map((e) => {
   const status = props.vlan === null ? null : edgeVlanStatus(e, props.vlan, nodesById.value)
   const mismatch = props.vlan === null && props.showMismatches && edgeMismatch(e)
   const ports = [e.sourcePort, e.targetPort].filter(Boolean).join(' ↔ ')
+  // Spanning tree: a link blocked in this view, or (no VLAN picked) for some VLANs.
+  const stp = props.vxlan || status === 'absent' ? null : edgeStpState(e, props.vlan)
+  const text = [status === 'pruned' || mismatch ? `⚠ ${ports}` : ports, stpEdgeLabel(stp, e)].filter(Boolean).join(' · ')
   return {
     id: e.id,
     source: e.source,
     target: e.target,
-    label: status === 'pruned' || mismatch ? `⚠ ${ports}` : ports,
+    label: text,
     labelBgPadding: [4, 2],
     labelBgBorderRadius: 4,
     class: {
@@ -159,7 +168,8 @@ const cabledEdges = computed(() => props.graph.edges.map((e) => {
       'topo-edge-oneway': !e.bidirectional && !toGhost && !status,
       [`topo-edge-vlan-${status}`]: !!status,
       'topo-edge-mismatch': !!mismatch,
-      'topo-edge-faded': props.vxlan || (props.vlan === null && props.showMismatches && !mismatch)
+      'topo-edge-faded': props.vxlan || (props.vlan === null && props.showMismatches && !mismatch),
+      [`topo-edge-stp-${stp}`]: !!stp
     },
     data: e
   }
@@ -368,6 +378,22 @@ defineExpose({ relayout, focusNode, fit: () => fitView({ padding: 0.15 }) })
 :deep(.topo-edge-vlan-pruned .vue-flow__edge-text),
 :deep(.topo-edge-mismatch .vue-flow__edge-text) {
   fill: rgb(var(--v-theme-warning));
+  font-weight: 600;
+}
+
+:deep(.topo-edge-stp-blocked .vue-flow__edge-path) {
+  stroke: rgba(var(--v-theme-on-surface), 0.45);
+  stroke-width: 2;
+  stroke-dasharray: 3 5;
+}
+
+:deep(.topo-edge-stp-blocked:not(.topo-edge-faded)) {
+  opacity: 0.6;
+}
+
+:deep(.topo-edge-stp-blocked .vue-flow__edge-text),
+:deep(.topo-edge-stp-partial .vue-flow__edge-text) {
+  fill: rgb(var(--v-theme-warning-text));
   font-weight: 600;
 }
 

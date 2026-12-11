@@ -294,6 +294,7 @@
             <span><v-icon size="12">mdi-circle-outline</v-icon> hollow: transit only</span>
             <span><v-icon size="12" color="primary">mdi-square-outline</v-icon> managed on it</span>
             <span><v-icon size="12" color="info">mdi-circle-small</v-icon> watched device</span>
+            <span v-if="hasStpBlocks"><span class="swatch swatch-stp" /> spanning tree blocks it (ring at the blocked end)</span>
           </div>
           <div v-if="layerVxlan" v-show="!xs || legendOpen" class="text-caption text-truncate mt-1">
             <strong>VXLAN</strong>
@@ -333,6 +334,7 @@
             <span><v-icon size="14" color="primary">mdi-router</v-icon> routed here</span>
             <span><span class="swatch swatch-transit" /> transit only</span>
             <span><v-icon size="14" color="primary">mdi-cog-outline</v-icon> managed on it</span>
+            <span v-if="hasStpBlocks"><span class="swatch swatch-stp" /> spanning tree blocks it</span>
           </div>
           <div v-if="selectedVlanEntry?.vnis?.length" v-show="!xs || legendOpen" class="text-caption mt-1">
             <v-icon size="14">mdi-tunnel-outline</v-icon>
@@ -423,7 +425,8 @@
           :items="rideItems"
           :path="ridePath"
           :hint="rideHint"
-          :from-name="rideFrom ? nodeName(rideFrom) : ''"
+          :from-name="rideFrom ? endpointName(rideFrom) : ''"
+          @hosts="rememberHosts"
           @close="closeRide"
         />
       </template>
@@ -797,7 +800,8 @@ import {
 import { useRoute, useRouter } from 'vue-router'
 import TopologyCanvas from '@/components/topology/TopologyCanvas.vue'
 import MapRideBar from '@/components/topology/MapRideBar.vue'
-import { tracePath, stpBlockText } from '@/models/topology-path'
+import { stpBlockText } from '@/models/topology-stp'
+import { traceEndpoints } from '@/models/topology-endpoints'
 import { MAX_VLAN_LAYERS, LAYER_COLORS } from '@/utils/topology3d'
 import ImportDiscoveredDialog from '@/components/discovery/ImportDiscoveredDialog.vue'
 import ActionButton from '@/components/common/ActionButton.vue'
@@ -887,6 +891,8 @@ const optionsOpen = ref(false)
 const showOptions = computed(() => !xs.value || optionsOpen.value)
 const legendOpen = ref(false)
 const graph = computed(() => topologyStore.graph)
+// Some link on the map has a port spanning tree blocks (legends add a swatch).
+const hasStpBlocks = computed(() => (graph.value?.edges || []).some((e) => e.stp?.blocked?.length))
 const stats = computed(() => topologyStore.stats)
 
 const siteItems = computed(() => [
@@ -962,12 +968,26 @@ const rideItems = computed(() => searchItems.value.filter((i) => nodesById.value
 const rideWithin = ref(null)
 const rideVlan = computed(() => (layerVlans.value.includes(rideWithin.value) ? rideWithin.value : null))
 const rideVni = computed(() => (layerVxlan.value ? selectedVni.value : null))
+// An end is a map node id, or a host found by the ride bar's search
+// (`host:<mac>@<switch>`, resolved from rideHosts; models/topology-endpoints.js).
+const rideHosts = ref(new Map())
+function rememberHosts(hosts) {
+  const next = new Map(rideHosts.value)
+  for (const h of hosts) next.set(h.key, h)
+  rideHosts.value = next
+}
+const endpointOf = (value) => (String(value).startsWith('host:') ? rideHosts.value.get(value) || null : { kind: 'node', id: value })
+const endpointName = (value) => (String(value).startsWith('host:') ? rideHosts.value.get(value)?.name || 'the host' : nodeName(value))
 const ridePath = computed(() => (rideFrom.value && rideTo.value
-  ? tracePath(graph.value, rideFrom.value, rideTo.value, { vlan: rideVlan.value, vni: rideVni.value, onLayer: rideVlan.value !== null })
+  ? traceEndpoints(graph.value, endpointOf(rideFrom.value), endpointOf(rideTo.value), { vlan: rideVlan.value, vni: rideVni.value, layers: layerVlans.value })
   : null))
 const rideHint = computed(() => {
   const vlan = rideVlan.value
   const vni = rideVni.value
+  // A host's own VLAN decides its part of the path, not "Within".
+  if ([rideFrom.value, rideTo.value].some((v) => String(v).startsWith('host:'))) {
+    return layerVxlan.value && vni === null ? 'Pick a VNI to follow VXLAN tunnels.' : 'Each host\'s part of the path stays in its own VLAN.'
+  }
   if (layerVxlan.value && vni === null) return `${vlan !== null ? `On the VLAN ${vlan} layer. ` : ''}Pick a VNI to follow VXLAN tunnels.`
   if (vlan !== null && vni !== null) return `On the VLAN ${vlan} layer: only links that carry it, and VNI ${vni} tunnels where a VTEP maps it to VLAN ${vlan}.`
   if (vlan !== null) return `On the VLAN ${vlan} layer: only links that carry it.`
@@ -1506,6 +1526,12 @@ onMounted(load)
 
 .swatch-tunnel-down {
   border-top-color: rgb(var(--v-theme-error));
+}
+
+.swatch-stp {
+  border-top-width: 2px;
+  border-top-style: dashed;
+  border-top-color: rgba(var(--v-theme-on-surface), 0.45);
 }
 
 .swatch-unknown {

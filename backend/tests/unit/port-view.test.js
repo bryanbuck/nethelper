@@ -239,6 +239,14 @@ describe('search', () => {
     expect(noteWhere.some((c) => 'expectedMac' in c)).toBe(false);
   });
 
+  it('returns each client\'s VLAN (the map\'s endpoint trace starts there)', async () => {
+    mockPrisma.portClient.findMany.mockResolvedValueOnce([{
+      mac: 'aa:bb:cc:00:00:01', ip: '10.0.10.5', vlan: 10, port: '1/1/7', portLabel: '1/1/7', state: 'present', device: { id: 'sw', name: 'Sw-A' },
+    }]);
+    const { clients } = await portView.search('printer');
+    expect(clients[0]).toMatchObject({ vlan: 10, ip: '10.0.10.5', device: { id: 'sw' } });
+  });
+
   it('refuses a one-character search', async () => {
     await expect(portView.search('a')).rejects.toBeInstanceOf(PortError);
   });

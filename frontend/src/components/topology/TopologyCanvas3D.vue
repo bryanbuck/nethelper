@@ -31,6 +31,10 @@
  * moves a marker along the hops: animated to the next stop, a jump otherwise
  * or with reduced motion. `ride-arrived` reports each stop reached.
  *
+ * A link spanning tree blocks (the plan's `stp`/`blocked`) is a dashed rod
+ * in the plain link color; every blocked end gets a warning-colored collar
+ * around the line (`stops`), also on a link blocked for some VLANs only.
+ *
  * Renders on demand (camera moves, data changes, the ride), never in an idle
  * loop. Labels are DOM (CSS2DRenderer), so they follow the theme's CSS.
  */
@@ -245,6 +249,43 @@ function rod(a, b, radius, material) {
   return mesh
 }
 
+/** A rod in short pieces: a dashed line, for a link spanning tree blocks. */
+function dashedRod(a, b, radius, material, dash = 0.45, gap = 0.3) {
+  const group = new THREE.Group()
+  const from = v3(a)
+  const to = v3(b)
+  const length = from.distanceTo(to) || 0.001
+  const count = Math.max(1, Math.floor((length + gap) / (dash + gap)))
+  const at = (t) => from.clone().lerp(to, Math.min(1, t)).toArray()
+  for (let i = 0; i < count; i++) {
+    const start = (i * (dash + gap)) / length
+    group.add(rod(at(start), at(start + dash / length), radius, material))
+  }
+  return group
+}
+
+/**
+ * The collar around a line where spanning tree blocks it: a ring with its
+ * axis along the line, so it reads from the side and from above.
+ */
+function stpCollar(stop, material) {
+  const ring = new THREE.Mesh(new THREE.TorusGeometry(0.42, 0.12, 10, 28), material)
+  ring.position.copy(v3(stop.at))
+  // A torus lies in its XY plane (axis Z): turn Z onto the line.
+  ring.quaternion.setFromUnitVectors(new THREE.Vector3(0, 0, 1), v3(stop.toward).sub(v3(stop.at)).normalize())
+  return ring
+}
+
+/** Adds a mesh, or every mesh of a group, to the scene as one pickable thing. */
+function addPicked(object, pick) {
+  object.traverse((o) => {
+    if (!o.isMesh) return
+    o.userData.pick = pick
+    pickables.push(o)
+  })
+  content.add(object)
+}
+
 function label(text, sub, className) {
   const el = document.createElement('div')
   el.className = `map3d-label ${className || ''}`
@@ -338,12 +379,19 @@ function build() {
   }
 
   for (const link of p.links) {
-    const material = new THREE.MeshBasicMaterial({ color: linkColor(link), transparent: true, opacity: linkOpacity(link), depthWrite: false })
-    const mesh = rod(link.a, link.b, link.status === 'carried' ? 0.11 : 0.07, material)
     const edge = props.graph.edges.find((e) => e.id === link.id)
-    mesh.userData.pick = { type: 'edge', data: edge }
-    pickables.push(mesh)
-    content.add(mesh)
+    const pick = { type: 'edge', data: edge }
+    if (link.stp === 'blocked') {
+      const material = new THREE.MeshBasicMaterial({ color: linkColor({}), transparent: true, opacity: Math.min(linkOpacity(link), 0.55), depthWrite: false })
+      addPicked(dashedRod(link.a, link.b, 0.07, material), pick)
+    } else {
+      const material = new THREE.MeshBasicMaterial({ color: linkColor(link), transparent: true, opacity: linkOpacity(link), depthWrite: false })
+      addPicked(rod(link.a, link.b, link.status === 'carried' ? 0.11 : 0.07, material), pick)
+    }
+    for (const stop of link.stops) {
+      const opacity = link.faded ? 0.3 : link.stp === 'blocked' ? 0.95 : 0.6
+      addPicked(stpCollar(stop, new THREE.MeshBasicMaterial({ color: lineColor('warning'), transparent: true, opacity, depthWrite: false })), pick)
+    }
   }
 
   buildVlanLayers(p)
@@ -500,12 +548,14 @@ function buildVlanLayers(p) {
 
     for (const span of layer.spans) {
       const carried = span.status === 'carried'
-      const mesh = rod(span.a, span.b, carried ? 0.1 : 0.06, new THREE.MeshBasicMaterial({
-        color: carried ? color : lineColor('warning'), transparent: true, opacity: carried ? 0.9 : 0.7, depthWrite: false
-      }))
-      mesh.userData.pick = { type: 'edge', data: props.graph.edges.find((e) => e.id === span.edgeId) }
-      pickables.push(mesh)
-      content.add(mesh)
+      const pick = { type: 'edge', data: props.graph.edges.find((e) => e.id === span.edgeId) }
+      const material = new THREE.MeshBasicMaterial({
+        color: carried ? color : lineColor('warning'), transparent: true, opacity: span.blocked ? 0.5 : carried ? 0.9 : 0.7, depthWrite: false
+      })
+      addPicked(span.blocked ? dashedRod(span.a, span.b, 0.06, material) : rod(span.a, span.b, carried ? 0.1 : 0.06, material), pick)
+      for (const stop of span.stops) {
+        addPicked(stpCollar(stop, new THREE.MeshBasicMaterial({ color: lineColor('warning'), transparent: true, opacity: 0.95, depthWrite: false })), pick)
+      }
     }
 
     for (const bridge of layer.bridges) {
@@ -703,13 +753,18 @@ function buildRide() {
   const legs = stopPoints.value
   if (!legs.length || legs.some((l) => !l.length)) return
   const color = lineColor('warning')
-  for (const points of legs) {
+  legs.forEach((points, i) => {
+    // A host joining its switch, or routing on one device off the tiers: no line.
+    const length = points.slice(1).reduce((sum, p, j) => sum + Math.hypot(p[0] - points[j][0], p[1] - points[j][1], p[2] - points[j][2]), 0)
+    if (length < 0.01) return
+    // Between two routers nobody read: a thin, faint line, not a link.
+    const gap = props.ride.hops[i]?.kind === 'gap'
     const curve = new THREE.CatmullRomCurve3(points.map(v3))
     rideGroup.add(new THREE.Mesh(
-      new THREE.TubeGeometry(curve, Math.max(2, points.length * 2), 0.07, 8, false),
-      new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.45, depthWrite: false })
+      new THREE.TubeGeometry(curve, Math.max(2, points.length * 2), gap ? 0.03 : 0.07, 8, false),
+      new THREE.MeshBasicMaterial({ color, transparent: true, opacity: gap ? 0.2 : 0.45, depthWrite: false })
     ))
-  }
+  })
   marker = new THREE.Group()
   marker.add(new THREE.Mesh(new THREE.SphereGeometry(0.45, 20, 14), new THREE.MeshBasicMaterial({ color })))
   const halo = new THREE.Mesh(new THREE.SphereGeometry(0.8, 20, 14), new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.25, depthWrite: false }))

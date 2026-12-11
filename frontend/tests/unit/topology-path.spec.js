@@ -2,7 +2,8 @@
 // selected VLAN (only links that carry it) and VNI (tunnels that carry it),
 // built on graphs from the backend's own buildGraph.
 import { createRequire } from 'node:module'
-import { tracePath, PATH_NOTE, pathStpLines, stpBlockText } from '@/models/topology-path'
+import { tracePath, PATH_NOTE, pathStpLines } from '@/models/topology-path'
+import { stpBlockText } from '@/models/topology-stp'
 
 const require = createRequire(import.meta.url)
 const { buildGraph } = require('../../../backend/src/services/topology/graph.js')

@@ -25,28 +25,9 @@ import { edgeVlanStatus } from './topology-vlans'
 import { tunnelStatusFor } from './topology-vxlan'
 import { vtepId, padId } from '@/utils/topology3d'
 import { timeAgo } from './activity'
+import { edgeStpBlocked, stpBlockText } from './topology-stp'
 
 export const PATH_NOTE = 'Follows discovered LLDP/CDP links by fewest hops, leaving out links spanning tree blocks as last read. Routing and ECMP aren\'t taken into account, so traffic between VLANs may take another way.'
-
-/**
- * Does spanning tree block this link for `vlan`? Without a VLAN picked, a
- * per-VLAN block (RPVST/PVST) doesn't count; one covering every VLAN, or an
- * MST instance whose VLANs aren't read, always does.
- */
-export function edgeStpBlocked(edge, vlan = null) {
-  return (edge?.stp?.blocked || []).some((b) => b.vlans === 'all' || b.vlans === null ||
-    (vlan !== null && Array.isArray(b.vlans) && b.vlans.includes(vlan)))
-}
-
-/** "Sw-CoreA 1/1/49 (in lag1): Alternate, VLAN 10" for one blocked end. */
-export function stpBlockText(block, nodesById) {
-  const where = `${nameOf(nodesById, block.node)} ${block.port}${block.via ? ` (in ${block.via})` : ''}`
-  const why = block.inconsistent?.length ? block.inconsistent.join(', ') : block.role || 'blocking'
-  const vlans = block.vlans === 'all' ? ''
-    : Array.isArray(block.vlans) ? `, VLAN ${block.vlans.join(', ')}`
-      : `, ${(block.instances || []).join(', ') || 'an instance'} (its VLANs aren't read)`
-  return `${where}: ${why}${vlans}`
-}
 
 const nameOf = (nodesById, id) => nodesById.get(id)?.data?.name || id
 
