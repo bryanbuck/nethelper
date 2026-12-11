@@ -415,7 +415,7 @@ class PortViewService {
     return {
       clients: found.map((c) => ({
         watched: watched.get(c.mac) || null,
-        device: c.device, port: c.port, portLabel: c.portLabel, mac: c.mac, ip: c.ip, hostname: c.hostname, username: c.username,
+        device: c.device, port: c.port, portLabel: c.portLabel, mac: c.mac, ip: c.ip, vlan: c.vlan, hostname: c.hostname, username: c.username,
         vendor: c.vendor, profile: c.profile, state: c.state, lastSeen: c.lastSeen, goneAt: c.goneAt, goneReason: c.goneReason,
       })),
       notes: notes.map((n) => ({

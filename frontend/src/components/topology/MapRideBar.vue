@@ -3,11 +3,15 @@
     <div class="d-flex flex-wrap align-center ga-2">
       <v-icon size="18" color="warning">mdi-map-marker-path</v-icon>
       <v-autocomplete
+        v-model:search="fromSearch.text"
         :model-value="from"
-        :items="items"
+        :items="fieldItems(from, fromSearch)"
+        :loading="fromSearch.loading"
         item-title="title"
         item-value="value"
         label="From"
+        placeholder="A device, or a host by name, IP or MAC"
+        no-filter
         density="compact"
         variant="outlined"
         hide-details
@@ -16,11 +20,15 @@
       />
       <v-btn icon="mdi-swap-horizontal" size="small" variant="text" title="Swap ends" aria-label="Swap ends" :disabled="!from || !to" @click="swap" />
       <v-autocomplete
+        v-model:search="toSearch.text"
         :model-value="to"
-        :items="items"
+        :items="fieldItems(to, toSearch)"
+        :loading="toSearch.loading"
         item-title="title"
         item-value="value"
         label="To"
+        placeholder="A device, or a host by name, IP or MAC"
+        no-filter
         density="compact"
         variant="outlined"
         hide-details
@@ -92,8 +100,10 @@
  * ride hop by hop. The path itself is models/topology-path.js tracePath();
  * the canvas animates the marker and reports each arrival.
  */
-import { computed } from 'vue'
+import { computed, reactive, watch, onBeforeUnmount } from 'vue'
 import { pathStpLines } from '@/models/topology-path'
+import { hostEndpoint, hostTitle } from '@/models/topology-endpoints'
+import portsService from '@/services/ports.service'
 
 const SPEEDS = [0.5, 1, 2]
 
@@ -112,7 +122,60 @@ const props = defineProps({
   within: { type: Number, default: null }
 })
 
-const emit = defineEmits(['update:from', 'update:to', 'update:index', 'update:playing', 'update:speed', 'update:within', 'close'])
+const emit = defineEmits(['update:from', 'update:to', 'update:index', 'update:playing', 'update:speed', 'update:within', 'hosts', 'close'])
+
+// Hosts (Port Identity clients, watched devices) come from the fleet search,
+// as the user types; map devices from `items`. Every host found is kept, so a
+// picked one keeps its title, and handed to the view to resolve.
+const SEARCH_DELAY_MS = 300
+const known = new Map()
+const fromSearch = reactive({ text: '', hosts: [], loading: false, timer: null, seq: 0 })
+const toSearch = reactive({ text: '', hosts: [], loading: false, timer: null, seq: 0 })
+
+function lookUp(state) {
+  clearTimeout(state.timer)
+  const q = (state.text || '').trim()
+  // Typing shows the picked item's title in the field: no search for that.
+  const picked = [...props.items, ...known.values()].some((i) => i.title === q)
+  if (q.length < 2 || picked) {
+    state.hosts = []
+    state.loading = false
+    return
+  }
+  state.timer = setTimeout(async () => {
+    const seq = ++state.seq
+    state.loading = true
+    try {
+      const { clients } = await portsService.search(q)
+      if (seq !== state.seq) return
+      const hosts = clients.filter((c) => c.state !== 'gone' && c.device?.id).map(hostEndpoint)
+      for (const h of hosts) known.set(h.key, { title: hostTitle(h), value: h.key, host: h })
+      state.hosts = hosts.map((h) => h.key)
+      emit('hosts', hosts)
+    } catch {
+      if (seq === state.seq) state.hosts = []
+    } finally {
+      if (seq === state.seq) state.loading = false
+    }
+  }, SEARCH_DELAY_MS)
+}
+watch(() => fromSearch.text, () => lookUp(fromSearch))
+watch(() => toSearch.text, () => lookUp(toSearch))
+onBeforeUnmount(() => {
+  clearTimeout(fromSearch.timer)
+  clearTimeout(toSearch.timer)
+})
+
+/** Map devices matching the typed text, then hosts found; the picked one always. */
+function fieldItems(value, state) {
+  const q = (state.text || '').trim().toLowerCase()
+  const nodes = !q || props.items.some((i) => i.title.toLowerCase() === q)
+    ? props.items
+    : props.items.filter((i) => i.title.toLowerCase().includes(q))
+  const hosts = state.hosts.map((k) => known.get(k)).filter(Boolean)
+  const picked = value && known.has(value) && !state.hosts.includes(value) ? [known.get(value)] : []
+  return [...nodes, ...picked, ...hosts]
+}
 
 const withinItems = computed(() => [
   { title: 'Any link', value: null },

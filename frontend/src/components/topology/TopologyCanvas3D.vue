@@ -703,13 +703,18 @@ function buildRide() {
   const legs = stopPoints.value
   if (!legs.length || legs.some((l) => !l.length)) return
   const color = lineColor('warning')
-  for (const points of legs) {
+  legs.forEach((points, i) => {
+    // A host joining its switch, or routing on one device off the tiers: no line.
+    const length = points.slice(1).reduce((sum, p, j) => sum + Math.hypot(p[0] - points[j][0], p[1] - points[j][1], p[2] - points[j][2]), 0)
+    if (length < 0.01) return
+    // Between two routers nobody read: a thin, faint line, not a link.
+    const gap = props.ride.hops[i]?.kind === 'gap'
     const curve = new THREE.CatmullRomCurve3(points.map(v3))
     rideGroup.add(new THREE.Mesh(
-      new THREE.TubeGeometry(curve, Math.max(2, points.length * 2), 0.07, 8, false),
-      new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.45, depthWrite: false })
+      new THREE.TubeGeometry(curve, Math.max(2, points.length * 2), gap ? 0.03 : 0.07, 8, false),
+      new THREE.MeshBasicMaterial({ color, transparent: true, opacity: gap ? 0.2 : 0.45, depthWrite: false })
     ))
-  }
+  })
   marker = new THREE.Group()
   marker.add(new THREE.Mesh(new THREE.SphereGeometry(0.45, 20, 14), new THREE.MeshBasicMaterial({ color })))
   const halo = new THREE.Mesh(new THREE.SphereGeometry(0.8, 20, 14), new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.25, depthWrite: false }))
