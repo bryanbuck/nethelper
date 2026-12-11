@@ -227,7 +227,7 @@ Named volumes:
 | `nethelper_redisdata` | Redis (job queues, token cache; rebuildable) |
 | `nethelper_nethelper-data` | `/data/config-backups` (flat config files), `/data/config-repo` (Git mirror), `/data/git-known_hosts` (the mirror's SSH host key), and `/data/app-backups` (application backups; see [Backup and restore](OPERATIONS.md#backup-and-restore)) |
 
-To mirror backups to a remote over SSH, mount the key read-only into the backend container, then enter that path under Settings → API Credentials → Configuration Backup Git Mirror. For example, create `deploy/docker-compose.override.yml`:
+To mirror backups to a remote over SSH, mount the key read-only into the backend container, then enter that path under Settings → Git Mirror. For example, create `deploy/docker-compose.override.yml`:
 
 ```yaml
 services:

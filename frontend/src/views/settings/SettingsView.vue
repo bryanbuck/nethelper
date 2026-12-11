@@ -27,13 +27,17 @@
               <v-icon start>mdi-bell</v-icon>
               Alerts
             </v-tab>
-            <v-tab value="api-tokens">
+            <v-tab value="mcp">
               <v-icon start>mdi-robot-outline</v-icon>
-              API tokens
+              MCP Access
             </v-tab>
             <v-tab v-if="authStore.isAdmin" value="notifications">
               <v-icon start>mdi-send</v-icon>
               Notifications
+            </v-tab>
+            <v-tab v-if="authStore.isAdmin" value="git-mirror">
+              <v-icon start>mdi-source-branch</v-icon>
+              Git Mirror
             </v-tab>
             <v-tab v-if="authStore.isAdmin" value="app-backup">
               <v-icon start>mdi-backup-restore</v-icon>
@@ -52,7 +56,7 @@
           <v-divider></v-divider>
 
           <v-window v-model="activeTab">
-            <!-- API Credentials Tab -->
+            <!-- API Credentials: what NetHelper signs in to clouds and devices with -->
             <v-window-item value="credentials">
               <v-card-text>
                 <!-- Cloud Integrations (Central / Mist / Meraki) -->
@@ -67,14 +71,6 @@
                 <ErrorBoundary :show-details="isDevelopment">
                   <ApiCredentials />
                 </ErrorBoundary>
-
-                <!-- Configuration backup Git mirror (admin only, like its API) -->
-                <template v-if="authStore.isAdmin">
-                  <v-divider class="my-8"></v-divider>
-                  <ErrorBoundary :show-details="isDevelopment">
-                    <GitBackupSettings />
-                  </ErrorBoundary>
-                </template>
               </v-card-text>
             </v-window-item>
 
@@ -87,9 +83,9 @@
               </v-card-text>
             </v-window-item>
 
-            <!-- Email / webhook channels for alerts (admin only, like its API) -->
-            <!-- API tokens (MCP server), every role -->
-            <v-window-item value="api-tokens">
+            <!-- MCP Access: API tokens for AI assistants that read NetHelper over
+                 MCP, every role. Not the AI tab (NetHelper calling a model). -->
+            <v-window-item value="mcp">
               <v-card-text>
                 <ErrorBoundary :show-details="isDevelopment">
                   <ApiTokenSettings />
@@ -97,10 +93,20 @@
               </v-card-text>
             </v-window-item>
 
+            <!-- Email / webhook channels for alerts (admin only, like its API) -->
             <v-window-item v-if="authStore.isAdmin" value="notifications">
               <v-card-text>
                 <ErrorBoundary :show-details="isDevelopment">
                   <NotificationChannels />
+                </ErrorBoundary>
+              </v-card-text>
+            </v-window-item>
+
+            <!-- Configuration backup Git mirror (admin only, like its API) -->
+            <v-window-item v-if="authStore.isAdmin" value="git-mirror">
+              <v-card-text>
+                <ErrorBoundary :show-details="isDevelopment">
+                  <GitBackupSettings />
                 </ErrorBoundary>
               </v-card-text>
             </v-window-item>
@@ -165,9 +171,14 @@ const canTest = computed(() => ['admin', 'operator'].includes(authStore.userRole
 // Active tab state - defaults to 'credentials' or route query param (an old
 // or unavailable tab, e.g. the removed General/Advanced, falls back)
 const tabs = computed(() => [
-  'credentials', 'alerts', 'api-tokens', ...(authStore.isAdmin ? ['notifications', 'app-backup', 'data-collection'] : []), ...(canTest.value ? ['testing'] : [])
+  'credentials', 'alerts', 'mcp',
+  ...(authStore.isAdmin ? ['notifications', 'git-mirror', 'app-backup', 'data-collection'] : []),
+  ...(canTest.value ? ['testing'] : [])
 ])
-const activeTab = ref(tabs.value.includes(route.query.tab) ? route.query.tab : 'credentials')
+// Renamed tabs keep their old links working
+const RENAMED_TABS = { 'api-tokens': 'mcp' }
+const requestedTab = RENAMED_TABS[route.query.tab] || route.query.tab
+const activeTab = ref(tabs.value.includes(requestedTab) ? requestedTab : 'credentials')
 
 // Watch for tab changes and update URL
 const updateUrlTab = (tab) => {
@@ -183,6 +194,7 @@ watch(() => activeTab.value, (newTab) => {
 })
 
 onMounted(() => {
+  if (RENAMED_TABS[route.query.tab]) updateUrlTab(activeTab.value)
   debugLog.progress(DebugCategory.SETTINGS, 'Settings view mounted', { activeTab: activeTab.value })
 })
 </script>

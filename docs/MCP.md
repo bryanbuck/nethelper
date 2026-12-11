@@ -30,7 +30,7 @@ Config never leaves unscrubbed: passwords, SNMP communities, RADIUS/TACACS keys 
 
 ## Create a token
 
-1. **Settings → API tokens → New token.** Name it after the assistant ("Claude Code on my laptop"), pick the role, data classes, device groups and expiry.
+1. **Settings → MCP Access → New token.** Name it after the assistant ("Claude Code on my laptop"), pick the role, data classes, device groups and expiry.
 2. Copy the token. NetHelper shows it **once** and stores only a hash.
 3. The same dialog shows the setup for Claude Code and Claude Desktop with your token and this NetHelper's address filled in.
 

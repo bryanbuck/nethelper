@@ -2,9 +2,9 @@
   <div>
     <div class="d-flex align-center flex-wrap ga-2 mb-2">
       <div class="flex-grow-1">
-        <div class="text-h6">API tokens</div>
+        <div class="text-h6">MCP access for AI assistants</div>
         <p class="text-body-2 text-medium-emphasis mb-0">
-          A token lets an AI assistant that speaks MCP (Claude Desktop, Claude Code and others) read NetHelper as you,
+          An API token lets an AI assistant that speaks MCP (Claude Desktop, Claude Code and others) read NetHelper as you,
           with no more than your role. It can only read, only the kinds of data you tick, and only the devices you pick.
           NetHelper never gives out credentials or passwords. A token works for NetHelper's MCP server only, not for
           signing in or for the REST API.
@@ -15,6 +15,7 @@
 
     <v-alert v-if="loadError" type="error" variant="tonal" class="mb-4">{{ loadError }}</v-alert>
 
+    <div class="text-subtitle-1 font-weight-medium mt-4 mb-1">Your tokens</div>
     <v-table class="table-stack mb-6">
       <thead>
         <tr>
@@ -57,9 +58,12 @@
     </v-table>
 
     <template v-if="authStore.isAdmin">
-      <div class="text-h6">All tokens</div>
+      <div class="text-subtitle-1 font-weight-medium mb-1">
+        All tokens
+        <v-chip size="small" variant="tonal" label prepend-icon="mdi-shield-account" class="ml-2 align-middle">Admin only</v-chip>
+      </div>
       <p class="text-body-2 text-medium-emphasis">
-        Every user's tokens. Revoke any of them, or change what one may read; Configuration can be granted only here.
+        Every user's tokens, shown to admins only. Revoke any of them, or change what one may read; Configuration can be granted only here.
         Resetting a user's password revokes all of their tokens.
       </p>
       <v-table class="table-stack">

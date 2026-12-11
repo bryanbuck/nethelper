@@ -1,5 +1,5 @@
 /**
- * Personal API tokens for the MCP server (Settings → API tokens). Value lists
+ * Personal API tokens for the MCP server (Settings → MCP Access). Value lists
  * mirror backend/src/constants/ai.js (parity-tested in api-tokens.spec.js).
  */
 

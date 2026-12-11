@@ -1,4 +1,4 @@
-// Settings → API tokens: the data classes match the backend, the model's
+// Settings → MCP Access: the data classes match the backend, the model's
 // helpers, and the card (a new token is shown once; a viewer can't pick the
 // config class or a higher role).
 import { mount, flushPromises } from '@vue/test-utils'
