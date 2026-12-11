@@ -22,6 +22,7 @@ export const RUNNABLE_NODES = new Set([
   'action:http-request',
   'action:ai-analyze',
   'action:ai-investigate',
+  'action:ai-carry-out',
   'notification:channel',
   'notification:email'
 ])
@@ -66,7 +67,7 @@ export const CONFIG_CHANGE_KINDS = [
 // Placeholders the templated fields accept (backend render()): any stored
 // device field, the triggering alert, what changed, a link to it in NetHelper,
 // and an earlier AI step's answer by its name (.report: AI Investigate only)
-export const TEMPLATE_HINT = '{{device.name}}, {{device.ipAddress}}, {{alert.title}}, {{alert.severity}}, {{change.kinds}}, {{automation.name}}, {{link}}, and an AI step\'s answer: {{steps.<name>.summary}}, .severity, .label, .findings, .report (AI Investigate)'
+export const TEMPLATE_HINT = '{{device.name}}, {{device.ipAddress}}, {{alert.title}}, {{alert.severity}}, {{change.kinds}}, {{automation.name}}, {{link}}, and an AI step\'s answer: {{steps.<name>.summary}}, .severity, .label, .findings, .proposals, .report (AI Investigate)'
 
 // User Approval steps (backend nodes.js APPROVAL)
 export const APPROVAL = {

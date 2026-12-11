@@ -232,6 +232,15 @@
                 <ul v-if="step.result.findings?.length" class="text-caption mb-1 ai-findings">
                   <li v-for="(finding, i) in step.result.findings" :key="i">{{ finding }}</li>
                 </ul>
+                <div v-if="step.result.proposals?.length" class="text-caption mb-1">
+                  <div class="font-weight-medium">Proposed (runs only after approval):</div>
+                  <ul class="ai-findings">
+                    <li v-for="(p, i) in step.result.proposals" :key="i">{{ proposalText(p) }}</li>
+                  </ul>
+                </div>
+                <div v-if="step.result.proposalsDropped?.length" class="text-caption text-medium-emphasis mb-1">
+                  Left out: {{ step.result.proposalsDropped.map((d) => `${d.action} ${d.target || '(this run)'}: ${d.why}`).join('; ') }}
+                </div>
                 <details v-if="step.result.report" class="mb-1">
                   <summary class="text-caption">Report</summary>
                   <p class="text-body-2 mt-1 mb-0 ai-report">{{ step.result.report }}</p>
@@ -242,6 +251,13 @@
                 </div>
                 <div v-if="step.result.ai.tools" class="text-caption text-medium-emphasis">
                   Looked at: {{ toolTrailText(step.result.ai.tools) }}
+                </div>
+              </div>
+              <div v-else-if="Array.isArray(step.result?.done)" class="text-caption mt-1">
+                <div v-if="!step.result.done.length" class="text-medium-emphasis">{{ step.result.note || 'Nothing to carry out' }}</div>
+                <div v-for="(d, i) in step.result.done" :key="i">
+                  <v-icon size="x-small" :color="d.ok ? 'success' : 'error'">{{ d.ok ? 'mdi-check' : 'mdi-close' }}</v-icon>
+                  {{ proposalText({ action: d.action, targetName: d.target }) }}: {{ d.ok ? d.result : d.error }}
                 </div>
               </div>
               <v-list-item-subtitle v-else-if="step.detail?.decision" class="step-detail">
@@ -268,7 +284,7 @@
 import { ref, computed, watch, onMounted } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useExecutionsStore } from '@/stores/executions'
-import { aiRunText, toolTrailText } from '@/models/ai'
+import { aiRunText, toolTrailText, proposalText } from '@/models/ai'
 import { APPROVAL_DECISIONS } from '@/models/automation-nodes'
 import executionsService from '@/services/executions.service'
 import { useAutomationsStore } from '@/stores/automations'
