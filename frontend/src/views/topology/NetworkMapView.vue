@@ -294,6 +294,7 @@
             <span><v-icon size="12">mdi-circle-outline</v-icon> hollow: transit only</span>
             <span><v-icon size="12" color="primary">mdi-square-outline</v-icon> managed on it</span>
             <span><v-icon size="12" color="info">mdi-circle-small</v-icon> watched device</span>
+            <span v-if="hasStpBlocks"><span class="swatch swatch-stp" /> spanning tree blocks it (ring at the blocked end)</span>
           </div>
           <div v-if="layerVxlan" v-show="!xs || legendOpen" class="text-caption text-truncate mt-1">
             <strong>VXLAN</strong>
@@ -333,6 +334,7 @@
             <span><v-icon size="14" color="primary">mdi-router</v-icon> routed here</span>
             <span><span class="swatch swatch-transit" /> transit only</span>
             <span><v-icon size="14" color="primary">mdi-cog-outline</v-icon> managed on it</span>
+            <span v-if="hasStpBlocks"><span class="swatch swatch-stp" /> spanning tree blocks it</span>
           </div>
           <div v-if="selectedVlanEntry?.vnis?.length" v-show="!xs || legendOpen" class="text-caption mt-1">
             <v-icon size="14">mdi-tunnel-outline</v-icon>
@@ -798,7 +800,7 @@ import {
 import { useRoute, useRouter } from 'vue-router'
 import TopologyCanvas from '@/components/topology/TopologyCanvas.vue'
 import MapRideBar from '@/components/topology/MapRideBar.vue'
-import { stpBlockText } from '@/models/topology-path'
+import { stpBlockText } from '@/models/topology-stp'
 import { traceEndpoints } from '@/models/topology-endpoints'
 import { MAX_VLAN_LAYERS, LAYER_COLORS } from '@/utils/topology3d'
 import ImportDiscoveredDialog from '@/components/discovery/ImportDiscoveredDialog.vue'
@@ -889,6 +891,8 @@ const optionsOpen = ref(false)
 const showOptions = computed(() => !xs.value || optionsOpen.value)
 const legendOpen = ref(false)
 const graph = computed(() => topologyStore.graph)
+// Some link on the map has a port spanning tree blocks (legends add a swatch).
+const hasStpBlocks = computed(() => (graph.value?.edges || []).some((e) => e.stp?.blocked?.length))
 const stats = computed(() => topologyStore.stats)
 
 const siteItems = computed(() => [
@@ -1522,6 +1526,12 @@ onMounted(load)
 
 .swatch-tunnel-down {
   border-top-color: rgb(var(--v-theme-error));
+}
+
+.swatch-stp {
+  border-top-width: 2px;
+  border-top-style: dashed;
+  border-top-color: rgba(var(--v-theme-on-surface), 0.45);
 }
 
 .swatch-unknown {
