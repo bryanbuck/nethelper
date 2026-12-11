@@ -40,8 +40,13 @@ const stpTopic = (instance) => `/system/stp_instances/${instance}/stp_instance_p
  * @param {{ raw: Object }} stpContext  { raw: { "mstp,0": { "1/1/11": {...} } } }
  */
 function applyStpValues(stpContext, instance, port, values) {
-  if (!stpContext.raw[instance]) stpContext.raw[instance] = {};
-  stpContext.raw[instance][port] = { ...(stpContext.raw[instance][port] || {}), ...values };
+  // Both names come from the switch's notification URI: never let one reach
+  // Object.prototype (CodeQL js/prototype-polluting-assignment).
+  if (instance === '__proto__' || instance === 'constructor' || instance === 'prototype'
+    || port === '__proto__' || port === 'constructor' || port === 'prototype') return null;
+  if (!Object.hasOwn(stpContext.raw, instance)) stpContext.raw[instance] = {};
+  const table = stpContext.raw[instance];
+  table[port] = { ...(Object.hasOwn(table, port) ? table[port] : {}), ...values };
   const only = Object.fromEntries(Object.entries(stpContext.raw)
     .map(([key, table]) => [key, table[port] ? { [port]: table[port] } : {}]));
   return parseCxStp(only).get(normalizePortName(port)) || null;
