@@ -93,3 +93,17 @@ it('no STP read yet: no STP topics', async () => {
   await opening;
   expect(ws.sent[0].topics.some((t) => /stp_instances/.test(t.name))).toBe(false);
 });
+
+test('an STP notification naming __proto__ or constructor changes nothing', () => {
+  const { applyStpValues } = require('../../src/services/device-api/cx-live');
+  const ctx = { raw: { 'mstp,0': {} } };
+  expect(applyStpValues(ctx, '__proto__', '1/1/1', { polluted: true })).toBeNull();
+  expect(applyStpValues(ctx, 'mstp,0', '__proto__', { polluted: true })).toBeNull();
+  expect(applyStpValues(ctx, 'constructor', 'prototype', { polluted: true })).toBeNull();
+  expect({}.polluted).toBeUndefined();
+  expect(Object.keys(ctx.raw)).toEqual(['mstp,0']);
+  expect(ctx.raw['mstp,0']).toEqual({});
+  // An ordinary port still applies.
+  applyStpValues(ctx, 'mstp,0', '1/1/2', { port_state: 'Blocking', port_role: 'Backup' });
+  expect(ctx.raw['mstp,0']['1/1/2']).toEqual({ port_state: 'Blocking', port_role: 'Backup' });
+});
