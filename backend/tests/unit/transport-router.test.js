@@ -1,4 +1,6 @@
-const { resolveTransport, localPollAvailability, imagePollAvailability, sshClientReadsApplies } = require('../../src/utils/transport-router');
+const {
+  resolveTransport, localPollAvailability, imagePollAvailability, sshClientReadsApplies, sshConfigBackupApplies,
+} = require('../../src/utils/transport-router');
 const { detectPlatform, detectVendor, isCxRestCapable, useSshTransport } = require('../../src/utils/device-platform');
 const { TRANSPORT_MATRIX, PLATFORMS } = require('../../src/constants/vendors');
 
@@ -48,7 +50,7 @@ describe('utils/transport-router resolveTransport', () => {
   });
 });
 
-describe('sshClientReads: the one opt-in SSH read of a cloud-managed switch', () => {
+describe('sshClientReads: the opt-in SSH client read of a cloud-managed switch', () => {
   const aosS = cloud({ vendor: 'aruba', platform: 'aos-s', ipAddress: '10.0.0.3' });
   const junos = cloud({ vendor: 'juniper', platform: 'junos', ipAddress: '10.0.0.5' });
 
@@ -74,6 +76,43 @@ describe('sshClientReads: the one opt-in SSH read of a cloud-managed switch', ()
     expect(sshClientReadsApplies(direct({ vendor: 'aruba', platform: 'aos-s' }))).toBe(false);
     expect(sshClientReadsApplies(cloud({ type: 'access_point', vendor: 'aruba' }))).toBe(false);
     expect(sshClientReadsApplies({ type: 'endpoint', managementMode: 'cloud', vendor: 'aruba', platform: 'aos-s' })).toBe(false);
+  });
+});
+
+describe('sshConfigBackup: the opt-in SSH config backup of a cloud-managed switch', () => {
+  const aosS = cloud({ vendor: 'aruba', platform: 'aos-s', ipAddress: '10.0.0.3' });
+  const junos = cloud({ vendor: 'juniper', platform: 'junos', ipAddress: '10.0.0.5' });
+
+  test('on: the config backup adds SSH before the cloud, and nothing else changes', () => {
+    const on = { ...aosS, sshConfigBackup: true };
+    expect(resolveTransport(on, 'config')).toEqual(['ssh', 'cloud']);
+    expect(resolveTransport({ ...junos, sshConfigBackup: true }, 'config')).toEqual(['device-rest', 'ssh', 'cloud']);
+    for (const op of ['test', 'poll', 'topology', 'clients']) expect(resolveTransport(on, op)).toEqual(['cloud']);
+    expect(resolveTransport(on, 'live')).toEqual([]);
+    // No IP: nothing to SSH to.
+    expect(resolveTransport({ ...on, ipAddress: null }, 'config')).toEqual(['cloud']);
+  });
+
+  test('the two opt-ins are independent', () => {
+    const clientsOnly = { ...aosS, sshClientReads: true };
+    expect(resolveTransport(clientsOnly, 'config')).toEqual(['cloud']);
+    const both = { ...aosS, sshClientReads: true, sshConfigBackup: true };
+    expect(resolveTransport(both, 'config')).toEqual(['ssh', 'cloud']);
+    expect(resolveTransport(both, 'clients')).toEqual(['ssh', 'cloud']);
+  });
+
+  test('AOS-CX under Central keeps device REST and never SSHes', () => {
+    const cx = cloud({ vendor: 'aruba', platform: 'aos-cx', ipAddress: '10.0.0.4', sshConfigBackup: true });
+    expect(resolveTransport(cx, 'config')).toEqual(['device-rest', 'cloud']);
+  });
+
+  test('applies to cloud-managed switches whose platform backs up over SSH', () => {
+    expect(sshConfigBackupApplies(aosS)).toBe(true);
+    expect(sshConfigBackupApplies(junos)).toBe(true);
+    expect(sshConfigBackupApplies(cloud({ vendor: 'aruba', platform: 'aos-cx' }))).toBe(false);
+    expect(sshConfigBackupApplies(direct({ vendor: 'aruba', platform: 'aos-s' }))).toBe(false);
+    expect(sshConfigBackupApplies(cloud({ type: 'access_point', vendor: 'aruba' }))).toBe(false);
+    expect(sshConfigBackupApplies({ type: 'endpoint', managementMode: 'cloud', vendor: 'aruba', platform: 'aos-s' })).toBe(false);
   });
 });
 

@@ -67,6 +67,21 @@ export function liveStateMode(platform) {
   return PlatformInfo[platform]?.liveState ?? null
 }
 
+/**
+ * Platforms whose config backup reads over SSH (backend TRANSPORT_MATRIX
+ * `config` rows with 'ssh'; parity-tested). On a cloud-managed switch of one
+ * of these, `Device.sshConfigBackup` opts in to that SSH read.
+ */
+export const SSH_CONFIG_PLATFORMS = ['aos-s', 'junos', 'ios-xe']
+
+/**
+ * Whether Edit offers "Back up its config over SSH": a cloud-managed switch
+ * whose platform backs up over SSH (backend `sshConfigBackupApplies`).
+ */
+export function sshConfigBackupApplies({ type, managementMode, platform } = {}) {
+  return type === 'switch' && managementMode === 'cloud' && SSH_CONFIG_PLATFORMS.includes(platform)
+}
+
 /** Human label for a device's cloud plane, e.g. "Central" / "Mist". */
 export function cloudProviderLabel(provider, { short = true } = {}) {
   const info = CloudProviderInfo[provider]

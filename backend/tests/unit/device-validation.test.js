@@ -43,6 +43,14 @@ describe('device update validation: optional fields', () => {
   it.each(['', null])('accepts a blank location (%p)', async (location) => {
     expect((await put({ location })).status).toBe(200);
   });
+
+  it('the SSH config-backup opt-in is a boolean', async () => {
+    expect((await put({ sshConfigBackup: true })).status).toBe(200);
+    expect((await put({ sshConfigBackup: false })).status).toBe(200);
+    const res = await put({ sshConfigBackup: 'maybe' });
+    expect(res.status).toBe(400);
+    expect(res.body.error).toBe('sshConfigBackup must be true or false');
+  });
 });
 
 describe('length and character limits added for 0.9.1', () => {

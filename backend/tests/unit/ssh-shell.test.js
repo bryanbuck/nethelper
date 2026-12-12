@@ -148,6 +148,28 @@ describe('getRunningConfig', () => {
       .resolves.toBe('!\nhostname Sw-Access1');
   });
 
+  test('AOS-S: a wide terminal for the config read, and the "Running configuration:" header dropped', async () => {
+    // Lab-Core (2930F, WC.16.11), 2026-12-12: at 80 columns the switch breaks
+    // long lines onto a line indented by one space.
+    const run = jest.spyOn(service, 'runCommands').mockResolvedValue({
+      config: 'Running configuration:\n\n; JL258A Configuration Editor; Created on release #WC.16.11.0015\nhostname "Lab-Core"',
+    });
+    await expect(service.getRunningConfig({ ipAddress: '10.0.0.1', vendor: 'aruba', platform: 'aos-s' }, creds))
+      .resolves.toBe('; JL258A Configuration Editor; Created on release #WC.16.11.0015\nhostname "Lab-Core"');
+    expect(run).toHaveBeenCalledWith(expect.anything(), creds, [{ label: 'config', command: 'show running-config' }], { cols: 1000 });
+  });
+
+  test('other platforms keep the default terminal for the config read', async () => {
+    const run = jest.spyOn(service, 'runCommands').mockResolvedValue({ config: 'hostname X' });
+    await service.getRunningConfig({ ipAddress: '10.0.0.1', vendor: 'cisco', platform: 'ios-xe' }, creds).catch(() => {});
+    expect(run.mock.calls[0][3]).toEqual({ cols: null });
+  });
+
+  test('the shell window: ssh2 default unless a width is asked for', () => {
+    expect(service.shellWindow(null)).toEqual({ pty: true });
+    expect(service.shellWindow(1000)).toEqual({ term: 'vt100', rows: 24, cols: 1000 });
+  });
+
   test('leaves other platforms untouched', async () => {
     jest.spyOn(service, 'runCommands').mockResolvedValue({ config: 'Current configuration:\nhostname X' });
     await expect(service.getRunningConfig({ ipAddress: '10.0.0.1', vendor: 'juniper', platform: 'junos' }, creds))

@@ -21,7 +21,7 @@ const logger = debugLog.createLogger(Services.DEVICE);
 const EDITABLE_FIELDS = [
   'name', 'type', 'vendor', 'platform', 'model', 'ipAddress', 'macAddress', 'location',
   'serial', 'managementMode', 'cloudIntegrationId', 'apiCredentialId',
-  'category', 'alertWhenOffline', 'alertDelaySeconds', 'sshClientReads', 'pingEnabled',
+  'category', 'alertWhenOffline', 'alertDelaySeconds', 'sshClientReads', 'sshConfigBackup', 'pingEnabled',
 ];
 
 /** The Devices list `class` filter as a where clause: network gear, or watched devices. */
@@ -43,7 +43,7 @@ function applyDeviceClass(data, type) {
       vendor: 'other', platform: null, managementMode: 'direct', cloudIntegrationId: null, apiCredentialId: null,
       // No serial: cloud sync matches by serial and would turn the row back into
       // network gear. Nothing is live-monitored on a device that is only pinged.
-      serial: null, liveMonitoring: false, sshClientReads: false,
+      serial: null, liveMonitoring: false, sshClientReads: false, sshConfigBackup: false,
       // Ping is all a watched device has.
       pingEnabled: true,
     });
