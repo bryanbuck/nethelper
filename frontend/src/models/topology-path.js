@@ -27,9 +27,16 @@ import { vtepId, padId } from '@/utils/topology3d'
 import { timeAgo } from './activity'
 import { edgeStpBlocked, stpBlockText } from './topology-stp'
 
-export const PATH_NOTE = 'Follows discovered LLDP/CDP links by fewest hops, leaving out links spanning tree blocks as last read. Routing and ECMP aren\'t taken into account, so traffic between VLANs may take another way.'
+export const PATH_NOTE = 'Follows discovered LLDP/CDP links by fewest hops, leaving out links spanning tree blocks as last read and links to out-of-band management ports. Routing and ECMP aren\'t taken into account, so traffic between VLANs may take another way.'
 
 const nameOf = (nodesById, id) => nodesById.get(id)?.data?.name || id
+
+// Out-of-band management ports: LLDP sees their links, but they sit in a
+// management VRF and never bridge or route the switch's traffic (AOS-CX
+// `mgmt`, seen in the lab 2026-12-11; Junos `me0`/`em0`/`fxp0`/`vme`).
+const MANAGEMENT_PORT = /^(mgmt|me0|em0|fxp0|vme)$/i
+export const isManagementPort = (port) => MANAGEMENT_PORT.test(String(port ?? '').trim())
+export const isManagementLink = (edge) => isManagementPort(edge?.sourcePort) || isManagementPort(edge?.targetPort)
 
 function vniOn(node, vni) {
   return node?.data?.vxlan?.vnis?.find((v) => v.vni === vni) || null
@@ -39,7 +46,7 @@ function vniOn(node, vni) {
  * Adjacency for the walk. Each entry: { to, cost, hop } where hop is the
  * description shown for taking it.
  */
-function buildAdjacency(graph, nodesById, { vlan, vni, onLayer, stp = true }) {
+function buildAdjacency(graph, nodesById, { vlan, vni, onLayer, stp = true, management = false }) {
   const layer = onLayer && vlan !== null
   const at = (id) => (layer ? padId(vlan, id) : id)
   const adj = new Map()
@@ -51,6 +58,7 @@ function buildAdjacency(graph, nodesById, { vlan, vni, onLayer, stp = true }) {
 
   for (const e of graph.edges || []) {
     if (!usable(nodesById.get(e.source)) || !usable(nodesById.get(e.target))) continue
+    if (!management && isManagementLink(e)) continue
     if (vlan !== null && edgeVlanStatus(e, vlan, nodesById) !== 'carried') continue
     if (stp && edgeStpBlocked(e, vlan)) continue
     const protocols = (e.protocols || []).map((p) => p.toUpperCase()).join('/')
@@ -192,6 +200,10 @@ export function tracePath(graph, fromId, toId, { vlan = null, vni = null, onLaye
         return fail(`No path for VLAN ${vlan}: it ${why} the link ${nameOf(nodesById, blocked.from)} ↔ ${nameOf(nodesById, blocked.to)}.`)
       }
     }
+  }
+  // Only a management port's link joins them: say so rather than "no link".
+  if (walk(buildAdjacency(graph, nodesById, { vlan: null, vni, stp: false, management: true }), fromId).prev.has(toId)) {
+    return fail(`Only an out-of-band management port links ${from} to ${to}, and it doesn't carry their traffic.`)
   }
   return fail(`No discovered link connects ${from} to ${to}${vlan !== null ? ` for VLAN ${vlan}` : ''}.`)
 }

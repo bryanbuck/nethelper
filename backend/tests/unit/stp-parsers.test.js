@@ -117,6 +117,14 @@ describe('Junos (EX4000, NETCONF)', () => {
     });
   });
 
+  test('spanning tree off (rstp disable, or no rstp at all): read, nothing held', () => {
+    // Not an rpc-error: <output>Spanning-tree is not enabled at global level.</output>
+    // An empty map lets a guard-held port's stored state and alert clear.
+    const off = junos('off');
+    expect(off).toBeInstanceOf(Map);
+    expect(off.size).toBe(0);
+  });
+
   test('not read on an rpc-error or text', () => {
     expect(parseJunosStp('<rpc-reply><rpc-error><error-message>syntax error</error-message></rpc-error></rpc-reply>')).toBeNull();
     expect(parseJunosStp('error: syntax error')).toBeNull();

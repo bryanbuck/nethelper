@@ -244,7 +244,7 @@ const router = createRouter({
 })
 
 // Navigation guards
-router.beforeEach(async (to, from, next) => {
+router.beforeEach(async (to, from) => {
   debugLog.progress(DebugCategory.ROUTER, `Navigating from ${from.path} to ${to.path}`)
   
   const authStore = useAuthStore()
@@ -266,11 +266,10 @@ router.beforeEach(async (to, from, next) => {
     if (!authStore.isAuthenticated) {
       // Not authenticated, redirect to login
       debugLog.warn(DebugCategory.ROUTER, 'Not authenticated, redirecting to login')
-      next({
+      return {
         name: 'Login',
         query: { redirect: to.fullPath } // Save intended destination
-      })
-      return
+      }
     }
 
     // Check if token is about to expire and refresh if needed
@@ -280,8 +279,7 @@ router.beforeEach(async (to, from, next) => {
         await authStore.refreshAccessToken()
       } catch (error) {
         debugLog.error(DebugCategory.ROUTER, 'Token refresh failed:', error)
-        next({ name: 'Login' })
-        return
+        return { name: 'Login' }
       }
     }
   }
@@ -290,15 +288,13 @@ router.beforeEach(async (to, from, next) => {
   // people off pages whose every request would be refused.
   if (to.meta.requiresRole && authStore.user?.role !== to.meta.requiresRole) {
     debugLog.warn(DebugCategory.ROUTER, `Route requires role ${to.meta.requiresRole}, redirecting to dashboard`)
-    next({ name: 'Dashboard' })
-    return
+    return { name: 'Dashboard' }
   }
 
   // Redirect authenticated users away from auth pages
   if (to.meta.hideForAuth && authStore.isAuthenticated) {
     debugLog.progress(DebugCategory.ROUTER, 'Authenticated user accessing auth page, redirecting to dashboard')
-    next({ name: 'Dashboard' })
-    return
+    return { name: 'Dashboard' }
   }
 
   // Set page title
@@ -307,7 +303,6 @@ router.beforeEach(async (to, from, next) => {
   }
 
   debugLog.success(DebugCategory.ROUTER, 'Navigation allowed')
-  next()
 })
 
 // After navigation hook for analytics, etc.

@@ -7,6 +7,7 @@ const { getPrisma } = require('../config/database');
 const { authenticate, authorize } = require('../middleware/auth.middleware');
 const logger = require('../utils/logger');
 const { endSocketSessions } = require('../websocket/socket.handler');
+const apiTokenService = require('../services/api-token.service');
 
 const router = express.Router();
 
@@ -468,8 +469,11 @@ router.post('/change-password', authenticate, [
       data: { password: await bcrypt.hash(newPassword, 12), refreshToken, tokenVersion },
     });
     res.on('finish', () => setTimeout(() => endSocketSessions(user.id, tokenVersion), SOCKET_END_DELAY_MS).unref());
+    // A changed password is often a suspected compromise: tokens made with
+    // the old one go too, as on an admin reset.
+    const revokedTokens = await apiTokenService.revokeAllForUser(user.id, user.id, req, { reason: 'password-change' });
 
-    logger.info('User changed their password', { userId: user.id });
+    logger.info('User changed their password', { userId: user.id, revokedTokens });
     res.json({ success: true, data: { accessToken, refreshToken } });
   } catch (error) {
     logger.error('Change password error:', error);
