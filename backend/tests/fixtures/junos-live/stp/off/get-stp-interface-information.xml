@@ -1,0 +1,3 @@
+<nc:rpc-reply xmlns:nc="urn:ietf:params:xml:ns:netconf:base:1.0" xmlns:junos="http://xml.juniper.net/junos/24.4R2.25/junos"  message-id="1">
+<output>Spanning-tree is not enabled at global level.</output>
+</nc:rpc-reply>

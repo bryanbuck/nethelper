@@ -204,8 +204,11 @@ async function setDataClasses(actor, id, dataClasses, req) {
   return toPublic(updated);
 }
 
-/** Every token a user holds goes (an admin reset their password). */
-async function revokeAllForUser(userId, actorId, req) {
+/**
+ * Every token a user holds goes: their password changed (an admin reset it,
+ * `reason` 'password-reset', or they changed it, 'password-change').
+ */
+async function revokeAllForUser(userId, actorId, req, { reason = 'password-reset' } = {}) {
   const { count } = await getPrisma().apiToken.deleteMany({ where: { userId } });
   if (count) {
     await audit.record({
@@ -213,7 +216,7 @@ async function revokeAllForUser(userId, actorId, req) {
       entity: 'User',
       entityId: userId,
       userId: actorId,
-      changes: { count, reason: 'password-reset' },
+      changes: { count, reason },
       req,
     });
   }

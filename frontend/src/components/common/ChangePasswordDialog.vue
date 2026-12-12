@@ -29,6 +29,9 @@
             autocomplete="new-password"
           />
         </v-form>
+        <p class="text-body-2 text-medium-emphasis mt-4 mb-0">
+          This signs you out everywhere else and revokes your MCP access tokens.
+        </p>
       </v-card-text>
       <v-card-actions>
         <v-spacer />

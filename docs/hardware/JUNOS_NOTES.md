@@ -30,6 +30,7 @@ RSTP (Mist's default), a loop cable between ge-0/0/6 and ge-0/0/7. A seventh RPC
 
 - One `stp-instance` per instance, `stp-interface-entry` per port: `interface-name`, `port-state` (`FWD`/`BLK`), `port-role` (`DESG`/`ROOT`/`ALT`/`BKUP`/`DIS`). The loop's far end is `BLK`, `BKUP`.
 - **BPDU protection** (Mist's port profile with BPDU guard: `rstp bpdu-block-on-edge` on an edge port) shows inside the role: `<port-role>DIS (Bpdu-Incon)</port-role>`, state `BLK`. The detail form says `Disabled (Bpdu-Inconsistent)`. A plain down port is `DIS` with no reason.
+- **Spanning tree off** (2026-12-11, Mist Additional CLI `set protocols rstp disable`, then `delete protocols rstp`): both `<get-stp-interface-information/>` and `<get-stp-bridge-information/>` answer `<output>Spanning-tree is not enabled at global level.</output>`, not an rpc-error. Parsed as a read with no ports held (fixture `junos-live/stp/off/`).
 - `get-ethernet-switching-interface-details` also has a per-VLAN `l2iff-interface-vlan-member-stp-state` (`Forwarding`/`Discarding`); not needed.
 - The same NETCONF login as the client tables runs it.
 

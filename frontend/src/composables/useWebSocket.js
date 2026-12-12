@@ -70,22 +70,27 @@ export function useWebSocket() {
     reconnectAttempts.value = status.reconnectAttempts
   }
 
+  // Hooks are registered here, during setup: after the await below there is
+  // no current instance, so a hook registered there never ran (the interval
+  // leaked, and Vue warned on every page load).
+  let statusInterval = null
+  let unmounted = false
+
   onMounted(async () => {
     consumers += 1
     clearTimeout(releaseTimer)
     await nextTick()
+    if (unmounted) return
 
     connect()
 
     // Poll connection status
-    const statusInterval = setInterval(updateConnectionStatus, 1000)
-
-    onUnmounted(() => {
-      clearInterval(statusInterval)
-    })
+    statusInterval = setInterval(updateConnectionStatus, 1000)
   })
 
   onUnmounted(() => {
+    unmounted = true
+    clearInterval(statusInterval)
     consumers = Math.max(0, consumers - 1)
     if (consumers === 0) {
       clearTimeout(releaseTimer)

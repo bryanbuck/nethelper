@@ -34,7 +34,7 @@ Config never leaves unscrubbed: passwords, SNMP communities, RADIUS/TACACS keys 
 2. Copy the token. NetHelper shows it **once** and stores only a hash.
 3. The same dialog shows the setup for Claude Code and Claude Desktop with your token and this NetHelper's address filled in.
 
-Revoke a token on the same page (admins can revoke anyone's). An admin resetting your password revokes all your tokens. A token works only for the MCP endpoint, never for signing in or for the REST API.
+Revoke a token on the same page (admins can revoke anyone's). Changing your password, or an admin resetting it, revokes all your tokens. A token works only for the MCP endpoint, never for signing in or for the REST API.
 
 ## Add NetHelper to your assistant
 

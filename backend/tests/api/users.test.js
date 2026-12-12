@@ -85,6 +85,15 @@ describe('/users (admin)', () => {
     expect(me.status).toBe(200);
   });
 
+  test('a reset revokes the user\'s API tokens', async () => {
+    mockPrisma.apiToken.rows.length = 0;
+    mockPrisma.auditLog.rows.length = 0;
+    mockPrisma.apiToken.rows.push({ id: 't1', userId: operator.id, tokenHash: 'h1' });
+    await asAdmin(request(app).post(`/api/v1/users/${operator.id}/reset-password`)).send({ password: 'a brand new password' });
+    expect(mockPrisma.apiToken.rows).toHaveLength(0);
+    expect(mockPrisma.auditLog.rows.find((r) => r.action === 'api-token.revoked-all').changes.reason).toBe('password-reset');
+  });
+
   test('reset enforces the 12-character minimum', async () => {
     const res = await asAdmin(request(app).post(`/api/v1/users/${operator.id}/reset-password`)).send({ password: 'short' });
     expect(res.status).toBe(400);
@@ -179,5 +188,27 @@ describe('POST /auth/change-password', () => {
     // A refresh keeps the new version
     const refreshed = await request(app).post('/api/v1/auth/refresh').send({ refreshToken: res.body.data.refreshToken });
     expect(jwt.verify(refreshed.body.data.accessToken, process.env.JWT_SECRET).tv).toBe(1);
+  });
+
+  test('revokes the user\'s API tokens, and only theirs', async () => {
+    mockPrisma.apiToken.rows.length = 0;
+    mockPrisma.auditLog.rows.length = 0;
+    mockPrisma.apiToken.rows.push(
+      { id: 't1', userId: operator.id, tokenHash: 'h1' },
+      { id: 't2', userId: operator.id, tokenHash: 'h2' },
+      { id: 't3', userId: admin.id, tokenHash: 'h3' },
+    );
+    const res = await change(operator, { currentPassword: PASSWORD, newPassword: 'a brand new password' });
+    expect(res.status).toBe(200);
+    expect(mockPrisma.apiToken.rows.map((t) => t.id)).toEqual(['t3']);
+    const row = mockPrisma.auditLog.rows.find((r) => r.action === 'api-token.revoked-all');
+    expect(row).toMatchObject({ entityId: operator.id, userId: operator.id, changes: { count: 2, reason: 'password-change' } });
+  });
+
+  test('a wrong current password leaves the API tokens alone', async () => {
+    mockPrisma.apiToken.rows.length = 0;
+    mockPrisma.apiToken.rows.push({ id: 't1', userId: operator.id, tokenHash: 'h1' });
+    await change(operator, { currentPassword: 'wrong', newPassword: 'a brand new password' });
+    expect(mockPrisma.apiToken.rows).toHaveLength(1);
   });
 });

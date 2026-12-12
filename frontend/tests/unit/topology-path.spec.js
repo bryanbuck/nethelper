@@ -2,7 +2,7 @@
 // selected VLAN (only links that carry it) and VNI (tunnels that carry it),
 // built on graphs from the backend's own buildGraph.
 import { createRequire } from 'node:module'
-import { tracePath, PATH_NOTE, pathStpLines } from '@/models/topology-path'
+import { tracePath, PATH_NOTE, pathStpLines, isManagementPort } from '@/models/topology-path'
 import { stpBlockText } from '@/models/topology-stp'
 
 const require = createRequire(import.meta.url)
@@ -160,5 +160,30 @@ describe('tracePath and spanning tree', () => {
     const path = tracePath(buildGraph({ devices, links, states }), 'device:a', 'device:c')
     expect(path.stops).toHaveLength(2)
     expect(pathStpLines(path)).toEqual([])
+  })
+})
+
+describe('tracePath and out-of-band management ports', () => {
+  // core 1/1/1 — sw1 1/1/49 (data); core 1/1/12 — sw2 mgmt (out of band);
+  // sw1 1/1/2 — sw2 1/1/1 (data). As in the lab: Sw-CoreA 1/1/12 to Lab-Edge0 mgmt.
+  const devices = ['core', 'sw1', 'sw2'].map((name, i) => ({ id: name, name, type: 'switch', macAddress: mac(i + 1) }))
+  const links = [link('core', '1/1/1', 2, '1/1/49'), link('core', '1/1/12', 3, 'mgmt'), link('sw1', '1/1/2', 3, '1/1/1')]
+  const graph = buildGraph({ devices, links, states: [] })
+
+  test('a management port link is no data path, even when shorter', () => {
+    const path = tracePath(graph, 'device:core', 'device:sw2')
+    expect(path.stops).toEqual(['device:core', 'device:sw1', 'device:sw2'])
+  })
+
+  test('when only a management port links them, it says so', () => {
+    const only = { ...graph, edges: graph.edges.filter((e) => e.sourcePort === '1/1/12' || e.targetPort === '1/1/12') }
+    const path = tracePath(only, 'device:core', 'device:sw2')
+    expect(path.hops).toEqual([])
+    expect(path.reason).toBe('Only an out-of-band management port links core to sw2, and it doesn\'t carry their traffic.')
+  })
+
+  test('management port names', () => {
+    for (const p of ['mgmt', 'MGMT', 'me0', 'em0', 'fxp0', 'vme']) expect(isManagementPort(p)).toBe(true)
+    for (const p of ['1/1/1', 'ge-0/0/0', 'Gi0/1', 'eth0', '', null, undefined]) expect(isManagementPort(p)).toBe(false)
   })
 })

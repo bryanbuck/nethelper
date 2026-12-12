@@ -12,6 +12,11 @@
  *
  * A guard names itself inside the role: "DIS (Bpdu-Incon)" (the detail form
  * says "Disabled (Bpdu-Inconsistent)"); Loop and Root protection the same way.
+ *
+ * With spanning tree off (`set protocols rstp disable`, or no rstp at all;
+ * same switch, 2026-12-11) the reply is not an rpc-error but
+ * <output>Spanning-tree is not enabled at global level.</output>: a read with
+ * no ports held (an empty map), so stored blocks and guard alerts clear.
  */
 
 const { addStp, reasonFrom } = require('../stp');
