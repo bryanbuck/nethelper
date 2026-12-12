@@ -7,9 +7,10 @@
 const historyService = require('../../device-history.service');
 const activityService = require('../../activity.service');
 const { ACTIVITY_CATEGORIES } = require('../../../constants/activity');
+const { getPrisma } = require('../../../config/database');
 const { defineTool, ToolError } = require('./registry');
 const {
-  DEVICE_ARG, limitArg, resolveDevice,
+  DEVICE_ARG, limitArg, resolveDevice, alertText,
 } = require('./helpers');
 
 const MAX_SEGMENTS = 100;
@@ -136,9 +137,16 @@ defineTool({
       if (error instanceof activityService.ActivityError) throw new ToolError('INVALID_ARGUMENTS', error.message);
       throw error;
     }
+    // Alert text that names clients follows the caller's classes (alertText).
+    const textIds = page.items.filter((i) => i.kind === 'alert' && i.rule === 'port.expected-client').map((i) => i.alertId);
+    const alertData = textIds.length
+      ? new Map((await getPrisma().alert.findMany({ where: { id: { in: textIds } }, select: { id: true, data: true } }))
+        .map((a) => [a.id, a.data]))
+      : new Map();
     return {
       items: page.items.map(({ id: _id, deviceId: _deviceId, ...item }) => scopeData({
         ...item,
+        ...(item.kind === 'alert' && alertText({ ...item, data: alertData.get(item.alertId) }, { access, scope })),
         device: item.device ? { id: item.device.id, name: item.device.name, ...(item.device.deleted && { deleted: true }) } : null,
       }, scope)),
       nextBefore: page.nextBefore,

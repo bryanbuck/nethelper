@@ -102,4 +102,20 @@ describe('stpByDeviceFrom', () => {
     expect(out.readAt).toEqual(new Date('2026-12-11T09:00:00Z'));
     expect([...out.ports.keys()]).toEqual(['1/1/1']);
   });
+
+  test('a newer STP read that finds the port free clears an older source\'s block', () => {
+    const rows = [
+      {
+        deviceId: 'a', readAt: new Date('2026-12-11T08:00:00Z'), stpReadAt: new Date('2026-12-11T08:00:00Z'),
+        portSummary: { '1/1/49': { stp: blocking() } }, // an old cloud read
+      },
+      {
+        deviceId: 'a', readAt: new Date('2026-12-11T10:00:00Z'), stpReadAt: new Date('2026-12-11T10:00:00Z'),
+        portSummary: { '1/1/49': { macCount: 0 } }, // the switch's own read: forwarding now
+      },
+    ];
+    const out = stpByDeviceFrom(rows).get('a');
+    expect(out.readAt).toEqual(new Date('2026-12-11T10:00:00Z'));
+    expect(out.ports.size).toBe(0);
+  });
 });

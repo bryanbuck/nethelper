@@ -18,6 +18,7 @@
  */
 
 const { normalizePortName } = require('./neighbor');
+const { mergePortSummaries } = require('../ports/stp');
 
 const AGGREGATE = /^(lag|po|port-channel|trk|ae|bond)\d/i;
 
@@ -102,25 +103,27 @@ function applyLinkStp(graph, snapshots, stpByDevice) {
 }
 
 /**
- * Per device, the STP state the Ports tab shows: summaries merged oldest read
- * first (newest wins per port, as port-view.service.js does), and the newest
+ * Per device, the STP state the Ports tab shows (ports/stp.js
+ * mergePortSummaries: a port's stp from the newest STP read), and the newest
  * time any source read spanning tree.
  *
  * @param {Array<{ deviceId, readAt, stpReadAt, portSummary }>} rows PortReadState
  * @returns {Map} deviceId -> { readAt, ports: Map(port key -> stp) }
  */
 function stpByDeviceFrom(rows = []) {
-  const merged = new Map();
-  for (const row of [...rows].sort((a, b) => new Date(a.readAt || 0) - new Date(b.readAt || 0))) {
-    if (!merged.has(row.deviceId)) merged.set(row.deviceId, { readAt: null, summary: {} });
-    const entry = merged.get(row.deviceId);
-    if (row.stpReadAt && (!entry.readAt || new Date(row.stpReadAt) > new Date(entry.readAt))) entry.readAt = row.stpReadAt;
-    for (const [key, value] of Object.entries(row.portSummary || {})) entry.summary[key] = { ...entry.summary[key], ...value };
+  const byDevice = new Map();
+  for (const row of rows) {
+    if (!byDevice.has(row.deviceId)) byDevice.set(row.deviceId, []);
+    byDevice.get(row.deviceId).push(row);
   }
   const out = new Map();
-  for (const [deviceId, { readAt, summary }] of merged) {
+  for (const [deviceId, deviceRows] of byDevice) {
+    let readAt = null;
+    for (const r of deviceRows) if (r.stpReadAt && (!readAt || new Date(r.stpReadAt) > new Date(readAt))) readAt = r.stpReadAt;
     const ports = new Map();
-    for (const [key, value] of Object.entries(summary)) if (value?.stp) ports.set(normalizePortName(key), value.stp);
+    for (const [key, value] of Object.entries(mergePortSummaries(deviceRows))) {
+      if (value?.stp) ports.set(normalizePortName(key), value.stp);
+    }
     out.set(deviceId, { readAt, ports });
   }
   return out;

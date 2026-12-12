@@ -117,4 +117,46 @@ function capped(items, limit) {
   return { items: items.slice(0, limit), truncated: items.length > limit };
 }
 
-module.exports = { DEVICE_ARG, DEVICE_SELECT, limitArg, compactDevice, deviceRef, resolveDevice, capped };
+const EXPECTED_CLIENT_RULE = 'port.expected-client';
+
+/** Without the identity class: the case only, no MAC, hostname or watched-device name. */
+const EXPECTED_CASE_TEXT = {
+  moved: 'The device pinned to this port is now on another port.',
+  replaced: 'Other devices are on this port instead of the device pinned to it.',
+  missing: 'The device pinned to this port isn\'t on it.',
+};
+
+/**
+ * An alert's title and message as a caller may see them. Most rules name only
+ * their own device and port, which the device scope already covers. The
+ * Expected device rule's text names clients (MACs, hostnames, watched
+ * devices) and the switch the device moved to: without the identity class it
+ * is rebuilt from the case alone, and a switch outside the scope is not named.
+ * @param {{ rule, title, message, data? }} alert
+ * @param {{ access, scope }} ctx
+ * @returns {{ title: string, message: string }}
+ */
+function alertText(alert, { access, scope }) {
+  const text = { title: alert.title, message: alert.message };
+  if (alert.rule !== EXPECTED_CLIENT_RULE) return text;
+  const data = alert.data && typeof alert.data === 'object' ? alert.data : {};
+  const port = data.port ? `port ${data.port}` : 'its port';
+  if (!(access?.dataClasses || []).includes('identity')) {
+    return {
+      title: `Expected device missing from ${port}`,
+      message: EXPECTED_CASE_TEXT[data.case] || EXPECTED_CASE_TEXT.missing,
+    };
+  }
+  const movedTo = data.case === 'moved' ? data.movedTo?.deviceId : null;
+  if (movedTo && !scope.all && !scope.has(movedTo)) {
+    return {
+      title: text.title,
+      message: `${data.expectedMac || 'The device'}, expected on ${port}, is now on a switch outside this token's device scope.`,
+    };
+  }
+  return text;
+}
+
+module.exports = {
+  DEVICE_ARG, DEVICE_SELECT, limitArg, compactDevice, deviceRef, resolveDevice, capped, alertText,
+};

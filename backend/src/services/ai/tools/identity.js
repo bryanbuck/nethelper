@@ -52,7 +52,10 @@ defineTool({
         state: c.state,
         lastSeen: c.lastSeen,
         ...(c.state === 'gone' && { goneAt: c.goneAt, goneReason: c.goneReason }),
-        watchedDevice: c.watched ? { id: c.watched.id, name: c.watched.name, status: c.watched.status } : null,
+        // A watched device outside the scope is masked, as port_details does.
+        watchedDevice: c.watched
+          ? (scope.has(c.watched.id) ? { id: c.watched.id, name: c.watched.name, status: c.watched.status } : { outsideScope: true })
+          : null,
       })),
       portNotes: notes.slice(0, limit).map((n) => ({
         switch: n.device, port: n.port, label: n.label || null, location: n.location || null, owner: n.owner || null,

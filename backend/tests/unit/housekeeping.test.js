@@ -11,6 +11,7 @@ const mockPrisma = {
   scopeBackup: { updateMany: many(), deleteMany: many(2) },
   execution: { updateMany: many(3) },
   discoveryScan: { updateMany: many(1), deleteMany: many(5), findFirst: jest.fn(async () => ({ id: 'newest' })) },
+  auditLog: { findMany: jest.fn(async () => []), deleteMany: jest.fn(async ({ where }) => ({ count: where.id.in.length })) },
 };
 jest.mock('../../src/config/database', () => ({ getPrisma: () => mockPrisma }));
 
@@ -24,6 +25,8 @@ beforeEach(() => {
   jest.clearAllMocks();
   delete process.env.BACKUP_FAILED_RETENTION_DAYS;
   delete process.env.DISCOVERY_SCAN_RETENTION_DAYS;
+  delete process.env.AUDIT_TOOL_CALL_RETENTION_DAYS;
+  mockPrisma.auditLog.findMany.mockResolvedValue([]);
   service = new HousekeepingService();
 });
 
@@ -67,4 +70,22 @@ test('a failing step is reported and the others still run', async () => {
   expect(result.interrupted).toMatchObject({ runs: 3 });
   expect(result.discovery).toEqual({ scans: 5 });
   expect(service.lastRun.at).toBe(NOW.toISOString());
+});
+
+test('MCP tool-call audit rows go after the retention, in batches; token rows stay', async () => {
+  process.env.AUDIT_TOOL_CALL_RETENTION_DAYS = '30';
+  const batch = (n, from = 0) => Array.from({ length: n }, (_, i) => ({ id: `r${from + i}` }));
+  mockPrisma.auditLog.findMany.mockResolvedValueOnce(batch(5000)).mockResolvedValueOnce(batch(12, 5000));
+  expect(await service.pruneToolCallAudit(NOW)).toEqual({ toolCalls: 5012 });
+  expect(mockPrisma.auditLog.findMany).toHaveBeenCalledTimes(2);
+  expect(mockPrisma.auditLog.findMany.mock.calls[0][0].where).toEqual({
+    action: 'ai.tool-call', createdAt: { lt: new Date(NOW.getTime() - 30 * DAY) },
+  });
+  expect(mockPrisma.auditLog.deleteMany).toHaveBeenCalledTimes(2);
+});
+
+test('the daily run includes the audit prune', async () => {
+  mockPrisma.auditLog.findMany.mockResolvedValueOnce([{ id: 'a' }]);
+  const result = await service.run(NOW);
+  expect(result.audit).toEqual({ toolCalls: 1 });
 });
