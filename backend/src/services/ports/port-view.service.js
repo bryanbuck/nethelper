@@ -17,6 +17,7 @@ const { findPort } = require('../topology/vlan-membership');
 const aging = require('./client-aging');
 const portClientService = require('./port-client.service');
 const { alarmPorts } = require('./alarm-ports');
+const { mergePortSummaries } = require('./stp');
 const expectedAlerts = require('./expected-alerts');
 const { clientSourcePlan } = require('./client-sources');
 const CloudProviderFactory = require('../cloud-providers/cloud-provider-factory');
@@ -177,11 +178,8 @@ class PortViewService {
     const observingSince = states.reduce((min, s) => (!min || s.createdAt < min ? s.createdAt : min), null);
     const freshnessOpts = { lastSuccessAt, intervalMs: portClientService.intervalMs, now };
 
-    // Newest summary wins per port.
-    const summaries = new Map();
-    for (const s of [...states].sort((a, b) => (a.readAt || 0) - (b.readAt || 0))) {
-      for (const [key, value] of Object.entries(s.portSummary || {})) summaries.set(key, { ...summaries.get(key), ...value });
-    }
+    // Newest summary wins per port; spanning tree from the newest STP read.
+    const summaries = new Map(Object.entries(mergePortSummaries(states)));
 
     const neighborMacs = links.map((l) => normalizeMac(l.remoteMac)).filter(Boolean);
     const known = neighborMacs.length

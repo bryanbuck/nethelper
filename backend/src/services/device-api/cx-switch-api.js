@@ -361,7 +361,7 @@ class CXSwitchAPI extends BaseDeviceAPI {
    * @param {Object} data - Request body data (optional)
    * @returns {Promise<Object>} Response data
    */
-  async makeAuthenticatedRequest(method, endpoint, data = null, { retried = false, accept = 'application/json' } = {}) {
+  async makeAuthenticatedRequest(method, endpoint, data = null, { retried = false, accept = 'application/json', expected = [] } = {}) {
     try {
       // Ensure we have a valid session
       if (!this.hasValidSession()) {
@@ -406,7 +406,7 @@ class CXSwitchAPI extends BaseDeviceAPI {
       if (response.status === 401 && !retried) {
         logger.warn('CX session expired, re-authenticating', { device: this.device.name });
         this.clearSession();
-        return this.makeAuthenticatedRequest(method, endpoint, data, { retried: true, accept });
+        return this.makeAuthenticatedRequest(method, endpoint, data, { retried: true, accept, expected });
       }
 
       if (response.status >= 400) {
@@ -417,7 +417,10 @@ class CXSwitchAPI extends BaseDeviceAPI {
 
       return response.data;
     } catch (error) {
-      logger.error('CX API request failed', {
+      // `expected`: statuses the caller treats as an answer (e.g. 404 where a
+      // model has no such resource), logged at debug rather than as errors.
+      const log = expected.includes(error.status) ? logger.debug : logger.error;
+      log.call(logger, 'CX API request failed', {
         method,
         endpoint,
         error: error.message,
@@ -446,7 +449,9 @@ class CXSwitchAPI extends BaseDeviceAPI {
     try {
       poe = await this.makeAuthenticatedRequest(
         'GET',
-        '/system/interfaces/*/poe_interface?depth=1&attributes=status,pd_type,power_mgmt,measurements'
+        '/system/interfaces/*/poe_interface?depth=1&attributes=status,pd_type,power_mgmt,measurements',
+        null,
+        { expected: [404] }
       );
     } catch (error) {
       // Non-PoE models have no poe_interface resources.
@@ -468,7 +473,9 @@ class CXSwitchAPI extends BaseDeviceAPI {
     try {
       const poe = await this.makeAuthenticatedRequest(
         'GET',
-        '/system/interfaces/*/poe_interface?depth=1&attributes=measurements'
+        '/system/interfaces/*/poe_interface?depth=1&attributes=measurements',
+        null,
+        { expected: [404] }
       );
       const out = {};
       for (const [port, entry] of Object.entries(poe || {})) {
@@ -522,7 +529,9 @@ class CXSwitchAPI extends BaseDeviceAPI {
     try {
       poe = await this.makeAuthenticatedRequest(
         'GET',
-        '/system/interfaces/*/poe_interface?depth=1&attributes=status,power_mgmt,measurements'
+        '/system/interfaces/*/poe_interface?depth=1&attributes=status,power_mgmt,measurements',
+        null,
+        { expected: [404] }
       );
     } catch (error) {
       poe = {};
@@ -540,7 +549,7 @@ class CXSwitchAPI extends BaseDeviceAPI {
    */
   async getStpTables() {
     try {
-      const instances = await this.makeAuthenticatedRequest('GET', '/system/stp_instances?depth=1');
+      const instances = await this.makeAuthenticatedRequest('GET', '/system/stp_instances?depth=1', null, { expected: [404] });
       const stp = {};
       for (const key of Object.keys(instances || {}).slice(0, cxStp.STP_INSTANCE_LIMIT)) {
         // The key goes in as listed: the switch refuses an encoded comma.

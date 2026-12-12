@@ -114,6 +114,7 @@ Production writes JSON logs to stdout. Values under secret-looking keys (passwor
 | `EXECUTION_RETENTION_DAYS` | `90` | Finished automation runs (Run History) older than this are deleted daily. |
 | `BACKUP_FAILED_RETENTION_DAYS` | `90` | Failed config backup entries (device and cloud scope) older than this are deleted daily. They have no file; successful backups follow their schedule's retention instead. |
 | `DISCOVERY_SCAN_RETENTION_DAYS` | `90` | Discovery scans, and the hosts they found, older than this are deleted daily. The newest finished scan is always kept. |
+| `AUDIT_TOOL_CALL_RETENTION_DAYS` | `90` | The audit rows of MCP tool calls (one per call, refused ones too) older than this are deleted daily. Rows for creating and revoking API tokens are kept. |
 
 The same daily cleanup marks a backup, automation run or discovery scan that is still "running" a day after it began as failed: it belonged to a process that stopped mid-run.
 

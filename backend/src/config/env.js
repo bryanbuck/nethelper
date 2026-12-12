@@ -88,6 +88,7 @@ const schema = Joi.object({
   // Daily housekeeping (services/housekeeping.service.js): failed backup rows and discovery scans.
   BACKUP_FAILED_RETENTION_DAYS: Joi.number().integer().min(1).default(90),
   DISCOVERY_SCAN_RETENTION_DAYS: Joi.number().integer().min(1).default(90),
+  AUDIT_TOOL_CALL_RETENTION_DAYS: Joi.number().integer().min(1).default(90),
   // A database query at least this long (ms) counts as slow on System Status.
   SLOW_QUERY_MS: Joi.number().integer().min(1).default(500),
   // System Status page sample interval (milliseconds; the last hour is kept in memory).

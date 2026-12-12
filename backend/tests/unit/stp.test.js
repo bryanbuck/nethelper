@@ -2,7 +2,7 @@
  * The shared spanning-tree shape (services/ports/stp.js). Invented values.
  */
 const {
-  addStp, reasonFrom, reasonsFrom, guardHeld, toPlain, isBlockingState,
+  addStp, reasonFrom, reasonsFrom, guardHeld, toPlain, isBlockingState, mergePortSummaries,
 } = require('../../src/services/ports/stp');
 
 describe('addStp', () => {
@@ -57,4 +57,32 @@ test('guardHeld and toPlain', () => {
   expect(guardHeld(null)).toBe(false);
   expect(toPlain(new Map([['1/1/1', { a: 1 }]]))).toEqual({ '1/1/1': { a: 1 } });
   expect(toPlain(null)).toBeNull();
+});
+
+describe('mergePortSummaries', () => {
+  const held = { state: 'blocking', role: 'Alternate', inconsistent: [], instances: ['mstp,0'] };
+  test('newest read wins per port; stp only from the newest STP read', () => {
+    const merged = mergePortSummaries([
+      { readAt: '2026-12-11T10:00:00Z', stpReadAt: '2026-12-11T10:00:00Z', portSummary: { 1: { macCount: 3 }, 2: { macCount: 1 } } },
+      { readAt: '2026-12-11T09:00:00Z', stpReadAt: '2026-12-11T09:00:00Z', portSummary: { 1: { macCount: 9, stp: held }, 3: { stp: held } } },
+      { readAt: '2026-12-11T11:00:00Z', stpReadAt: null, portSummary: { 2: { macCount: 2 } } },
+    ]);
+    expect(merged).toEqual({ 1: { macCount: 3 }, 2: { macCount: 2 }, 3: {} });
+  });
+
+  test('a source that read spanning tree last keeps its blocks', () => {
+    const merged = mergePortSummaries([
+      { readAt: '2026-12-11T11:00:00Z', stpReadAt: null, portSummary: { 1: { macCount: 1 } } },
+      { readAt: '2026-12-11T10:00:00Z', stpReadAt: '2026-12-11T10:00:00Z', portSummary: { 1: { stp: held } } },
+    ]);
+    expect(merged[1]).toEqual({ macCount: 1, stp: held });
+  });
+
+  test('rows from before stpReadAt existed: newest read wins, stp included', () => {
+    const merged = mergePortSummaries([
+      { readAt: '2026-12-11T09:00:00Z', stpReadAt: null, portSummary: { 1: { stp: held } } },
+      { readAt: '2026-12-11T10:00:00Z', stpReadAt: null, portSummary: { 2: { macCount: 1 } } },
+    ]);
+    expect(merged).toEqual({ 1: { stp: held }, 2: { macCount: 1 } });
+  });
 });

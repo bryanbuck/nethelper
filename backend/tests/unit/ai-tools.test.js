@@ -157,6 +157,19 @@ describe('device scope', () => {
     expect(result.portNotes).toEqual([]);
   });
 
+  test('where_is masks a watched device outside the scope', async () => {
+    mockPrisma.device.findMany.mockResolvedValueOnce([{ id: SW1.id }, { id: 'w-in' }]);
+    portView.search.mockResolvedValue({
+      clients: [
+        { device: { id: SW1.id, name: 'core-1' }, port: '1/1/1', mac: 'aa:bb:cc:00:00:01', state: 'present', watched: { id: 'w-in', name: 'lab-nas', status: 'online' } },
+        { device: { id: SW1.id, name: 'core-1' }, port: '1/1/2', mac: 'aa:bb:cc:00:00:02', state: 'present', watched: { id: 'w-out', name: 'hr-db-01', status: 'online' } },
+      ],
+      notes: [],
+    });
+    const result = await call('where_is', { query: 'aa:bb' }, scoped);
+    expect(result.clients.map((c) => c.watchedDevice)).toEqual([{ id: 'w-in', name: 'lab-nas', status: 'online' }, { outsideScope: true }]);
+  });
+
   test('a neighbor outside the scope is only what it announced', async () => {
     mockPrisma.device.findMany.mockResolvedValueOnce([{ id: SW1.id }]).mockResolvedValueOnce([SW1]);
     topologyService.getDeviceNeighbors.mockResolvedValue({
@@ -375,6 +388,45 @@ describe('activity and device_history', () => {
     const r = await call('activity', { categories: ['watched'] }, access('viewer', ['inventory'], { groupIds: ['g1'] }));
     expect(activityService.list).toHaveBeenCalledWith(expect.objectContaining({ deviceIds: [SW1.id], categories: ['watched'] }));
     expect(r.items[0].data).toEqual({ from: { outsideScope: true }, to: { deviceId: SW1.id, name: 'core-1', port: '2' } });
+  });
+
+  test('Expected device alert text follows the identity class and the scope', async () => {
+    const alert = {
+      id: 'a1', rule: 'port.expected-client', severity: 'warning', status: 'open', port: '1/1/4', occurrences: 1,
+      title: 'PRN-HR has moved off port 1/1/4 on core-1',
+      message: 'PRN-HR (aa:bb:cc:dd:ee:ff), expected on port 1/1/4 on core-1, is now on secret-sw port 2.',
+      data: { case: 'moved', port: '1/1/4', expectedMac: 'aa:bb:cc:dd:ee:ff', movedTo: { deviceId: 'out', port: '2' } },
+      device: { id: SW1.id, name: 'core-1' },
+    };
+    mockPrisma.alert.findMany.mockResolvedValue([alert]);
+    mockPrisma.alert.count.mockResolvedValue(1);
+    const noIdentity = await call('list_alerts', {}, access('viewer', ['inventory', 'network']));
+    expect(noIdentity.alerts[0]).toMatchObject({
+      title: 'Expected device missing from port 1/1/4',
+      message: 'The device pinned to this port is now on another port.',
+    });
+    expect(JSON.stringify(noIdentity)).not.toMatch(/PRN-HR|aa:bb:cc|secret-sw/);
+
+    mockPrisma.device.findMany.mockResolvedValueOnce([{ id: SW1.id }]);
+    const scopedIdentity = await call('list_alerts', {}, access('viewer', ['inventory', 'identity'], { groupIds: ['g1'] }));
+    expect(scopedIdentity.alerts[0].message).toBe('aa:bb:cc:dd:ee:ff, expected on port 1/1/4, is now on a switch outside this token\'s device scope.');
+    expect(JSON.stringify(scopedIdentity)).not.toContain('secret-sw');
+
+    const full = await call('list_alerts', {}, access('admin'));
+    expect(full.alerts[0].message).toBe(alert.message);
+
+    activityService.list.mockResolvedValue({
+      items: [{
+        id: 'alert:a1:opened', kind: 'alert', type: 'alert.opened', alertId: 'a1', rule: 'port.expected-client', deviceId: SW1.id,
+        device: { id: SW1.id, name: 'core-1' }, title: alert.title, message: alert.message,
+      }],
+      nextBefore: null,
+      categories: ['alert'],
+    });
+    mockPrisma.alert.findMany.mockResolvedValue([{ id: 'a1', data: alert.data }]);
+    const feed = await call('activity', { categories: ['alert'] }, access('viewer', ['inventory']));
+    expect(feed.items[0]).toMatchObject({ title: 'Expected device missing from port 1/1/4' });
+    expect(JSON.stringify(feed)).not.toMatch(/PRN-HR|aa:bb:cc|secret-sw/);
   });
 
   test('port events need the network class', async () => {

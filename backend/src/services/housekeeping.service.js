@@ -25,6 +25,10 @@ const DAY_MS = 24 * 3600 * 1000;
 // Longer than any real run: a /16 discovery sweep or a whole-fleet backup
 // finishes within hours.
 const STALE_RUN_MS = DAY_MS;
+// Tool-call audit rows deleted per statement, and statements per daily run
+// (what is left goes the next day).
+const AUDIT_PRUNE_BATCH = 5000;
+const AUDIT_PRUNE_MAX_BATCHES = 200;
 const INTERRUPTED = 'Interrupted: NetHelper stopped or restarted before this finished';
 
 const days = (name, fallback) => {
@@ -93,12 +97,36 @@ class HousekeepingService {
     return { scans: count };
   }
 
+  /**
+   * Delete MCP tool-call audit rows (`ai.tool-call`, one per call, refused
+   * ones too) past AUDIT_TOOL_CALL_RETENTION_DAYS, in batches. Token
+   * lifecycle rows (`api-token.*`) are kept: they are few and say who could
+   * read what.
+   */
+  async pruneToolCallAudit(now = new Date()) {
+    const prisma = getPrisma();
+    const where = {
+      action: 'ai.tool-call',
+      createdAt: { lt: new Date(now.getTime() - days('AUDIT_TOOL_CALL_RETENTION_DAYS', 90) * DAY_MS) },
+    };
+    let total = 0;
+    for (let batch = 0; batch < AUDIT_PRUNE_MAX_BATCHES; batch += 1) {
+      const ids = (await prisma.auditLog.findMany({ where, select: { id: true }, take: AUDIT_PRUNE_BATCH })).map((r) => r.id);
+      if (!ids.length) break;
+      const { count } = await prisma.auditLog.deleteMany({ where: { id: { in: ids } } });
+      total += count;
+      if (ids.length < AUDIT_PRUNE_BATCH) break;
+    }
+    return { toolCalls: total };
+  }
+
   async run(now = new Date()) {
     const result = {};
     const steps = {
       interrupted: () => this.failInterrupted(now),
       failedBackups: () => this.pruneFailedBackups(now),
       discovery: () => this.pruneDiscoveryScans(now),
+      audit: () => this.pruneToolCallAudit(now),
     };
     for (const [name, step] of Object.entries(steps)) {
       try {
@@ -108,11 +136,13 @@ class HousekeepingService {
         logger.warn(`housekeeping: ${name} failed: ${error.message}`);
       }
     }
-    const { interrupted: i = {}, failedBackups: f = {}, discovery: d = {} } = result;
+    const {
+      interrupted: i = {}, failedBackups: f = {}, discovery: d = {}, audit: a = {},
+    } = result;
     const stuck = (i.backups || 0) + (i.scopes || 0) + (i.runs || 0) + (i.scans || 0);
     if (stuck) logger.info(`housekeeping: marked ${stuck} unfinished item(s) as failed (${i.backups} backup, ${i.scopes} scope backup, ${i.runs} run, ${i.scans} scan)`);
-    const pruned = (f.backups || 0) + (f.scopes || 0) + (d.scans || 0);
-    if (pruned) logger.info(`housekeeping: deleted ${f.backups || 0} failed backup(s), ${f.scopes || 0} failed scope backup(s), ${d.scans || 0} discovery scan(s)`);
+    const pruned = (f.backups || 0) + (f.scopes || 0) + (d.scans || 0) + (a.toolCalls || 0);
+    if (pruned) logger.info(`housekeeping: deleted ${f.backups || 0} failed backup(s), ${f.scopes || 0} failed scope backup(s), ${d.scans || 0} discovery scan(s), ${a.toolCalls || 0} tool-call audit row(s)`);
     this.lastRun = { at: now.toISOString(), ...result };
     return result;
   }

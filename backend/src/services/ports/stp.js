@@ -108,7 +108,35 @@ const guardHeld = (stp) => Array.isArray(stp?.inconsistent) && stp.inconsistent.
 /** Plain object form, for JSON (Live tab rows, stored summaries). */
 const toPlain = (ports) => (ports ? Object.fromEntries(ports) : null);
 
+/**
+ * One switch's per-port summaries from its PortReadState rows (one per
+ * source), newest read winning per port. Spanning tree is the exception: a
+ * summary carries `stp` only for a port STP holds, so a newer read that finds
+ * the port free has no `stp` key to overwrite an older source's with. A
+ * port's `stp` therefore comes only from the row that read spanning tree
+ * last (the newest `stpReadAt`); rows that never read it contribute none.
+ * @param {Array<{ readAt, stpReadAt?, portSummary }>} rows
+ * @returns {Object} port key -> merged summary
+ */
+function mergePortSummaries(rows = []) {
+  const merged = {};
+  const time = (t) => (t ? new Date(t).getTime() : 0);
+  const stpRow = rows.filter((r) => r.stpReadAt).sort((a, b) => time(b.stpReadAt) - time(a.stpReadAt))[0];
+  for (const row of [...rows].sort((a, b) => time(a.readAt) - time(b.readAt))) {
+    for (const [key, value] of Object.entries(row.portSummary || {})) {
+      // No row stamped yet (rows written before stpReadAt existed): newest read wins, stp included.
+      const { stp: _stp, ...rest } = value || {};
+      merged[key] = { ...merged[key], ...(stpRow ? rest : value) };
+    }
+  }
+  for (const [key, value] of Object.entries(stpRow?.portSummary || {})) {
+    if (value?.stp) merged[key] = { ...merged[key], stp: value.stp };
+  }
+  return merged;
+}
+
 module.exports = {
+  mergePortSummaries,
   INCONSISTENT_LABELS,
   reasonLabel,
   reasonFrom,

@@ -57,3 +57,16 @@ describe('Central listPortStp', () => {
     expect([...answer.get('SN-1').ports.keys()]).toEqual(['1/1/1']);
   });
 });
+
+describe('stp-cache freshness', () => {
+  afterEach(() => stpCache.clear());
+
+  test('an answer older than two map intervals is not read, and is dropped', () => {
+    const now = Date.parse('2026-12-11T12:00:00Z');
+    const ports = new Map([['1/1/1', { state: 'blocking' }]]);
+    stpCache.remember('i1', 'FRESH', ports, new Date(now - stpCache.maxAgeMs() + 60000));
+    stpCache.remember('i1', 'STALE', ports, new Date(now - stpCache.maxAgeMs() - 60000));
+    expect([...stpCache.forIntegration('i1', { now }).keys()]).toEqual(['FRESH']);
+    expect(stpCache.lookup('i1', 'STALE')).toBeNull();
+  });
+});

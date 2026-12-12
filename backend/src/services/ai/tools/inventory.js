@@ -6,7 +6,7 @@ const { getPrisma } = require('../../../config/database');
 const { effectiveStatus, statusWhere } = require('../../../utils/device-status');
 const { defineTool } = require('./registry');
 const {
-  DEVICE_ARG, DEVICE_SELECT, limitArg, compactDevice, deviceRef, resolveDevice,
+  DEVICE_ARG, DEVICE_SELECT, limitArg, compactDevice, deviceRef, resolveDevice, alertText,
 } = require('./helpers');
 
 const STATUSES = ['online', 'offline', 'warning'];
@@ -152,7 +152,7 @@ defineTool({
   },
   async run({
     id, status, severity, device, limit,
-  }, { scope }) {
+  }, { scope, access }) {
     const where = { ...alertScope(scope) };
     if (id) where.id = id;
     else if (status === 'active') where.status = UNRESOLVED;
@@ -176,8 +176,7 @@ defineTool({
         rule: a.rule,
         severity: a.severity,
         status: a.status,
-        title: a.title,
-        message: a.message,
+        ...alertText(a, { access, scope }),
         device: deviceRef(a.device),
         port: a.port || null,
         occurrences: a.occurrences,
