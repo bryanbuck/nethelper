@@ -201,12 +201,90 @@ describe('pullConfig transport dispatch', () => {
     CloudProviderFactory.forDevice.mockResolvedValue({
       label: 'Central',
       getDeviceConfiguration: jest.fn(async () => {
-        throw new CapabilityError('Central does not support "config-backup"');
+        throw new CapabilityError('Central does not support "config-backup"', { capability: 'config-backup' });
       }),
     });
 
-    await expect(configBackupService.pullConfig(device)).rejects.toMatchObject({ name: 'CapabilityError' });
+    const error = await configBackupService.pullConfig(device).catch((e) => e);
+    expect(error).toMatchObject({ name: 'CapabilityError', capability: 'config-backup' });
+    // The refusal names the opt-in that would back it up.
+    expect(error.message).toMatch(/Central does not support "config-backup"\. To back up "device-\d+" over SSH instead, turn on "Back up its config over SSH"/);
+    expect(error.message).toMatch(/manager login/);
     expect(sshDeviceService.getRunningConfig).not.toHaveBeenCalled();
+  });
+
+  describe('a cloud-managed AOS-S with sshConfigBackup on', () => {
+    const centralRefuses = () => CloudProviderFactory.forDevice.mockResolvedValue({
+      label: 'Central',
+      getDeviceConfiguration: jest.fn(async () => {
+        throw new CapabilityError('Central does not support "config-backup"');
+      }),
+    });
+    const optedIn = (fields = {}) => addDevice({
+      vendor: 'aruba', platform: 'aos-s', managementMode: 'cloud', serial: 'SG1', sshConfigBackup: true, ...fields,
+    });
+
+    test('backs up over SSH and never asks the cloud', async () => {
+      const device = optedIn();
+      sshDeviceService.getRunningConfig.mockResolvedValue('hostname aoss\n');
+
+      const result = await configBackupService.pullConfig(device);
+
+      expect(result).toMatchObject({ source: 'SSH', artifacts: [{ kind: 'cli', format: 'cli-text', text: 'hostname aoss\n' }] });
+      expect(result.warning).toBeUndefined();
+      expect(CloudProviderFactory.forDevice).not.toHaveBeenCalled();
+    });
+
+    test('an SSH failure the cloud cannot cover is the error shown', async () => {
+      const device = optedIn();
+      centralRefuses();
+      const denied = Object.assign(new Error('The device refused to show its configuration ("Invalid input: running-config"). On AOS-S an operator login cannot read the configuration: use a manager account.'), { code: 'CONFIG_ACCESS_DENIED' });
+      sshDeviceService.getRunningConfig.mockRejectedValue(denied);
+
+      await expect(configBackupService.pullConfig(device)).rejects.toBe(denied);
+    });
+
+    test('no credential linked: says to link a manager-level one', async () => {
+      const device = optedIn();
+      centralRefuses();
+      settingsService.getDeviceCredentialsForUse.mockResolvedValue(null);
+
+      await expect(configBackupService.pullConfig(device)).rejects.toThrow(/link a manager-level device credential/);
+      expect(sshDeviceService.getRunningConfig).not.toHaveBeenCalled();
+    });
+
+    test('an SSH failure the cloud covers is a success with a warning', async () => {
+      const device = optedIn();
+      sshDeviceService.getRunningConfig.mockRejectedValue(new Error('Timed out connecting'));
+      CloudProviderFactory.forDevice.mockResolvedValue({
+        label: 'Central',
+        getDeviceConfiguration: jest.fn(async () => ({ text: 'hostname aoss\n', format: 'cli-text', source: 'Aruba Central' })),
+      });
+
+      const result = await configBackupService.pullConfig(device);
+
+      expect(result.source).toBe('Aruba Central (SSH failed: Timed out connecting)');
+      expect(result.warning).toBe("Only the cloud's copy was taken. SSH failed: Timed out connecting");
+    });
+
+    test('any cloud failure after an SSH failure shows the SSH error', async () => {
+      const device = optedIn();
+      sshDeviceService.getRunningConfig.mockRejectedValue(new Error('Timed out connecting'));
+      CloudProviderFactory.forDevice.mockResolvedValue({
+        label: 'Central',
+        getDeviceConfiguration: jest.fn(async () => { throw new Error('Central 503'); }),
+      });
+
+      await expect(configBackupService.pullConfig(device)).rejects.toThrow('Timed out connecting');
+    });
+
+    test('without an IP it is not SSHed', async () => {
+      const device = optedIn({ ipAddress: null });
+      centralRefuses();
+
+      await expect(configBackupService.pullConfig(device)).rejects.toMatchObject({ name: 'CapabilityError' });
+      expect(sshDeviceService.getRunningConfig).not.toHaveBeenCalled();
+    });
   });
 
   test('a Mist switch without direct access uses the cloud snapshot', async () => {

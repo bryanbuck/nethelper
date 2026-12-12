@@ -44,6 +44,14 @@ const PLATFORM_PROFILES = {
   'aos-s': {
     paging: 'no page',
     config: 'show running-config',
+    // AOS-S breaks long config lines at the terminal width, continuing them on
+    // a line indented by one space (a password hash, a prefix-list's `le`):
+    // at ssh2's default 80 columns the backup is neither faithful nor
+    // pasteable. The config read asks for a wide terminal; other reads keep
+    // 80 columns, which their parsers were captured at (Lab-Core, 2026-12-12).
+    configCols: 1000,
+    // Printed before the config; not config, and not pasteable.
+    configHeader: /^Running configuration:\s*$/,
     version: 'show version',
     neighbors: [{ command: 'show lldp info remote-device detail', parse: aosSTopology.parseRemoteDetail }],
     identity: { command: 'show lldp info local-device', parse: aosSTopology.parseLocalDevice },
@@ -344,12 +352,17 @@ class SshDeviceService {
    * @param {Array<{label:string, command:string}>} commands
    * @returns {Promise<Object>} map of label -> command output text
    */
-  runCommands(device, credentials, commands) {
+  runCommands(device, credentials, commands, { cols = null } = {}) {
     // One of the device's few session slots (utils/device-gate.js).
-    return deviceGate.run(device, () => this.openAndRun(device, credentials, commands));
+    return deviceGate.run(device, () => this.openAndRun(device, credentials, commands, { cols }));
   }
 
-  openAndRun(device, credentials, commands) {
+  /** The pty window for a session: ssh2's default (80x24) unless a width is asked for. */
+  shellWindow(cols) {
+    return cols ? { term: 'vt100', rows: 24, cols } : { pty: true };
+  }
+
+  openAndRun(device, credentials, commands, { cols = null } = {}) {
     return new Promise((resolve, reject) => {
       if (!device?.ipAddress) {
         return reject(new Error(`Device ${device?.name || '(unknown)'} has no IP address configured`));
@@ -373,7 +386,7 @@ class SshDeviceService {
       );
 
       conn.on('ready', () => {
-        conn.shell({ pty: true }, (err, stream) => {
+        conn.shell(this.shellWindow(cols), (err, stream) => {
           if (err) {
             clearTimeout(overallTimer);
             return finish(new Error(`Failed to open SSH shell: ${err.message}`));
@@ -439,7 +452,7 @@ class SshDeviceService {
     const profile = this.resolveProfile(device);
     const outputs = await this.runCommands(device, credentials, [
       { label: 'config', command: profile.config },
-    ]);
+    ], { cols: profile.configCols || null });
     let config = outputs.config;
     if (config && profile.configHeader) {
       const lines = config.split('\n');

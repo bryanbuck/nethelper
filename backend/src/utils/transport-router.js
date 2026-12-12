@@ -9,6 +9,7 @@
  *
  *   resolveTransport(device, 'config') -> ['device-rest']        (AOS-CX)
  *   resolveTransport(device, 'config') -> ['cloud']              (cloud-managed)
+ *   resolveTransport(device, 'config') -> ['ssh', 'cloud']       (cloud-managed, sshConfigBackup)
  *   resolveTransport(device, 'test')   -> ['ssh']                (AOS-S)
  *
  * Transports: 'cloud' (the device's CloudIntegration provider),
@@ -71,23 +72,17 @@ function resolveTransport(device, operation) {
 
   if (device?.managementMode === 'cloud') {
     // device-rest survives ahead of the cloud plane (AOS-CX case above);
-    // ssh does not — we never SSH into a cloud-managed device today.
-    const direct = transports.filter((t) => t === 'device-rest');
+    // ssh does not, with one opt-in per device (`sshConfigBackup`): a config
+    // backup may read the running-config over SSH, e.g. an AOS-S under Central,
+    // whose cloud config endpoint is unverified. Test and poll never SSH it.
+    const sshToo = operation === 'config' && device.sshConfigBackup === true && Boolean(device.ipAddress);
+    const direct = transports.filter((t) => t === 'device-rest' || (sshToo && t === 'ssh'));
     return [...direct, 'cloud'];
   }
 
   return [...transports];
 }
 
-/**
- * Whether a firmware/system poll can read this device itself, judged from the
- * row alone (nothing is contacted): { available, reason }. reason is null when
- * available, else 'cloud-only' (only its cloud reaches it), 'no-transport' (no
- * local reader for its platform), 'no-ip', 'no-credential', or 'unsupported'
- * (a watched device: nothing ever reads it). Mirrors the
- * readers in device-poller.service.js readVersion(): device REST means AOS-CX
- * REST or Junos NETCONF.
- */
 /**
  * Whether the per-device "also read its tables over SSH" switch applies: a
  * cloud-managed switch whose platform reads clients over SSH. The setting
@@ -99,6 +94,26 @@ function sshClientReadsApplies(device) {
   return Boolean(row?.clients?.includes('ssh'));
 }
 
+/**
+ * Whether the per-device "back up its config over SSH" switch applies: a
+ * cloud-managed switch whose platform backs up over SSH. The setting itself is
+ * `Device.sshConfigBackup`.
+ */
+function sshConfigBackupApplies(device) {
+  if (!isNetworkGear(device) || device?.managementMode !== 'cloud' || device?.type !== 'switch') return false;
+  const row = TRANSPORT_MATRIX[`${detectVendor(device)}/${detectPlatform(device)}`];
+  return Boolean(row?.config?.includes('ssh'));
+}
+
+/**
+ * Whether a firmware/system poll can read this device itself, judged from the
+ * row alone (nothing is contacted): { available, reason }. reason is null when
+ * available, else 'cloud-only' (only its cloud reaches it), 'no-transport' (no
+ * local reader for its platform), 'no-ip', 'no-credential', or 'unsupported'
+ * (a watched device: nothing ever reads it). Mirrors the
+ * readers in device-poller.service.js readVersion(): device REST means AOS-CX
+ * REST or Junos NETCONF.
+ */
 function localPollAvailability(device) {
   if (!isNetworkGear(device)) return { available: false, reason: 'unsupported' };
   const readable = resolveTransport(device, 'poll').some((t) =>
@@ -124,5 +139,5 @@ function imagePollAvailability(device) {
 }
 
 module.exports = {
-  resolveTransport, localPollAvailability, imagePollAvailability, sshClientReadsApplies,
+  resolveTransport, localPollAvailability, imagePollAvailability, sshClientReadsApplies, sshConfigBackupApplies,
 };

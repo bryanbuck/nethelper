@@ -190,6 +190,7 @@ function mergedFields(target, sources, identity = null) {
   const sameClass = sources.filter((s) => isNetworkGear(s) === isNetworkGear(target));
   if (isNetworkGear(target)) {
     if (!target.sshClientReads && sameClass.some((s) => s.sshClientReads)) data.sshClientReads = true;
+    if (!target.sshConfigBackup && sameClass.some((s) => s.sshConfigBackup)) data.sshConfigBackup = true;
   } else {
     if (!target.alertWhenOffline && sameClass.some((s) => s.alertWhenOffline)) data.alertWhenOffline = true;
     for (const field of WATCHED_FILL_FIELDS) {

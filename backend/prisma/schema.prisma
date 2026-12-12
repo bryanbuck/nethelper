@@ -218,6 +218,10 @@ model Device {
   // ARP, DHCP snooping) over SSH with its device credential. Off by default:
   // a cloud-managed device is otherwise never SSHed.
   sshClientReads Boolean @default(false)
+  // Config backup only: read a cloud-managed switch's running-config over SSH
+  // with its device credential (e.g. an AOS-S under Central, whose cloud
+  // config endpoint is unverified). Off by default; read-only.
+  sshConfigBackup Boolean @default(false)
 
   firmwareVersion String?
   // Boot images as the device last reported them (utils/firmware-images.js):

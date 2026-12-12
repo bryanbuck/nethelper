@@ -162,6 +162,19 @@
               </v-alert>
             </v-col>
 
+            <v-col v-if="sshBackupApplies" cols="12">
+              <v-switch
+                v-model="form.sshConfigBackup"
+                color="primary"
+                density="compact"
+                label="Back up its config over SSH"
+                :hint="form.sshConfigBackup
+                  ? 'Backups read show running-config over SSH with the credential above, before asking its cloud. AOS-S needs a manager login.'
+                  : 'Off: only its cloud is asked for the config. Turn on when the cloud cannot back it up (AOS-S under Central).'"
+                persistent-hint
+              />
+            </v-col>
+
             <v-col v-if="form.type !== 'endpoint'" cols="12">
               <v-switch
                 v-model="form.pingEnabled"
@@ -206,7 +219,7 @@ import { ref, computed, watch } from 'vue'
 import { useDevicesStore } from '@/stores/devices'
 import { useSettingsStore } from '@/stores/settings'
 import { useNotificationsStore } from '@/stores/notifications'
-import { vendorOptions, platformOptions } from '@/models/vendors'
+import { vendorOptions, platformOptions, sshConfigBackupApplies } from '@/models/vendors'
 import { useDeviceForm, deviceTypes, managementModeOptions, deviceFormRules } from '@/composables/useDeviceForm'
 import DeviceCredentialSelect from '@/components/devices/DeviceCredentialSelect.vue'
 
@@ -245,7 +258,8 @@ const fromDevice = (device) => ({
   managementMode: device.managementMode || 'direct',
   cloudIntegrationId: device.cloudIntegrationId || null,
   apiCredentialId: device.apiCredentialId || null,
-  pingEnabled: device.pingEnabled !== false
+  pingEnabled: device.pingEnabled !== false,
+  sshConfigBackup: device.sshConfigBackup === true
 })
 
 // Fill the form each time the dialog opens, and load the selectors' options
@@ -278,6 +292,9 @@ const close = () => {
 // none (an offline AP, or one its cloud reports without an address).
 const ipRequired = computed(() => form.value.managementMode !== 'cloud')
 
+// "Back up its config over SSH": a cloud-managed switch whose platform backs up over SSH.
+const sshBackupApplies = computed(() => sshConfigBackupApplies(form.value))
+
 const save = async () => {
   const f = form.value
   if (!f.name || !f.type || (ipRequired.value && !f.ipAddress)) {
@@ -303,7 +320,9 @@ const save = async () => {
       // Kept for cloud devices too: read-only local access (AOS-CX config
       // backup, live state) uses it. Writes still go through the provider.
       apiCredentialId: f.apiCredentialId || null,
-      ...(f.type !== 'endpoint' && { pingEnabled: f.pingEnabled !== false })
+      ...(f.type !== 'endpoint' && { pingEnabled: f.pingEnabled !== false }),
+      // Only where it applies; otherwise the stored value is left alone.
+      ...(sshConfigBackupApplies(f) && { sshConfigBackup: f.sshConfigBackup === true })
     })
     notifications.showSuccess(`${f.name} updated`, 'Edit Device')
     emit('saved', updated)

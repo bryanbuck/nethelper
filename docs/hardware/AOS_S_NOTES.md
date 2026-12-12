@@ -10,8 +10,11 @@ Observed on an Aruba 2930F (JL258A), firmware WC.16.11.0015, directly managed (n
 - The screen also repositions after ordinary line breaks when it scrolls (24 lines). Turning those moves into newlines would scatter blank lines through a config, at places that differ between runs.
 - `cleanTerminal()` therefore treats a cursor move as a line break only when the text isn't already at the start of a line, and ignores a move at the very end (it just parks the cursor). `stripEcho()` joins a wrapped echo. With that, two backups of an unchanged switch are byte-identical.
 - It also asks the terminal for its cursor position (`ESC[6n`). NetHelper doesn't answer, and the switch carries on.
+- **`show running-config` wraps long lines at the terminal width** (Lab-Core, 2026-12-12): at ssh2's default 80 columns a line over 78 characters continues on the next line, indented by one space (contexts indent by three), e.g. `password manager user-name "admin" sha1` / ` "<hash>"`, or a prefix-list's ` le 24`. With a 250-column terminal the same config has no continuations and lines up to 90 characters. The config read therefore opens a 1000-column terminal (profile `configCols`); other reads keep 80 columns, which their parsers were captured at. The config starts with a `Running configuration:` line and a blank line, which NetHelper drops (`configHeader`), like AOS-CX's `Current configuration:`. Backups taken before 0.9.2-beta.2 are wrapped; the config scrubber joins one-space continuations before scrubbing.
 
 ## Accounts
+
+- **Under Aruba Central** (Lab-Core, 2930F WC.16.11, 2026-12-12): SSH sign-in and `show running-config` with a manager login work as on a directly managed switch. NetHelper reads it only with the per-switch opt-in Back up its config over SSH (`Device.sshConfigBackup`).
 
 - **An operator login can't read the configuration.** `show running-config` answers `Invalid input: running-config`. Use an account with manager rights. NetHelper refuses an error-only read instead of storing it as a backup (`assertCliConfigReadable`).
 - `show version`, `show lldp info …` and `no page` work as an operator.

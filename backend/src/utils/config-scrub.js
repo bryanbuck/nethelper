@@ -208,6 +208,18 @@ function scrubJson(content) {
 }
 
 /**
+ * AOS-S breaks a long config line at the terminal width onto a line indented
+ * by one space (contexts indent by three), e.g. `password manager user-name
+ * "admin" sha1` / ` "<hash>"` at 80 columns (Lab-Core, 2930F WC.16.11,
+ * 2026-12-12). Backups taken before NetHelper asked for a wide terminal are
+ * wrapped like that, and the line scrub would miss the value on its own line,
+ * so continuations are joined back first.
+ */
+function unwrapAosS(text) {
+  return String(text).replace(/\n(?= \S)/g, '');
+}
+
+/**
  * A copy of one config artifact with its secrets fingerprinted.
  * @param {{ content: string|object, format: string, platform?: string }} artifact
  * @returns {{ content: string|object, redactions: number }}
@@ -218,7 +230,7 @@ function scrubConfig({ content, format, platform }) {
   if (format === 'junos-set') return scrubText(content);
   if (format === 'cli-text') {
     if (!CLI_PLATFORMS.has(platform)) throw unsupported(`No secret rules for ${platform || 'an unknown platform'}'s config text`);
-    return scrubText(content);
+    return scrubText(platform === 'aos-s' ? unwrapAosS(content) : content);
   }
   throw unsupported(`No secret rules for config format ${format || 'unknown'}`);
 }

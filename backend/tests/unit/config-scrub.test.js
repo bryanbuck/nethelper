@@ -112,6 +112,32 @@ describe('scrubConfig', () => {
     expect(ios).toMatch(/^snmp-server user nms NETOPS v3 auth sha \[REDACTED hmac:\w+\] priv aes 128 \[REDACTED hmac:\w+\]$/m);
   });
 
+  test('AOS-S: a line the switch wrapped at 80 columns is joined, so its value is scrubbed', () => {
+    // Shape from Lab-Core (2930F, WC.16.11) at 80 columns, 2026-12-12; values made up.
+    const wrapped = [
+      'include-credentials',
+      'password manager user-name "admin" sha1',
+      ' "0123456789abcdef0123456789abcdef01234567"',
+      'ip prefix-list "LAB" seq 10 permit 10.15.20.0 255.255.255.0 ge 24',
+      ' le 24',
+      'vlan 10',
+      '   name "Users"',
+    ].join('\n');
+    const { content, redactions } = scrubConfig({ content: wrapped, format: 'cli-text', platform: 'aos-s' });
+    expect(content).not.toContain('0123456789abcdef0123456789abcdef01234567');
+    expect(redactions).toBe(1);
+    expect(content.split('\n')).toEqual([
+      'include-credentials',
+      expect.stringMatching(/^password manager user-name "admin" sha1 "\[REDACTED hmac:[0-9a-f]{16}\]"$/),
+      'ip prefix-list "LAB" seq 10 permit 10.15.20.0 255.255.255.0 ge 24 le 24',
+      'vlan 10',
+      '   name "Users"',
+    ]);
+    // The same config read unwrapped scrubs to the same text.
+    const unwrapped = wrapped.replace(/\n(?= \S)/g, '');
+    expect(scrubConfig({ content: unwrapped, format: 'cli-text', platform: 'aos-s' }).content).toBe(content);
+  });
+
   test('a changed secret changes its fingerprint; an unchanged one does not', () => {
     const a = scrubConfig({ content: 'snmp-server community One RO', format: 'cli-text', platform: 'ios-xe' }).content;
     const b = scrubConfig({ content: 'snmp-server community One RO', format: 'cli-text', platform: 'ios-xe' }).content;

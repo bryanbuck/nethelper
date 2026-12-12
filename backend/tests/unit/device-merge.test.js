@@ -125,6 +125,11 @@ describe('watched devices and network gear', () => {
     expect(mergedFields(cloud(), [direct({ sshClientReads: true })])).toMatchObject({ sshClientReads: true });
     expect(mergedFields(cloud({ sshClientReads: true }), [direct()])).not.toHaveProperty('sshClientReads');
   });
+
+  it('carries the SSH config-backup opt-in between network rows', () => {
+    expect(mergedFields(cloud(), [direct({ sshConfigBackup: true })])).toMatchObject({ sshConfigBackup: true });
+    expect(mergedFields(cloud({ sshConfigBackup: true }), [direct()])).not.toHaveProperty('sshConfigBackup');
+  });
 });
 
 describe('mergedFields with a chosen identity', () => {

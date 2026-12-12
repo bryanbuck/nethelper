@@ -14,7 +14,7 @@ const NetconfClient = require('./device-api/netconf-client');
 const { isCxRestCapable, detectPlatform, isNetworkGear } = require('../utils/device-platform');
 const { WATCHED_TYPE } = require('../constants/watched-devices');
 const { CapabilityError } = require('./cloud-providers/errors');
-const { resolveTransport } = require('../utils/transport-router');
+const { resolveTransport, sshConfigBackupApplies } = require('../utils/transport-router');
 const { ARTIFACT_KINDS, describeFormat, kindForFormat, junosDeniedHierarchies } = require('../utils/config-format');
 const { unifiedDiff } = require('../utils/config-diff');
 const gitBackupService = require('./git-backup.service');
@@ -419,6 +419,10 @@ class ConfigBackupService {
     const skipped = [];
     // Failures a later transport covered for; shown with the backup's source.
     const fallbackReasons = [];
+    // An SSH read of a cloud-managed switch (the sshConfigBackup opt-in) that
+    // failed: the cloud is tried next, and when the cloud can't back it up
+    // either, this is the error worth showing.
+    let sshFailure = null;
 
     for (const transport of transports) {
       if (transport === 'device-rest') {
@@ -490,11 +494,29 @@ class ConfigBackupService {
       }
 
       if (transport === 'cloud') {
-        const provider = await CloudProviderFactory.forDevice(device);
-        // CapabilityError (e.g. Central's quarantined config endpoints)
-        // propagates as-is: an honest "not supported" beats a fake retry,
-        // and we never SSH into cloud-managed devices.
-        const config = await provider.getDeviceConfiguration(device.serial);
+        let config;
+        let provider;
+        try {
+          provider = await CloudProviderFactory.forDevice(device);
+          config = await provider.getDeviceConfiguration(device.serial);
+        } catch (error) {
+          // CapabilityError (e.g. Central's quarantined config endpoints)
+          // propagates: an honest "not supported" beats a fake retry. When the
+          // opt-in SSH read was tried first, the switch was meant to be read
+          // over SSH: its failure is the one worth showing.
+          if (sshFailure) {
+            logger.info(`No cloud config for ${device.name} after the SSH failure: ${error.message}`);
+            throw sshFailure;
+          }
+          if (error instanceof CapabilityError && !device.sshConfigBackup && sshConfigBackupApplies(device)) {
+            throw new CapabilityError(
+              `${error.message}. To back up "${device.name}" over SSH instead, turn on `
+              + '"Back up its config over SSH" in Edit device (AOS-S needs a manager login).',
+              { provider: error.provider, capability: error.capability }
+            );
+          }
+          throw error;
+        }
         await this.recordCloudManaged(device, config);
         // Providers return { text, format, source } per BaseCloudProvider.
         // Intent-based clouds (Mist, and Meraki later) yield a canonical-JSON
@@ -513,10 +535,29 @@ class ConfigBackupService {
       }
 
       if (transport === 'ssh') {
+        // Cloud-managed (the sshConfigBackup opt-in): the cloud follows.
+        const cloudFollows = transports.includes('cloud');
         if (!credentials) {
-          throw new Error(`No credentials linked to device "${device.name}" for direct backup`);
+          const error = new Error(cloudFollows
+            ? `No credentials linked to device "${device.name}" for the SSH backup: link a manager-level device credential`
+            : `No credentials linked to device "${device.name}" for direct backup`);
+          if (!cloudFollows) throw error;
+          sshFailure = error;
+          skipped.push('SSH (no credentials linked)');
+          fallbackReasons.push('SSH: no credentials linked');
+          continue;
         }
-        const text = await sshDeviceService.getRunningConfig(device, credentials);
+        let text;
+        try {
+          text = await sshDeviceService.getRunningConfig(device, credentials);
+        } catch (error) {
+          if (!cloudFollows) throw error;
+          logger.warn(`SSH backup failed on ${device.name}; trying its cloud: ${error.message}`);
+          sshFailure = error;
+          skipped.push(`SSH (${error.message})`);
+          fallbackReasons.push(`SSH failed: ${error.message}`);
+          continue;
+        }
         const junos = detectPlatform(device) === 'junos';
         const withheld = junos ? withheldWarning(text) : null;
         return {
