@@ -2,8 +2,8 @@
 # public listings MA-L (oui.csv), MA-M (mam.csv) and MA-S (oui36.csv): https://standards-oui.ieee.org/
 # IEEE does not assert copyright in the public listing or restrict its distribution; it asks users to
 # obtain it from IEEE and update it regularly. Regenerate with `npm run oui:update` (scripts/update-oui.js).
-# downloaded: 2026-12-10
-# entries: 54081 (MA-L 40127, MA-M 6650, MA-S 7307)
+# downloaded: 2026-12-13
+# entries: 54087 (MA-L 40129, MA-M 6651, MA-S 7310)
 000000	Xerox
 000001	Xerox
 000002	Xerox
@@ -32680,6 +32680,7 @@
 745EA5	shenzhen trolink Technology
 745EB4	Yokowo
 745F00	Samsung Semiconductor
+745F12	Wuxi Funide Digital
 745F90	LAM Technologies
 745FAE	TSL PPL
 74604C	Rode
@@ -36861,6 +36862,7 @@
 8C1F6452A	Hiwin Mikrosystem
 8C1F6452D	Cubic ITS, Inc. dba GRIDSMART Technologies
 8C1F6452E	Cloud Telecom
+8C1F6452F	Control Systems
 8C1F64530	SIPazon
 8C1F64531	EA Elektro-Automatik
 8C1F64532	Seongwon ENG
@@ -36945,6 +36947,7 @@
 8C1F645A1	Breas Medical
 8C1F645A2	CMI
 8C1F645A4	Dave
+8C1F645A5	Condor Elektronik Scharco
 8C1F645A6	Kinney Industries
 8C1F645A7	RCH
 8C1F645A8	Versabyte Data Systems PVT
@@ -37223,6 +37226,7 @@
 8C1F64712	Nexion Data Systems P/L
 8C1F64713	Nstek
 8C1F64715	Internet Protocolo Logica SL
+8C1F64717	SpinDrive
 8C1F64718	ABB
 8C1F64719	delResearch
 8C1F6471A	Chell Instruments
@@ -43981,6 +43985,7 @@ B0C593A	Suzhou Inovance Automotive
 B0C593B	Henan Yuxin Precision Technology
 B0C593C	Esavvo International
 B0C593D	AMKmotion GmbH +
+B0C593E	HighFinesse Laser and Electronic Systems
 B0C5CA0	EM-Tech
 B0C5CA1	IVK-Sayany
 B0C5CA2	Lowotec
@@ -53868,6 +53873,7 @@ FCA0F3	Huawei
 FCA13E	Samsung
 FCA183	Amazon
 FCA22A	PT. Callysta Multi Engineering
+FCA23A	Unionman Technology
 FCA27E	Huawei
 FCA2DF0	Solink
 FCA2DF1	SpacemiT
