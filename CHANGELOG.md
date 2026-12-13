@@ -4,6 +4,10 @@ All notable changes to NetHelper. Versions follow [Semantic Versioning](https://
 
 ## [Unreleased]
 
+## [0.9.2-beta.2] — 2026-12-13
+
+The second beta of 0.9.2: the Network Map shows where each VLAN reaches hosts and gains a 3D view, Trace path runs from host to host around links spanning tree blocks, a port can alert when its expected device is missing, and an AOS-S under Aruba Central can be backed up over SSH. Installs on 0.9.1 are not told about it (the update notice offers betas only to installs already running one).
+
 ### Added
 - **Network Map: where each VLAN reaches hosts.** The VLAN overlay used to stop at the switches. It now also shows what each VLAN reaches past them, from data NetHelper already collects: a switch's access ports in the VLAN and the wired clients Port Identity saw on it, leaving out ports that lead to other network gear. A trunk to a host (a hypervisor, a NAS, a phone with a PC behind it) counts too. On the map, a switch reads "6 ports · 11 clients", or gets a dashed border when it only passes the VLAN through. The device panel's **At the edge** lists them per VLAN and links to the switch's Ports tab, filtered to that VLAN. Wireless clients are not counted yet.
 - **VLANs for access points and hosts, from their switch port.** An access point, a watched device or a phone or host neighbor that reports no VLANs of its own now shows the VLANs of the switch port it is on, marked as inferred, with its management VLAN (the one the switch learned its MAC on, else the one whose subnet holds its IP). Its links are then judged like any other in the VLAN overlay.
@@ -23,6 +27,10 @@ All notable changes to NetHelper. Versions follow [Semantic Versioning](https://
 - A switch read by more than one source (for example once through its cloud, then directly) could keep showing a port as held by spanning tree after a newer read found it free, on the Ports tab and now on the map. The newest spanning-tree read decides.
 - Spanning-tree state that Aruba Central reported for a switch was reused indefinitely once the Network Map stopped reading that switch through Central; an answer older than two map intervals now counts as not read.
 - Aruba CX switches without PoE, or with spanning tree off, no longer log an error on every Port Identity read and every few seconds on the Live tab: the switch answering "not found" there is expected.
+
+### Upgrading from 0.9.2-beta.1
+- Two database migrations (a spanning-tree read time per port source, and the per-switch SSH config backup setting), applied automatically when the backend starts. Take a backup first (Settings → App Backup → Run now), then `./install.sh --upgrade --version 0.9.2-beta.2` (Docker Compose) or `nethelper-admin upgrade --version 0.9.2-beta.2` (bare metal). See [`docs/OPERATIONS.md`](docs/OPERATIONS.md#upgrading). From 0.9.1, read the 0.9.2-beta.1 notes below too.
+- AOS-S backups taken over SSH before this release may show one changed backup: long lines are no longer split.
 
 ## [0.9.2-beta.1] — 2026-12-10
 

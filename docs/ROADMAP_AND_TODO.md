@@ -24,9 +24,9 @@ Checks that need real equipment, a real host or a browser. Each names the item t
 
 ## 🚀 Releases
 
-**Released**: `0.9.0` (2026-11-10), the first without a pre-release suffix; the 0.9.0 betas ran from 2026-10-20 (the repository went public with beta.6, 2026-10-29). Then `v0.9.1-beta.1` (2026-11-11) to `v0.9.1-beta.5` (2026-12-04), and `0.9.1` (2026-12-09); after 0.9.1-beta.5 the maintainer dropped the click-through and the Docker checks as release gates (few users, pre-1.0: reports from users instead). Then `0.9.2-beta.1` (2026-12-10): spanning-tree state on every switch platform with an STP alert rule (item 3a), and the MCP server as a preview (item 25, phases 0 and 1).
+**Released**: `0.9.0` (2026-11-10), the first without a pre-release suffix; the 0.9.0 betas ran from 2026-10-20 (the repository went public with beta.6, 2026-10-29). Then `v0.9.1-beta.1` (2026-11-11) to `v0.9.1-beta.5` (2026-12-04), and `0.9.1` (2026-12-09); after 0.9.1-beta.5 the maintainer dropped the click-through and the Docker checks as release gates (few users, pre-1.0: reports from users instead). Then `0.9.2-beta.1` (2026-12-10): spanning-tree state on every switch platform with an STP alert rule (item 3a), and the MCP server as a preview (item 25, phases 0 and 1). Then `0.9.2-beta.2` (2026-12-13): the Network Map's VLAN edge, VLANs inferred from the switch port, a 3D view and host-to-host Trace path around STP-blocked links (item 3a); an alert for a pinned device missing from its port (item 19); config backup over SSH for a cloud-managed AOS-S (item 4–5c).
 
-**Next: `0.9.2-beta.2`**: the Network Map's VLAN edge, VLANs inferred from the switch port, and a 3D view (item 3a, merged 2026-12-11); an alert for a pinned device missing from its port (item 19, 2026-12-11). Then `0.9.2`.
+**Next: `0.9.2`**, after reports on the betas.
 
 **Major-feature targets** (decided 2026-11-12; the version is the earliest, not a promise):
 
@@ -38,7 +38,7 @@ Checks that need real equipment, a real host or a browser. Each names the item t
 | 1.0.0 or later | Scale-out (several backend instances) | 12 |
 | 1.0.0 | Automation engine GA | 3b |
 
-**Branches in flight**: `feat/ai-analyze` (item 25 phase 2, the AI Analyze automation step; held for a release after 0.9.2-beta.1); `feat/meraki-capture-0.9.2` (wider Meraki probe plan and the second contact's notes; awaiting review).
+**Branches in flight**: `feat/ai-analyze` (item 25 phases 2–4, AI automation steps; held for a release after 0.9.2); `feat/meraki-capture-0.9.2` (wider Meraki probe plan and the second contact's notes; awaiting review).
 
 **Deferred past 0.9.0** (decided 2026-11-09):
 - ⏳ Tokens are kept in `localStorage`, so an XSS would expose them (the CSP is the guard). Consider an httpOnly, SameSite refresh-token cookie; logout still revokes only the refresh token.
@@ -108,7 +108,7 @@ Checks that need real equipment, a real host or a browser. Each names the item t
 - **GA criteria (1.0.0)**: every palette node runs or is removed; device-writing actions only on top of restore, with an approval step; event triggers apply a settle time; guard rails (rate limit, retention setting, a cap on concurrent runs); compliance outcomes usable as a trigger or condition; flows checked end to end on hardware, and docs for each node.
 
 ### 4–5c. Discovery, backups, direct devices, multi-vendor
-✅ Built 2026-07 and shipped in `v0.9.0-beta.1`: Discovery, scheduled config backups and the Git mirror, direct devices over SSH, the AOS-CX Central-management probe, the vendor abstraction (Mist, Junos NETCONF). Later: Meraki as a preview (`v0.9.1-beta.4`) and Cisco IOS over SSH (0.9.1). Architecture: `MULTI_VENDOR_ROADMAP.md`.
+✅ Built 2026-07 and shipped in `v0.9.0-beta.1`: Discovery, scheduled config backups and the Git mirror, direct devices over SSH, the AOS-CX Central-management probe, the vendor abstraction (Mist, Junos NETCONF). Later: Meraki as a preview (`v0.9.1-beta.4`), Cisco IOS over SSH (0.9.1), and config backup over SSH for a cloud-managed switch (`Device.sshConfigBackup`, opt-in per switch, AOS-S under Central; checked on Lab-Core 2026-12-12, in `0.9.2-beta.2`). Architecture: `MULTI_VENDOR_ROADMAP.md`.
 - ⏳ Cloud configuration writes (Central profiles, Mist templates): deferred, not rejected (decided 2026-11-12); revisit only after restore (item 20) has run on devices without incident, with guard rails of equal strength.
 - ⏳ Git mirror: browse or restore from a commit in the UI (`GET /backups/:id/history` already returns the log); `git gc`/shallow-clone tuning for large fleets. Config backups still write a new file every run even when nothing changed.
 - ⏳ S3-compatible and NFS export targets.
@@ -175,7 +175,7 @@ Not started. **Target 1.0.0 or later**; start when a concrete fleet-size need ap
 - Known limits: an SSH platform is signed in to once per interval (visible in its AAA logs); Junos and IOS trunk ports have no untagged VLAN in the read, so a MAC learned in several VLANs keeps the lowest; Central's client list stops at 20,000 clients; aging has run on real data for two days only.
 - ⏳ The map's collector on/off and interval in Settings → Data collection (today `TOPOLOGY_ENABLED`/`TOPOLOGY_INTERVAL`); labels on the Network Map.
 - ⏳ 802.1X/MAC-auth sessions from directly managed switches; whether viewers should see 802.1X user names (today every role does).
-- ✅ **0.9.2: alert for a pinned device missing from its port** (2026-12-11, for `0.9.2-beta.2`): `port.expected-client`, from a port note's expected MAC after each read (moved / replaced / missing). ⏳ Not yet run on a real network.
+- ✅ **0.9.2: alert for a pinned device missing from its port** (2026-12-11, for `0.9.2-beta.2`): `port.expected-client`, from a port note's expected MAC after each read (moved / replaced / missing). Checked on the dev lab 2026-12-11 (missing, moved and replaced on Sw-Studio; unpinning resolves at once), in `0.9.2-beta.2`.
 - ⏳ An Activity category for Port Identity changes; an alert when an unknown device appears on a port pinned to another (today that shows only once the pinned one is gone).
 - ⏳ Push a note's label to the port description: NetHelper's first device write, design first.
 
