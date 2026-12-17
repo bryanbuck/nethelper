@@ -4,6 +4,9 @@ All notable changes to NetHelper. Versions follow [Semantic Versioning](https://
 
 ## [Unreleased]
 
+### Fixed
+- Ports are listed in the order they sit on the switch, also on Junos switches with more than one port type: an EX4000-12MP's `mge-0/0/0`–`3` now come before `ge-0/0/4`–`11` instead of after them. This applies to the Ports tab, the Neighbors tab and the Network Map's link list. On Junos the port number decides and the type only breaks ties; Cisco names stay grouped by type, because `Gi0/1` and `Te0/1` are two different ports. LAGs come after the physical ports, then logical interfaces (IRB, VLAN interfaces, loopbacks, management).
+
 ## [0.9.2-beta.2] — 2026-12-13
 
 The second beta of 0.9.2: the Network Map shows where each VLAN reaches hosts and gains a 3D view, Trace path runs from host to host around links spanning tree blocks, a port can alert when its expected device is missing, and an AOS-S under Aruba Central can be backed up over SSH. Installs on 0.9.1 are not told about it (the update notice offers betas only to installs already running one).

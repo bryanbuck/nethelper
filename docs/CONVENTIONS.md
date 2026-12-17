@@ -14,6 +14,7 @@ Rules the code depends on that aren't obvious from reading one file. Workflow is
 - **Displayed status is `effectiveStatus()`** (`utils/device-status.js`, mirrored in `frontend/src/models/Device.js`). Never re-derive it inline.
 - **Serials are optional** (NULL, never `''`). Anything stored per device on disk uses `deviceStorageKey(device)`.
 - **A new model with a `deviceId`** (or JSON holding device ids) is re-pointed in `device-merge.service.js` `merge()`, or merging orphans it.
+- **Port lists sort with `comparePorts`** (`backend/src/utils/port-order.js`, mirrored by `frontend/src/utils/port-order.js`, parity-tested): device order, Junos media types by number, Cisco types kept apart, LAGs then logical interfaces last. Never `localeCompare` port names.
 - **CLI output is cleaned per platform** before parsing or storing: AOS-S draws a VT100 screen (`cleanTerminal()`, `stripEcho()`), Cisco IOS configs go through `cleanIosConfig()`, and Junos and IOS reads are checked for a login that can't see the config (`assertJunosConfigReadable`, `assertIosConfigReadable`). Hardware facts: [`hardware/`](hardware/).
 
 ## Events, alerts, automations
