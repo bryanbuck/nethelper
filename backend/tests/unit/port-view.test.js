@@ -45,9 +45,9 @@ beforeEach(() => {
 });
 
 describe('comparePorts', () => {
-  it('sorts ports naturally and LAGs last', () => {
-    expect(['1/1/10', 'lag1', '1/1/2', '1/1/1', 'ge-0/0/10', 'ge-0/0/2'].sort(comparePorts))
-      .toEqual(['1/1/1', '1/1/2', '1/1/10', 'ge-0/0/2', 'ge-0/0/10', 'lag1']);
+  it('sorts ports by position, LAGs last', () => {
+    expect(['1/1/10', 'lag1', '1/1/2', '1/1/1', 'ge-0/0/10', 'ge-0/0/2', 'mge-0/0/0'].sort(comparePorts))
+      .toEqual(['1/1/1', '1/1/2', '1/1/10', 'mge-0/0/0', 'ge-0/0/2', 'ge-0/0/10', 'lag1']);
   });
 });
 

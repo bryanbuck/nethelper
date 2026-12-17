@@ -803,6 +803,7 @@ import MapRideBar from '@/components/topology/MapRideBar.vue'
 import { stpBlockText } from '@/models/topology-stp'
 import { traceEndpoints } from '@/models/topology-endpoints'
 import { MAX_VLAN_LAYERS, LAYER_COLORS } from '@/utils/topology3d'
+import { comparePorts } from '@/utils/port-order'
 import ImportDiscoveredDialog from '@/components/discovery/ImportDiscoveredDialog.vue'
 import ActionButton from '@/components/common/ActionButton.vue'
 
@@ -1106,7 +1107,7 @@ const selectedLinks = computed(() => {
         remotePort: mine ? e.targetPort : e.sourcePort
       }
     })
-    .sort((a, b) => String(a.localPort).localeCompare(String(b.localPort), undefined, { numeric: true }))
+    .sort((a, b) => comparePorts(a.localPort, b.localPort))
 })
 
 // Tunnels touching the selected node.

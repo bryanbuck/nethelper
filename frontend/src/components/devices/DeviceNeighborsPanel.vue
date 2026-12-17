@@ -83,6 +83,7 @@ import { useWebSocket } from '@/composables/useWebSocket'
 import { usePhoneColumns } from '@/composables/usePhoneColumns'
 import ActionButton from '@/components/common/ActionButton.vue'
 import { usePortLabels } from '@/composables/usePortLabels'
+import { comparePorts } from '@/utils/port-order'
 
 const props = defineProps({
   device: { type: Object, required: true }
@@ -102,9 +103,8 @@ const reading = ref(false)
 
 const canEdit = computed(() => ['admin', 'operator'].includes(authStore.userRole))
 
-// Natural order: 1/1/2 before 1/1/19
-const portCompare = (a, b) =>
-  String(a ?? '').localeCompare(String(b ?? ''), undefined, { numeric: true, sensitivity: 'base' })
+// Port order on the device: 1/1/2 before 1/1/19, mge-0/0/3 before ge-0/0/4
+const portCompare = (a, b) => comparePorts(a, b)
 
 const headers = [
   { title: 'Local port', key: 'localPort', sort: portCompare },

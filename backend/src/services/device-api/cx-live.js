@@ -23,6 +23,7 @@ const { vlanIds } = require('../topology/vlan-membership');
 const { effective, portMembership, memberNames } = require('../topology/parsers/aos-cx-vlans');
 const { parseCxStp, STP_PORT_ATTRIBUTES } = require('./cx-stp');
 const { normalizePortName } = require('../topology/neighbor');
+const { comparePorts } = require('../../utils/port-order');
 
 // Spanning tree on the notification stream (checked on a 6300F, FL.10.16,
 // 2026-12-10): one wildcard topic per STP instance; each message carries only
@@ -225,17 +226,6 @@ function applyVlanValues(context, port, values) {
   // joined a LAG created after the subscription: re-read the layout.
   if (!result.vlan && !context.lagOf.has(port)) result.resync = true;
   return result;
-}
-
-/** Natural sort for "1/1/10" vs "1/1/2". */
-function comparePorts(a, b) {
-  const pa = a.split(/[/:]/).map(Number);
-  const pb = b.split(/[/:]/).map(Number);
-  for (let i = 0; i < Math.max(pa.length, pb.length); i += 1) {
-    const d = (pa[i] ?? -1) - (pb[i] ?? -1);
-    if (d) return d;
-  }
-  return a.localeCompare(b);
 }
 
 /**

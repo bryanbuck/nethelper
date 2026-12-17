@@ -12,6 +12,7 @@
 
 const { getPrisma } = require('../../config/database');
 const { normalizeMac } = require('../../utils/device-key');
+const { comparePorts } = require('../../utils/port-order');
 const { normalizePortName } = require('../topology/neighbor');
 const { findPort } = require('../topology/vlan-membership');
 const aging = require('./client-aging');
@@ -44,14 +45,6 @@ function emit(event, payload) {
   } catch (error) {
     logger.debug(`ports: could not emit ${event}: ${error.message}`);
   }
-}
-
-/** Natural order: 1/1/2 before 1/1/10, ge-0/0/2 before ge-0/0/10, LAGs after ports. */
-function comparePorts(a, b) {
-  const lagA = /^(lag|ae|po|trk)/i.test(a);
-  const lagB = /^(lag|ae|po|trk)/i.test(b);
-  if (lagA !== lagB) return lagA ? 1 : -1;
-  return a.localeCompare(b, undefined, { numeric: true, sensitivity: 'base' });
 }
 
 function noteView(note) {
