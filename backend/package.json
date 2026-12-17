@@ -33,19 +33,19 @@
     "diff": "^9.0.0",
     "dotenv": "^18.0.10",
     "express": "^4.18.2",
-    "express-rate-limit": "^8.7.5",
+    "express-rate-limit": "^8.7.6",
     "express-validator": "^7.0.1",
     "helmet": "^9.0.0",
     "joi": "^18.3.2",
     "jsonwebtoken": "^9.0.3",
-    "nodemailer": "^10.6.4",
+    "nodemailer": "^10.6.7",
     "ping": "^1.0.0",
     "prisma": "^5.7.0",
     "redis": "^6.4.0",
     "socket.io": "^4.8.4",
     "ssh2": "^1.17.0",
     "winston": "^3.19.0",
-    "ws": "^8.23.1"
+    "ws": "^8.23.2"
   },
   "devDependencies": {
     "eslint": "^8.55.0",
