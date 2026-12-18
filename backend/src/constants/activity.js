@@ -6,7 +6,7 @@
  * kept apart from `status` and off by default: hundreds of sleepy small
  * devices would otherwise crowd the fleet's feed (decided 2026-11-27).
  */
-const ACTIVITY_CATEGORIES = ['status', 'restart', 'config', 'alert', 'cloud-alarm', 'watched', 'port'];
+const ACTIVITY_CATEGORIES = ['status', 'restart', 'config', 'alert', 'cloud-alarm', 'watched', 'check', 'port'];
 const DEFAULT_ACTIVITY_CATEGORIES = ['status', 'restart', 'config', 'alert', 'cloud-alarm'];
 
 module.exports = { ACTIVITY_CATEGORIES, DEFAULT_ACTIVITY_CATEGORIES };

@@ -27,6 +27,7 @@ const ROUTERS = {
   system: require('../../src/routes/system.routes'),
   'app-backups': require('../../src/routes/app-backup.routes'),
   'api-tokens': require('../../src/routes/api-token.routes'),
+  checks: require('../../src/routes/check.routes'),
 };
 
 // Reads that are still restricted, because the response carries secrets or

@@ -2,6 +2,7 @@ const { body, param, query, validationResult } = require('express-validator');
 const { VENDORS, PLATFORMS } = require('../constants/vendors');
 const { ALERT_RULES, SEVERITIES, MAX_SETTLE_SECONDS } = require('../constants/alert-rules');
 const { ACTIVITY_CATEGORIES } = require('../constants/activity');
+const { CHECK_STATUSES, CHECK_TYPE_IDS } = require('../constants/checks');
 
 const { WATCHED_TYPE, WATCHED_CATEGORIES, DEVICE_CLASSES, ALERT_DELAYS } = require('../constants/watched-devices');
 
@@ -553,6 +554,27 @@ const validateActivity = {
   ],
 };
 
+// Service checks: the service checks every body field (services/checks/check.service.js).
+const listOf = (allowed) => (value) => String(value).split(',').every((v) => allowed.includes(v.trim()));
+const validateChecks = {
+  list: [
+    query('deviceId').optional().custom((v) => v === 'none' || /^[0-9a-f-]{36}$/i.test(v)).withMessage('deviceId must be a device id or none'),
+    query('status').optional().custom(listOf(CHECK_STATUSES)).withMessage(`status must be one or more of ${CHECK_STATUSES.join(', ')}`),
+    query('type').optional().custom(listOf(CHECK_TYPE_IDS)).withMessage(`type must be one or more of ${CHECK_TYPE_IDS.join(', ')}`),
+    query('q').optional().isString().isLength({ max: 100 }),
+    handleValidationErrors,
+  ],
+  id: [
+    param('checkId').isUUID().withMessage('Invalid check id'),
+    handleValidationErrors,
+  ],
+  body: [
+    body().custom((v) => v && typeof v === 'object' && !Array.isArray(v)).withMessage('Send the check as a JSON object'),
+    body('type').isIn(CHECK_TYPE_IDS).withMessage(`type must be one of ${CHECK_TYPE_IDS.join(', ')}`).optional({ values: 'undefined' }),
+    handleValidationErrors,
+  ],
+};
+
 const validateOptionalUUID = (paramName) => [
   param(paramName).optional().isUUID().withMessage(`Invalid ${paramName}`),
   handleValidationErrors,
@@ -560,6 +582,7 @@ const validateOptionalUUID = (paramName) => [
 
 module.exports = {
   handleValidationErrors,
+  validateChecks,
   validateDevice,
   validateAutomation,
   validateSchedule,

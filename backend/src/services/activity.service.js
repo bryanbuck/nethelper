@@ -9,6 +9,10 @@
  *   capture also has hasChanges set and is left out (nothing changed).
  * - Alert: opened and resolved, for rules about one device. The ping and
  *   cloud offline rules are left out: their status events already say it.
+ * - CheckEvent: service check status changes (category `check`, off by
+ *   default); a check's first result after it is added or edited is a
+ *   starting point and left out, and so is the reset an edit records. Its
+ *   alerts (check.failed, check.cert-expiring) are left out of `alert`.
  * - CloudAlarm: alarms the clouds raised (services/cloud-alarm.service.js),
  *   and when stateful ones cleared. One the mirror couldn't tie to a device
  *   is about its site (`siteName`, `device` null).
@@ -29,7 +33,8 @@ const {
   ACTIVITY_CATEGORIES: CATEGORIES, DEFAULT_ACTIVITY_CATEGORIES: DEFAULT_CATEGORIES,
 } = require('../constants/activity');
 const { WATCHED_TYPE, WATCHED_OFFLINE_RULE } = require('../constants/watched-devices');
-const FEED_EXCLUDED_ALERT_RULES = ['device.offline', 'device.cloud-offline', WATCHED_OFFLINE_RULE];
+const { CHECK_FAILED_RULE, CERT_EXPIRING_RULE } = require('../constants/checks');
+const FEED_EXCLUDED_ALERT_RULES = ['device.offline', 'device.cloud-offline', WATCHED_OFFLINE_RULE, CHECK_FAILED_RULE, CERT_EXPIRING_RULE];
 const FLAP_WINDOW_MS = 10 * 60 * 1000;
 const DEFAULT_LIMIT = 50;
 const MAX_LIMIT = 200;
@@ -79,6 +84,7 @@ function flapKey(item) {
   if (item.kind === 'cloud-alarm') {
     return `alarm|${item.deviceId || `site:${item.siteName || ''}`}|${item.provider}|${item.name}|${item.type}`;
   }
+  if (item.kind === 'check') return `check|${item.checkId}`;
   if (item.kind !== 'event' || item.category === 'restart') return null;
   const parts = item.type.split('.');
   const family = parts[0] === 'port' ? `${parts[0]}.${parts[1]}` : parts[0];
@@ -261,6 +267,42 @@ async function alertItems(prisma, opts, deviceWhere, timeWhere) {
   };
 }
 
+async function checkItems(prisma, opts, deviceWhere, timeWhere) {
+  if (!opts.categories.includes('check')) return { rows: [], full: false };
+  const rows = await prisma.checkEvent.findMany({
+    where: {
+      ...deviceWhere,
+      ...(timeWhere && { occurredAt: timeWhere }),
+      // First results and resets (an edit starts a check over) are not news.
+      previous: { notIn: ['unknown'] },
+      status: { not: 'unknown' },
+    },
+    orderBy: { occurredAt: 'desc' },
+    take: opts.limit,
+    select: {
+      id: true, checkId: true, deviceId: true, status: true, previous: true, message: true, occurredAt: true,
+      check: { select: { name: true, type: true } },
+    },
+  });
+  return {
+    full: rows.length === opts.limit,
+    rows: rows.map((e) => ({
+      id: `check:${e.id}`,
+      kind: 'check',
+      category: 'check',
+      type: `check.${e.status}`,
+      at: e.occurredAt,
+      deviceId: e.deviceId,
+      checkId: e.checkId,
+      checkName: e.check?.name || null,
+      checkType: e.check?.type || null,
+      status: e.status,
+      previous: e.previous,
+      message: e.message,
+    })),
+  };
+}
+
 async function cloudAlarmItems(prisma, opts, alarmWhere, timeWhere) {
   if (!opts.categories.includes('cloud-alarm')) return { rows: [], full: false };
   const select = {
@@ -345,6 +387,7 @@ async function list(options) {
     configItems(prisma, opts, deviceWhere, timeWhere),
     alertItems(prisma, opts, deviceWhere, timeWhere),
     cloudAlarmItems(prisma, opts, alarmWhere, timeWhere),
+    checkItems(prisma, opts, deviceWhere, timeWhere),
   ]);
   const merged = sources.flatMap((s) => s.rows).sort((a, b) => new Date(b.at) - new Date(a.at));
 

@@ -120,6 +120,14 @@ class HousekeepingService {
     return { toolCalls: total };
   }
 
+  /** Delete service check status changes past CHECK_EVENT_RETENTION_DAYS (a check's latest state is on its row). */
+  async pruneCheckEvents(now = new Date()) {
+    const { count } = await getPrisma().checkEvent.deleteMany({
+      where: { occurredAt: { lt: new Date(now.getTime() - days('CHECK_EVENT_RETENTION_DAYS', 90) * DAY_MS) } },
+    });
+    return { checkEvents: count };
+  }
+
   async run(now = new Date()) {
     const result = {};
     const steps = {
@@ -127,6 +135,7 @@ class HousekeepingService {
       failedBackups: () => this.pruneFailedBackups(now),
       discovery: () => this.pruneDiscoveryScans(now),
       audit: () => this.pruneToolCallAudit(now),
+      checkEvents: () => this.pruneCheckEvents(now),
     };
     for (const [name, step] of Object.entries(steps)) {
       try {
@@ -137,12 +146,12 @@ class HousekeepingService {
       }
     }
     const {
-      interrupted: i = {}, failedBackups: f = {}, discovery: d = {}, audit: a = {},
+      interrupted: i = {}, failedBackups: f = {}, discovery: d = {}, audit: a = {}, checkEvents: c = {},
     } = result;
     const stuck = (i.backups || 0) + (i.scopes || 0) + (i.runs || 0) + (i.scans || 0);
     if (stuck) logger.info(`housekeeping: marked ${stuck} unfinished item(s) as failed (${i.backups} backup, ${i.scopes} scope backup, ${i.runs} run, ${i.scans} scan)`);
-    const pruned = (f.backups || 0) + (f.scopes || 0) + (d.scans || 0) + (a.toolCalls || 0);
-    if (pruned) logger.info(`housekeeping: deleted ${f.backups || 0} failed backup(s), ${f.scopes || 0} failed scope backup(s), ${d.scans || 0} discovery scan(s), ${a.toolCalls || 0} tool-call audit row(s)`);
+    const pruned = (f.backups || 0) + (f.scopes || 0) + (d.scans || 0) + (a.toolCalls || 0) + (c.checkEvents || 0);
+    if (pruned) logger.info(`housekeeping: deleted ${f.backups || 0} failed backup(s), ${f.scopes || 0} failed scope backup(s), ${d.scans || 0} discovery scan(s), ${a.toolCalls || 0} tool-call audit row(s), ${c.checkEvents || 0} check event(s)`);
     this.lastRun = { at: now.toISOString(), ...result };
     return result;
   }

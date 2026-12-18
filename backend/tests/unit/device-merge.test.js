@@ -166,7 +166,7 @@ describe('merge', () => {
     expect(ops).toEqual(expect.arrayContaining([
       'deviceEvent.updateMany', 'cloudAlarm.updateMany', 'execution.updateMany', 'configBackup.updateMany',
       'discoveredDevice.updateMany', 'topologyChange.updateMany', 'backupSchedule.update', 'alert.updateMany',
-      'portNote.findMany', 'portNoteRevision.updateMany',
+      'portNote.findMany', 'portNoteRevision.updateMany', 'serviceCheck.updateMany', 'checkEvent.updateMany',
     ]));
     expect(ops.indexOf('device.deleteMany')).toBeLessThan(ops.indexOf('device.update'));
     expect(calls.find(([op]) => op === 'backupSchedule.update')[1].data.deviceSelection.deviceIds).toEqual(['d-direct']);

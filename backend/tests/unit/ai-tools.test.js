@@ -12,6 +12,7 @@ const mockPrisma = {
   deviceLink: { findMany: jest.fn() },
   discoveryScan: { findFirst: jest.fn() },
   discoveredDevice: { findFirst: jest.fn() },
+  serviceCheck: { findMany: jest.fn(async () => []), count: jest.fn(async () => 0) },
 };
 jest.mock('../../src/config/database', () => ({ getPrisma: () => mockPrisma }));
 jest.mock('../../src/services/topology/topology.service', () => ({ getDeviceNeighbors: jest.fn(), getGraph: jest.fn() }));
@@ -59,8 +60,8 @@ describe('which tools a caller sees', () => {
   test('every tool is filtered by data class and role', () => {
     const names = (acc) => tools.visibleTools(acc).map((t) => t.name).sort();
     expect(names(access('admin'))).toEqual(['activity', 'blast_radius', 'config_diff', 'device_history', 'device_neighbors',
-      'find_devices', 'fleet_summary', 'get_device', 'list_alerts', 'port_details', 'where_is', 'who_has_address']);
-    expect(names(access('admin', ['inventory']))).toEqual(['activity', 'device_history', 'find_devices', 'fleet_summary', 'get_device', 'list_alerts']);
+      'find_devices', 'fleet_summary', 'get_device', 'list_alerts', 'list_checks', 'port_details', 'where_is', 'who_has_address']);
+    expect(names(access('admin', ['inventory']))).toEqual(['activity', 'device_history', 'find_devices', 'fleet_summary', 'get_device', 'list_alerts', 'list_checks']);
     expect(names(access('viewer'))).not.toContain('config_diff');
     expect(names(access('operator', ['config']))).toEqual(['config_diff']);
     expect(names(access('admin', []))).toEqual([]);
@@ -456,5 +457,22 @@ describe('activity and device_history', () => {
       { kind: 'backup', at: t(5), backupId: 'b2', status: 'success', changed: true, changedSinceBackupId: 'b1' },
       { kind: 'restart', at: t(6) },
     ]);
+  });
+});
+
+describe('list_checks', () => {
+  test('a scoped caller sees only checks on its devices; standalone checks need no scope', async () => {
+    mockPrisma.serviceCheck.findMany.mockResolvedValueOnce([{
+      id: 'c1', name: 'Portal', type: 'http', host: null, port: 443, status: 'down', enabled: true, lastResult: 'HTTP 502',
+      device: { id: 'd1', name: 'Web1', type: 'endpoint', category: 'server', ipAddress: '10.0.0.8' },
+    }]);
+    mockPrisma.serviceCheck.count.mockResolvedValueOnce(1);
+    const r = await call('list_checks', { status: 'down' }, access('viewer', ['inventory'], { groupIds: ['g1'] }));
+    const where = mockPrisma.serviceCheck.findMany.mock.calls.at(-1)[0].where;
+    expect(where.AND[0]).toEqual({ deviceId: { in: expect.any(Array) } });
+    expect(r.checks[0]).toMatchObject({ name: 'Portal', target: '10.0.0.8:443', status: 'down', typeLabel: 'Web page' });
+
+    await call('list_checks', {}, access('viewer', ['inventory']));
+    expect(mockPrisma.serviceCheck.findMany.mock.calls.at(-1)[0].where).toEqual({});
   });
 });

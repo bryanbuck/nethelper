@@ -696,6 +696,9 @@
         </v-col>
       </v-row>
 
+      <!-- Service checks on this device -->
+      <DeviceChecksCard :device-id="device.id" :can-edit="canEdit" />
+
       <!-- Automation runs that targeted this device -->
       <DeviceRecentRunsCard :device-id="device.id" />
     </template>
@@ -761,6 +764,7 @@ import DeviceHistoryPanel from '@/components/devices/DeviceHistoryPanel.vue'
 import DeviceAddressLookup from '@/components/devices/DeviceAddressLookup.vue'
 import DeviceAlertsBanner from '@/components/devices/DeviceAlertsBanner.vue'
 import DeviceRecentRunsCard from '@/components/devices/DeviceRecentRunsCard.vue'
+import DeviceChecksCard from '@/components/checks/DeviceChecksCard.vue'
 import DeviceImagesCard from '@/components/devices/DeviceImagesCard.vue'
 import { imagesCardShown, runningVersion } from '@/models/firmware-images'
 import { lastSeenSummary } from '@/models/device-seen'

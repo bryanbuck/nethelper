@@ -12,6 +12,7 @@ const mockPrisma = {
   execution: { updateMany: many(3) },
   discoveryScan: { updateMany: many(1), deleteMany: many(5), findFirst: jest.fn(async () => ({ id: 'newest' })) },
   auditLog: { findMany: jest.fn(async () => []), deleteMany: jest.fn(async ({ where }) => ({ count: where.id.in.length })) },
+  checkEvent: { deleteMany: many(6) },
 };
 jest.mock('../../src/config/database', () => ({ getPrisma: () => mockPrisma }));
 
@@ -88,4 +89,11 @@ test('the daily run includes the audit prune', async () => {
   mockPrisma.auditLog.findMany.mockResolvedValueOnce([{ id: 'a' }]);
   const result = await service.run(NOW);
   expect(result.audit).toEqual({ toolCalls: 1 });
+});
+
+test('service check status changes go after their retention', async () => {
+  const result = await service.run(NOW);
+  expect(result.checkEvents).toEqual({ checkEvents: 6 });
+  const cutoff = mockPrisma.checkEvent.deleteMany.mock.calls.at(-1)[0].where.occurredAt.lt;
+  expect(NOW.getTime() - cutoff.getTime()).toBe(90 * 24 * 60 * 60 * 1000);
 });

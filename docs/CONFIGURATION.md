@@ -161,6 +161,17 @@ On/off and the interval are also in the app: **Settings → Data collection** (a
 | `PORT_CLIENT_MISS_LIMIT` | `2` | Reads in a row that leave out a client on a port that is still up before it shows as unconfirmed; twice this and it is gone (1–10). A link-down or a move ends it at once. |
 | `PORT_CLIENT_RETENTION_DAYS` | `30` | Gone sightings older than this are deleted, except each port's newest one. |
 
+### Service checks
+
+Checks themselves are added on the **Checks** page or a device's Overview (operators and admins).
+
+| Variable | Default | Notes |
+|---|---|---|
+| `CHECKS_ENABLED` | `true` | `false` stops running checks; they stay listed with their last result. |
+| `CHECK_SWEEP_INTERVAL` | `15000` | Milliseconds between looks for checks that are due (5000–60000). Each check runs on its own interval (30 s to 1 h). |
+| `CHECK_CONCURRENCY` | `10` | Checks run at once (1–64). A check waits up to its timeout (at most 30 s). |
+| `CHECK_EVENT_RETENTION_DAYS` | `90` | Status changes older than this are deleted daily; each check keeps its current state. |
+
 ### Config backups
 
 | Variable | Default | Notes |

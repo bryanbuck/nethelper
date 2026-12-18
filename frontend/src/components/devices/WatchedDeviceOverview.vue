@@ -203,6 +203,9 @@
         </v-card>
       </v-col>
     </v-row>
+
+    <!-- Service checks: more than ping (its web page, DNS, certificate...) -->
+    <DeviceChecksCard :device-id="device.id" :can-edit="canEdit" />
   </div>
 </template>
 
@@ -214,6 +217,7 @@ import { useWebSocket } from '@/composables/useWebSocket'
 import { timeAgo, durationLabel, DEFAULT_ACTIVITY_CATEGORIES } from '@/models/activity'
 import { categoryInfo, uptimeInfo, announcedAs, moveInfo, addressUnknownInfo, ALERT_DELAY_OPTIONS, delayToPicker, pickerToDelay, alertDelayInfo } from '@/models/watched-devices'
 import { poeChip } from '@/models/port-clients'
+import DeviceChecksCard from '@/components/checks/DeviceChecksCard.vue'
 
 const props = defineProps({
   device: { type: Object, required: true },

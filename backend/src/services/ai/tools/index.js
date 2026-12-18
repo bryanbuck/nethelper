@@ -9,5 +9,6 @@ require('./history');
 require('./network');
 require('./identity');
 require('./config');
+require('./checks');
 
 module.exports = registry;

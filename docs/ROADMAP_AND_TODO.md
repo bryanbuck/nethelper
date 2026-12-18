@@ -38,7 +38,7 @@ Checks that need real equipment, a real host or a browser. Each names the item t
 | 1.0.0 or later | Scale-out (several backend instances) | 12 |
 | 1.0.0 | Automation engine GA | 3b |
 
-**Branches in flight**: `feat/ai-analyze` (item 25 phases 2–4, AI automation steps; held for a release after 0.9.2); `feat/meraki-capture-0.9.2` (wider Meraki probe plan and the second contact's notes; awaiting review).
+**Branches in flight**: `feat/ai-analyze` (item 25 phases 2–4, AI automation steps; held for a release after 0.9.2); `feat/meraki-capture-0.9.2` (wider Meraki probe plan and the second contact's notes; awaiting review); `feat/service-checks` (item 26, service checks; held for a release after 0.9.2).
 
 **Deferred past 0.9.0** (decided 2026-11-09):
 - ⏳ Tokens are kept in `localStorage`, so an XSS would expose them (the CSP is the guard). Consider an httpOnly, SameSite refresh-token cookie; logout still revokes only the refresh token.
@@ -188,7 +188,7 @@ Not started. **Target 0.9.3 or later.** The first write path, so the largest bla
 
 ### 21. Watched devices
 ✅ In `v0.9.1-beta.3` (ping-only `Device` rows of type `endpoint`, availability, Connected to, the address following the MAC, port moves). Run on the real network 2026-11-29. Ruled out (2026-11-13): SNMP, vendor APIs, agents, metric graphs.
-- ⏳ A TCP port check as the alive probe for a device that drops ICMP (one port per device; the first step toward service checks, so a deliberate decision).
+- ⏳ A TCP port check as the alive probe for a device that drops ICMP: a TCP service check (item 26) on the device now shows whether the port answers; making it count as the device's own status is still open.
 - ⏳ More passive enrichment on the device page (the cloud's client profile, 802.1X user, LLDP identity); a category filter in Activity; the Watched list on the Network table's view model (saved filters, filter bar, sorting); an alert when a watched device moves port; bulk category edit; CSV import.
 
 ### 22. Ping monitor: sweep metrics, capacity, adaptive rules
@@ -214,3 +214,9 @@ Phases 0 and 1 on master since 2026-12-10, in `0.9.2-beta.1` as a preview. One r
 - **Phase 3, AI Investigate step**: a bounded agent loop over the same registry (turns, tokens, timeout, cancel).
 - **Guardrails**: the model informs, the graph decides (no model-chosen action, recipient or URL; severity clamped by the node); the `config` class is off by default and always scrubbed; budgets per run/day/month, runs per hour, a cooldown per (automation, device), a kill switch, a usage ledger on System Status and `ai.*` alerts; every MCP tool call and model call audited. Device text (hostnames, port descriptions, LLDP, cloud alarm text) is untrusted input to the model.
 - ⏳ Later: an approval node, write tools behind it, an in-app Ask panel, pseudonymizing MACs/IPs/users for cloud models.
+
+### 26. Service checks
+Built 2026-12-17 on `feat/service-checks` (not merged; held for a release after 0.9.2, slot not chosen). A third thing NetHelper watches beside network gear and watched devices: a **check** that a destination answers the way it should, run from the NetHelper server on its own interval. A check belongs to a device (network gear or a watched device; "the device's address" follows a watched device's IP) or stands alone (an external portal, a public resolver). Six types, Node built-ins only, no stored credential: TCP port, web page (status range, keyword, slow threshold, redirects, self-signed), TLS certificate (expiry warning, trust, name), DNS server (a name and record type from a chosen server, optional expected answer), service greeting (SMTP, SSH, FTP, IMAP banners), NTP server (answers, synchronized, offset). Down after N failures in a row; status changes as `CheckEvent`s; alerts `check.failed` and `check.cert-expiring`; Activity category `check` (off by default); MCP tool `list_checks`; a Checks page and a Checks card on each device's Overview. Loopback and link-local targets are refused, like the HTTP Request step. Run against LAN services on an isolated stack 2026-12-17 (DNS, web pages, SSH greeting, a refused port, the gateway's NTP, the refusals), and the UI in a headless browser (desktop and phone, live updates).
+- Open questions from the plan: the v1 type set (all six built), checks on network gear (allowed), whether a failing check should ever change its device's status (no, kept separate), the release slot.
+- ⏳ A History-tab lane per check on the device page; latency history and graphs (the metric-history item); checks from Discovery hosts, the Watch dialog and port sightings; bulk actions (pause, alerts on/off); a check that counts as a watched device's alive probe (item 21).
+- ⏳ Deferred types (each needs a secret, raw sockets or a driver): HTTP with authentication or a login flow, DHCP offer, RADIUS Status-Server, LDAP bind, SQL login; checks run from another site (a remote probe).

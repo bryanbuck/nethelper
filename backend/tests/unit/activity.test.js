@@ -9,6 +9,7 @@ const mockPrisma = {
   configBackup: { findMany: jest.fn(), groupBy: jest.fn() },
   alert: { findMany: jest.fn() },
   cloudAlarm: { findMany: jest.fn() },
+  checkEvent: { findMany: jest.fn() },
 };
 jest.mock('../../src/config/database', () => ({ getPrisma: () => mockPrisma }));
 
@@ -26,6 +27,7 @@ beforeEach(() => {
   mockPrisma.configBackup.groupBy.mockResolvedValue([]);
   mockPrisma.alert.findMany.mockResolvedValue([]);
   mockPrisma.cloudAlarm.findMany.mockResolvedValue([]);
+  mockPrisma.checkEvent.findMany.mockResolvedValue([]);
   mockPrisma.device.findMany.mockResolvedValue([{ id: 'd1', name: 'SW1', type: 'switch', vendor: 'aruba', platform: 'aos-cx' }]);
 });
 
@@ -128,7 +130,7 @@ describe('list', () => {
   test('ping/cloud offline alerts and merge resolutions are left out', async () => {
     await list({ categories: ['alert'] });
     const [opened, resolved] = mockPrisma.alert.findMany.mock.calls.map((c) => c[0].where);
-    expect(opened.rule).toEqual({ notIn: ['device.offline', 'device.cloud-offline', 'device.watched-offline'] });
+    expect(opened.rule).toEqual({ notIn: ['device.offline', 'device.cloud-offline', 'device.watched-offline', 'check.failed', 'check.cert-expiring'] });
     expect(resolved.resolvedBy).toEqual({ not: 'merge' });
   });
 
@@ -196,5 +198,33 @@ describe('list', () => {
     ]);
     expect(items[0]).toMatchObject({ clearedReason: 'Due to clear alert timer configuration', provider: 'aruba_central' });
     expect(items[2]).toMatchObject({ device: null, siteName: 'HQ' });
+  });
+});
+
+describe('service checks', () => {
+  test('off by default; when asked, changes appear without first results and repeats fold', async () => {
+    await list({});
+    expect(mockPrisma.checkEvent.findMany).not.toHaveBeenCalled();
+
+    mockPrisma.checkEvent.findMany.mockResolvedValue([
+      { id: 'e3', checkId: 'c1', deviceId: 'd1', status: 'up', previous: 'down', message: 'HTTP 200', occurredAt: t('10:08'), check: { name: 'Portal', type: 'http' } },
+      { id: 'e2', checkId: 'c1', deviceId: 'd1', status: 'down', previous: 'up', message: 'HTTP 502', occurredAt: t('10:05'), check: { name: 'Portal', type: 'http' } },
+      { id: 'e1', checkId: 'c2', deviceId: null, status: 'down', previous: 'up', message: 'NXDOMAIN', occurredAt: t('10:00'), check: { name: 'DNS', type: 'dns' } },
+    ]);
+    const { items } = await list({ categories: ['check'] });
+    const where = mockPrisma.checkEvent.findMany.mock.calls[0][0].where;
+    expect(where.previous).toEqual({ notIn: ['unknown'] });
+    expect(where.status).toEqual({ not: 'unknown' });
+    expect(items).toHaveLength(2);
+    expect(items[0]).toMatchObject({
+      kind: 'check', type: 'check.up', checkName: 'Portal', count: 2, device: { id: 'd1' },
+    });
+    expect(items[1]).toMatchObject({ checkId: 'c2', device: null, message: 'NXDOMAIN' });
+  });
+
+  test("a check's alerts stay out of the alert category", async () => {
+    await list({ categories: ['alert'] });
+    const where = mockPrisma.alert.findMany.mock.calls[0][0].where;
+    expect(where.rule.notIn).toEqual(expect.arrayContaining(['check.failed', 'check.cert-expiring']));
   });
 });

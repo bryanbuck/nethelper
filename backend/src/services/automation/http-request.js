@@ -113,4 +113,6 @@ async function request({ method, url, headers = {}, body }) {
   };
 }
 
-module.exports = { request, checkUrl, isBlockedAddress, METHODS, TIMEOUT_MS };
+module.exports = {
+  request, checkUrl, isBlockedAddress, guardedLookup, refusal, METHODS, TIMEOUT_MS,
+};
