@@ -68,6 +68,7 @@ async function initializeQueues() {
   queues.topology = createQueue('topology');
   queues.portClients = createQueue('port-clients');
   queues.appBackup = createQueue('app-backup');
+  queues.checks = createQueue('checks');
 
   // Import and initialize job processors
   require('../jobs/automation.job')(queues.automation);
@@ -79,6 +80,7 @@ async function initializeQueues() {
   require('../jobs/port-clients.job')(queues.portClients);
   require('../jobs/notification.job')(queues.notification);
   require('../jobs/app-backup.job')(queues.appBackup);
+  require('../jobs/checks.job')(queues.checks);
 
   logger.info('All job queues initialized');
 }

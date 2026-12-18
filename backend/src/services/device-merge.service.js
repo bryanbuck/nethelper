@@ -348,6 +348,9 @@ class DeviceMergeService {
       // Hourly ping rows fold into the target's row for the same hour.
       await mergePingHours(tx, ids, targetId);
       await tx.cloudAlarm.updateMany({ where: { deviceId: { in: ids } }, data: { deviceId: targetId } });
+      // Service checks follow their device (a check on the device's address now uses the kept row's).
+      await tx.serviceCheck.updateMany({ where: { deviceId: { in: ids } }, data: { deviceId: targetId } });
+      await tx.checkEvent.updateMany({ where: { deviceId: { in: ids } }, data: { deviceId: targetId } });
       await alertService.mergeDevices(tx, ids, targetId);
       await tx.execution.updateMany({ where: { deviceId: { in: ids } }, data: { deviceId: targetId } });
       // deviceSerial and file paths stay: they say where each backup's files

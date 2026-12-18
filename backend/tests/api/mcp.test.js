@@ -81,7 +81,7 @@ describe('the MCP conversation', () => {
     const names = res.body.result.tools.map((t) => t.name).sort();
     // Default classes: inventory + network. No identity, no config.
     expect(names).toEqual(['activity', 'blast_radius', 'device_history', 'device_neighbors', 'find_devices',
-      'fleet_summary', 'get_device', 'list_alerts', 'port_details']);
+      'fleet_summary', 'get_device', 'list_alerts', 'list_checks', 'port_details']);
     for (const tool of res.body.result.tools) {
       expect(tool.annotations).toMatchObject({ readOnlyHint: true, destructiveHint: false, openWorldHint: false });
       expect(tool.inputSchema.type).toBe('object');

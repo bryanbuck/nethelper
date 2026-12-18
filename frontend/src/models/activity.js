@@ -7,6 +7,7 @@
 import { eventInfo } from '@/models/device-events'
 import { ALERT_RULE_LABELS, severityMeta, alertLink } from '@/models/alerts'
 import { cloudProviderLabel } from '@/models/vendors'
+import { checkStatusInfo, checkTypeLabel } from '@/models/checks'
 
 export const ACTIVITY_CATEGORIES = [
   { value: 'status', title: 'Status', icon: 'mdi-lan-check', hint: 'Ping and cloud status changes' },
@@ -15,6 +16,7 @@ export const ACTIVITY_CATEGORIES = [
   { value: 'alert', title: 'Alerts', icon: 'mdi-bell-outline', hint: 'Device alerts opened and cleared' },
   { value: 'cloud-alarm', title: 'Cloud alarms', icon: 'mdi-cloud-alert-outline', hint: 'Alarms raised by Mist and Aruba Central' },
   { value: 'watched', title: 'Watched devices', icon: 'mdi-eye-outline', hint: 'Status, address and port changes of watched devices' },
+  { value: 'check', title: 'Checks', icon: 'mdi-heart-pulse', hint: 'Service checks that went down, came back or degraded' },
   { value: 'port', title: 'Ports', icon: 'mdi-ethernet', hint: 'Port link, PoE, and live-monitor changes (chatty)' },
 ]
 
@@ -57,6 +59,24 @@ export function activityInfo(item) {
   }
 
   if (item.kind === 'cloud-alarm') return cloudAlarmInfo(item, deviceLink)
+
+  if (item.kind === 'check') {
+    const status = checkStatusInfo(item.status)
+    const name = item.checkName || 'A check'
+    const flapping = item.count > 1
+    const verb = { up: 'is up', down: 'is down', degraded: 'is degraded', paused: 'was turned off', unknown: 'restarted' }[item.status] || item.status
+    return {
+      icon: flapping ? 'mdi-swap-vertical' : status.icon,
+      color: flapping ? 'warning' : status.color,
+      label: flapping ? `${name} flapping` : `${name} ${verb}`,
+      detail: [
+        checkTypeLabel(item.checkType),
+        flapping ? `${item.count} changes in ${durationLabel(new Date(item.at) - new Date(item.since))}, now ${status.label.toLowerCase()}` : (item.previous && `was ${checkStatusInfo(item.previous).label.toLowerCase()}`),
+        item.message
+      ].filter(Boolean).join(' · '),
+      link: { path: '/checks' }
+    }
+  }
 
   if (item.kind === 'alert') {
     const rule = ALERT_RULE_LABELS[item.rule] || item.rule

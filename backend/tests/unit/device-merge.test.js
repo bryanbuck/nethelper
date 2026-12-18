@@ -171,7 +171,7 @@ describe('merge', () => {
     expect(ops).toEqual(expect.arrayContaining([
       'deviceEvent.updateMany', 'cloudAlarm.updateMany', 'execution.updateMany', 'configBackup.updateMany',
       'discoveredDevice.updateMany', 'topologyChange.updateMany', 'backupSchedule.update', 'alert.updateMany',
-      'portNote.findMany', 'portNoteRevision.updateMany', 'devicePingHour.deleteMany',
+      'portNote.findMany', 'portNoteRevision.updateMany', 'devicePingHour.deleteMany', 'serviceCheck.updateMany', 'checkEvent.updateMany',
     ]));
     expect(ops.indexOf('device.deleteMany')).toBeLessThan(ops.indexOf('device.update'));
     // Hourly ping rows fold into the target's before the sources' rows go.

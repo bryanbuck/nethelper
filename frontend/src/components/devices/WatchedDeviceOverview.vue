@@ -233,6 +233,8 @@
 
     <!-- Availability per calendar month, kept longer than the ping events above -->
     <DeviceMonthlyAvailabilityCard :device-id="device.id" />
+    <!-- Service checks: more than ping (its web page, DNS, certificate...) -->
+    <DeviceChecksCard :device-id="device.id" :can-edit="canEdit" />
   </div>
 </template>
 
@@ -246,6 +248,7 @@ import { categoryInfo, uptimeInfo, announcedAs, moveInfo, addressUnknownInfo, AL
 import { poeChip } from '@/models/port-clients'
 import portsService from '@/services/ports.service'
 import DeviceMonthlyAvailabilityCard from '@/components/devices/DeviceMonthlyAvailabilityCard.vue'
+import DeviceChecksCard from '@/components/checks/DeviceChecksCard.vue'
 
 const props = defineProps({
   device: { type: Object, required: true },

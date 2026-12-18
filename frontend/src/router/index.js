@@ -77,6 +77,16 @@ const routes = [
     }
   },
   {
+    path: '/checks',
+    name: 'Checks',
+    component: () => import('@/views/checks/ChecksView.vue'),
+    meta: {
+      requiresAuth: true,
+      title: 'Checks',
+      icon: 'mdi-heart-pulse'
+    }
+  },
+  {
     path: '/activity',
     name: 'Activity',
     component: () => import('@/views/activity/ActivityView.vue'),
