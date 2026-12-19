@@ -35,7 +35,25 @@ describe('normalizeView', () => {
       sortBy: [{ key: 'name', order: 'desc' }, { key: 'type', order: 'asc' }],
       page: 4,
       itemsPerPage: 50,
-    })).toEqual({ filters: { status: 'offline', group: 'g1' }, search: 'core', sortBy: [{ key: 'name', order: 'desc' }] });
+    })).toEqual({ filters: { status: ['offline'], group: ['g1'] }, search: 'core', sortBy: [{ key: 'name', order: 'desc' }] });
+  });
+
+  test('list filters keep several values (array or an older comma string); location stays text', () => {
+    expect(normalizeView({
+      filters: {
+        status: ['offline', 'warning', 'offline'],
+        platform: 'aos-cx, none',
+        cloud: ['none', 'i1'],
+        connection: ['failed', 'sideways'],
+        location: ' Bldg 1, floor 2 ',
+      },
+    }).filters).toEqual({
+      status: ['offline', 'warning'],
+      platform: ['aos-cx', 'none'],
+      cloud: ['none', 'i1'],
+      connection: ['failed'],
+      location: 'Bldg 1, floor 2',
+    });
   });
 
   test('an unknown sort key is dropped, an odd order becomes asc', () => {
@@ -64,7 +82,7 @@ test('create stores the trimmed name and normalized view for the user', async ()
   expect(mockPrisma.savedDeviceFilter.create.mock.calls[0][0].data).toEqual({
     userId: 'u1',
     name: 'Offline APs',
-    view: { filters: { status: 'offline', type: 'access_point' }, search: '', sortBy: [] },
+    view: { filters: { status: ['offline'], type: ['access_point'] }, search: '', sortBy: [] },
   });
   expect(row.id).toBe('f1');
 });

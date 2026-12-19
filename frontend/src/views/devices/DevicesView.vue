@@ -573,7 +573,9 @@ const setDeviceClass = (value) => {
 const watchOpen = ref(false)
 const watchedPanel = ref(null)
 
-const statusFilter = computed(() => view.value.filters.status)
+// The status filter's values (several may be picked in the table)
+const statusFilter = computed(() => view.value.filters.status || [])
+// Sets one filter to one value (normalizeView makes it a list), or clears it
 const setFilter = (key, value) => {
   view.value = normalizeView({ ...view.value, filters: { ...view.value.filters, [key]: value || null }, page: 1 })
 }
@@ -585,11 +587,14 @@ const statCards = [
   { key: 'total', status: null, label: 'Total Devices', color: 'primary', icon: 'mdi-devices' }
 ]
 
-const isActiveCard = (card) => card.status !== null && statusFilter.value === card.status
+// A card is lit while its status is among the picked ones
+const isActiveCard = (card) => card.status !== null && statusFilter.value.includes(card.status)
 
-// Clicking the active card again (or Total) clears the status filter
+// A card shows only its status; clicking it again when it is the only one
+// picked (or Total) clears the status filter
 const selectStatus = (status) => {
-  setFilter('status', status && statusFilter.value !== status ? status : null)
+  const only = statusFilter.value.length === 1 && statusFilter.value[0] === status
+  setFilter('status', status && !only ? status : null)
 }
 
 // The Groups dialog's "Show devices" sets the group filter (<id> or 'none')

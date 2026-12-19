@@ -13,17 +13,20 @@ const deviceService = require('../../src/services/device.service');
 
 beforeEach(() => jest.clearAllMocks());
 
+// The default order reads in groups: the list's where is the first part of each group's AND.
+const listWhere = () => mockPrisma.device.findMany.mock.calls[0][0].where.AND[0];
+
 test.each([
   ['none', { none: {} }],
-  ['g1', { some: { id: 'g1' } }],
+  ['g1', { some: { id: { in: ['g1'] } } }],
 ])('group filter %s', async (group, expected) => {
   await deviceService.getDevices({ group });
-  expect(mockPrisma.device.findMany.mock.calls[0][0].where.AND[0].deviceGroups).toEqual(expected);
+  expect(listWhere().AND[0].deviceGroups).toEqual(expected);
 });
 
 test('no group filter leaves groups out of the query', async () => {
   await deviceService.getDevices({});
-  expect(mockPrisma.device.findMany.mock.calls[0][0].where.AND[0].deviceGroups).toBeUndefined();
+  expect(listWhere()).toEqual({});
 });
 
 test('updateGroupMembers connects and disconnects only the named devices', async () => {

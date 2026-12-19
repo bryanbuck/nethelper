@@ -484,6 +484,56 @@
                   "key": "category",
                   "value": "",
                   "disabled": true
+                },
+                {
+                  "key": "status",
+                  "value": "",
+                  "disabled": true
+                },
+                {
+                  "key": "type",
+                  "value": "",
+                  "disabled": true
+                },
+                {
+                  "key": "vendor",
+                  "value": "",
+                  "disabled": true
+                },
+                {
+                  "key": "platform",
+                  "value": "",
+                  "disabled": true
+                },
+                {
+                  "key": "cloud",
+                  "value": "",
+                  "disabled": true
+                },
+                {
+                  "key": "connection",
+                  "value": "",
+                  "disabled": true
+                },
+                {
+                  "key": "monitoring",
+                  "value": "",
+                  "disabled": true
+                },
+                {
+                  "key": "credential",
+                  "value": "",
+                  "disabled": true
+                },
+                {
+                  "key": "group",
+                  "value": "",
+                  "disabled": true
+                },
+                {
+                  "key": "location",
+                  "value": "",
+                  "disabled": true
                 }
               ]
             }
@@ -514,6 +564,31 @@
               "raw": "{\n  \"name\": \"<string>\",\n  \"type\": \"access_point\",\n  \"vendor\": \"aruba\",\n  \"platform\": \"aos-cx\",\n  \"ipAddress\": \"192.0.2.10\",\n  \"serial\": \"<string>\",\n  \"model\": \"<string>\",\n  \"macAddress\": \"<string>\",\n  \"location\": \"<string>\",\n  \"managementMode\": \"cloud\",\n  \"cloudIntegrationId\": \"<uuid>\",\n  \"apiCredentialId\": \"<uuid>\",\n  \"sshClientReads\": false,\n  \"sshConfigBackup\": false,\n  \"pingEnabled\": false,\n  \"category\": \"printer\",\n  \"alertWhenOffline\": false,\n  \"alertDelaySeconds\": \"<string>\"\n}"
             },
             "description": "Required: name, type, ipAddress."
+          },
+          "response": []
+        },
+        {
+          "name": "GET /devices/locations",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/devices/locations",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "devices",
+                "locations"
+              ],
+              "query": [
+                {
+                  "key": "class",
+                  "value": "",
+                  "disabled": true
+                }
+              ]
+            }
           },
           "response": []
         },

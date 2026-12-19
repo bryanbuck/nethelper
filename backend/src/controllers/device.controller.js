@@ -1,4 +1,5 @@
 const deviceService = require('../services/device.service');
+const { FILTER_KEYS } = require('../constants/device-view');
 const deviceMerge = require('../services/device-merge.service');
 const deviceCredentials = require('../services/device-credential.service');
 const deviceHistory = require('../services/device-history.service');
@@ -10,9 +11,11 @@ const ArubaErrorHandler = require('../utils/aruba-error-handler');
 class DeviceController {
   async getDevices(req, res, next) {
     try {
-      const { type, status, location, search, platform, credential, group, category, page, limit, sortBy, sortOrder } = req.query;
-      // class: 'network' | 'watched' (constants/watched-devices.js); anything else = every device
-      const filters = { type, status, location, search, platform, credential, group, category, class: req.query.class };
+      const { search, category, page, limit, sortBy, sortOrder } = req.query;
+      // class: 'network' | 'watched' (constants/watched-devices.js); anything else = every device.
+      // The view's filters (constants/device-view.js) are comma-separated value lists.
+      const filters = { search, category, class: req.query.class };
+      for (const key of FILTER_KEYS) filters[key] = req.query[key];
 
       // limit asks for one page (the Devices table); without it, every device
       if (limit) {
@@ -93,6 +96,15 @@ class DeviceController {
   }
 
   /** Groups of devices that are probably the same hardware (see device-merge.service). */
+  /** Distinct device locations, sorted; `class` keeps one class's. */
+  async getLocations(req, res, next) {
+    try {
+      res.json({ success: true, data: await deviceService.getLocations(req.query.class) });
+    } catch (error) {
+      next(error);
+    }
+  }
+
   async getDuplicates(req, res, next) {
     try {
       const groups = await deviceMerge.findDuplicateGroups();
