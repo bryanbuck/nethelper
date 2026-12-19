@@ -77,7 +77,7 @@ The header value is in `env` because Claude Desktop on Windows doesn't keep spac
 | `find_devices` | inventory | Devices by name, IP, MAC or serial (or part of one), status, type, vendor, platform, group |
 | `get_device` | inventory | One device: status from ping and its cloud, open alerts, last config backup |
 | `list_alerts` | inventory | NetHelper's alerts, or one by id |
-| `device_history` | inventory | A device's status over 24 h, 7 d or 30 d: ping and cloud lanes, availability, backups, restarts |
+| `device_history` | inventory | A device's status over 4 h, 24 h, 7 d or 30 d: ping and cloud lanes, availability, backups, restarts |
 | `activity` | inventory | The fleet's Activity feed: status changes, restarts, config changes, alerts, cloud alarms |
 | `device_neighbors` | network | What a device sees on each port over LLDP/CDP or its cloud's topology |
 | `port_details` | network | A switch's ports, or one port in full: link, VLANs, PoE, spanning tree, neighbors, cloud alarms, notes; the clients on it with `identity` |

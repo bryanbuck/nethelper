@@ -15,7 +15,9 @@ const { effectiveStatus } = require('../utils/device-status');
 
 const HOUR_MS = 3600 * 1000;
 const MAX_RANGE_MS = 90 * 24 * HOUR_MS;
-const RANGES = { '24h': 24 * HOUR_MS, '7d': 7 * 24 * HOUR_MS, '30d': 30 * 24 * HOUR_MS };
+const RANGES = { '4h': 4 * HOUR_MS, '24h': 24 * HOUR_MS, '7d': 7 * 24 * HOUR_MS, '30d': 30 * 24 * HOUR_MS };
+// What availability() reports by default (a watched device's Overview).
+const AVAILABILITY_RANGES = ['24h', '7d', '30d'];
 
 class HistoryError extends Error {
   constructor(message) {
@@ -26,7 +28,7 @@ class HistoryError extends Error {
 }
 
 /**
- * The window to show: `range` (24h|7d|30d) ending now, or explicit
+ * The window to show: `range` (4h|24h|7d|30d) ending now, or explicit
  * `from`/`to` ISO timestamps (at most 90 days).
  */
 function resolveWindow({ range, from, to } = {}, now = new Date()) {
@@ -144,11 +146,11 @@ function availabilityOf(segments) {
 }
 
 /**
- * Ping availability of several devices per window ('24h' | '7d' | '30d'),
+ * Ping availability of several devices per window (any of RANGES; default 24h, 7d, 30d),
  * from the same ping.* events as the History tab; nothing else is stored.
  * @returns {Promise<Map<string, Object<string, {uptimePct, outages, downMs, knownMs}>>>}
  */
-async function availability(deviceIds, ranges = Object.keys(RANGES), now = new Date()) {
+async function availability(deviceIds, ranges = AVAILABILITY_RANGES, now = new Date()) {
   const out = new Map();
   const ids = [...new Set(deviceIds)];
   const windows = ranges.filter((r) => RANGES[r]);
