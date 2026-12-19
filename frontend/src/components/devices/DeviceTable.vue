@@ -205,30 +205,14 @@
                 v-bind="filterFieldProps"
                 @update:model-value="setFilter(f.key, $event)"
               >
-                <!-- One line: the first value (truncated), then "+N"; every value on hover.
+                <!-- One line: as many values as fit, then "+N"; every value on hover.
                      Later selections render nothing (their boxes are hidden in CSS). -->
-                <template #selection="{ item, index }">
-                  <span
+                <template #selection="{ index }">
+                  <FilterValueSummary
                     v-if="index === 0"
-                    class="filter-summary"
-                    :title="selectedTitles(f.key)"
-                  >
-                    <v-chip
-                      v-if="f.key === 'status'"
-                      :color="getStatusColor(item.value)"
-                      size="x-small"
-                      class="filter-summary-first"
-                    >
-                      {{ item.title }}
-                    </v-chip>
-                    <span v-else class="filter-summary-first text-truncate">{{ item.title }}</span>
-                    <span
-                      v-if="filters[f.key].length > 1"
-                      class="filter-summary-more text-caption text-medium-emphasis"
-                    >
-                      +{{ filters[f.key].length - 1 }}
-                    </span>
-                  </span>
+                    :items="pickedValues(f.key)"
+                    :chips="f.key === 'status'"
+                  />
                 </template>
               </v-select>
             </template>
@@ -674,6 +658,7 @@ import { toCsv, downloadCsv } from '@/utils/csv'
 import { useSettingsStore } from '@/stores/settings'
 import ActionButton from '@/components/common/ActionButton.vue'
 import DeviceSavedFiltersMenu from './DeviceSavedFiltersMenu.vue'
+import FilterValueSummary from './FilterValueSummary.vue'
 import { useSavedFiltersStore } from '@/stores/savedFilters'
 import {
   FILTER_KEYS, CONNECTION_VALUES, NO_VALUE, ANY_VALUE, emptyFilters, normalizeView, viewToQuery, sameView
@@ -865,12 +850,16 @@ const filterOptions = computed(() => ({
   group: groupFilterOptions.value
 }))
 
-// Every picked value of a list filter, by name (the field's hover text)
-const selectedTitles = (key) => {
+// Every picked value of a list filter, with its name (and status color)
+const pickedValues = (key) => {
   const names = new Map(
     (filterOptions.value[key] || []).filter((o) => o.value !== undefined).map((o) => [o.value, o.title])
   )
-  return (filters.value[key] || []).map((v) => names.get(v) ?? v).join(', ')
+  return (filters.value[key] || []).map((v) => ({
+    value: v,
+    title: names.get(v) ?? v,
+    color: key === 'status' ? getStatusColor(v) : undefined
+  }))
 }
 
 // Every location set on network gear (the backend matches "contains", so a
@@ -1456,25 +1445,12 @@ defineExpose({ refreshTable })
   display: none;
 }
 
-.filter-field :deep(.v-select__selection:first-child) {
+/* ...and that box takes the field's whole width, so the summary can fit
+   as many values as there is room for. (Not :first-child: Vuetify puts a
+   hidden <select> first; the other boxes are hidden anyway.) */
+.filter-field :deep(.v-select__selection) {
+  flex: 1 1 0;
   min-width: 0;
-}
-
-.filter-summary {
-  display: flex;
-  align-items: center;
-  flex-wrap: nowrap;
-  gap: 4px;
-  min-width: 0;
-  max-width: 100%;
-}
-
-.filter-summary-first {
-  min-width: 0;
-}
-
-.filter-summary-more {
-  flex: none;
 }
 
 /* Phones: rows stack, so the table grows with the page instead of scrolling
