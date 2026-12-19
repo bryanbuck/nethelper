@@ -205,15 +205,29 @@
                 v-bind="filterFieldProps"
                 @update:model-value="setFilter(f.key, $event)"
               >
+                <!-- One line: the first value (truncated), then "+N"; every value on hover.
+                     Later selections render nothing (their boxes are hidden in CSS). -->
                 <template #selection="{ item, index }">
-                  <template v-if="index === 0">
-                    <v-chip v-if="f.key === 'status'" :color="getStatusColor(item.value)" size="x-small">
+                  <span
+                    v-if="index === 0"
+                    class="filter-summary"
+                    :title="selectedTitles(f.key)"
+                  >
+                    <v-chip
+                      v-if="f.key === 'status'"
+                      :color="getStatusColor(item.value)"
+                      size="x-small"
+                      class="filter-summary-first"
+                    >
                       {{ item.title }}
                     </v-chip>
-                    <span v-else class="text-truncate filter-first-value">{{ item.title }}</span>
-                  </template>
-                  <span v-else-if="index === 1" class="text-caption text-medium-emphasis ml-1">
-                    +{{ filters[f.key].length - 1 }}
+                    <span v-else class="filter-summary-first text-truncate">{{ item.title }}</span>
+                    <span
+                      v-if="filters[f.key].length > 1"
+                      class="filter-summary-more text-caption text-medium-emphasis"
+                    >
+                      +{{ filters[f.key].length - 1 }}
+                    </span>
                   </span>
                 </template>
               </v-select>
@@ -851,6 +865,14 @@ const filterOptions = computed(() => ({
   group: groupFilterOptions.value
 }))
 
+// Every picked value of a list filter, by name (the field's hover text)
+const selectedTitles = (key) => {
+  const names = new Map(
+    (filterOptions.value[key] || []).filter((o) => o.value !== undefined).map((o) => [o.value, o.title])
+  )
+  return (filters.value[key] || []).map((v) => names.get(v) ?? v).join(', ')
+}
+
 // Every location set on network gear (the backend matches "contains", so a
 // typed value works too). Reloaded after each table load: cheap, and a
 // device edited elsewhere shows up.
@@ -1415,17 +1437,44 @@ defineExpose({ refreshTable })
   min-width: 250px;
 }
 
-/* One compact row; a field is as wide as a short value needs */
+/* Fields share the row: a few grow (up to the cap) so long values show,
+   many shrink toward the basis and then wrap to another row. */
 .filter-field {
-  flex: 0 1 200px;
+  flex: 1 1 200px;
   min-width: 160px;
+  max-width: 360px;
 }
 
-/* A list filter shows its first value, then "+N" */
-.filter-first-value {
-  display: inline-block;
-  max-width: 120px;
-  vertical-align: bottom;
+/* A list filter's value stays on one line: only the first selection box
+   has content, and the row never wraps. */
+.filter-field :deep(.v-field__input) {
+  flex-wrap: nowrap;
+  overflow: hidden;
+}
+
+.filter-field :deep(.v-select__selection ~ .v-select__selection) {
+  display: none;
+}
+
+.filter-field :deep(.v-select__selection:first-child) {
+  min-width: 0;
+}
+
+.filter-summary {
+  display: flex;
+  align-items: center;
+  flex-wrap: nowrap;
+  gap: 4px;
+  min-width: 0;
+  max-width: 100%;
+}
+
+.filter-summary-first {
+  min-width: 0;
+}
+
+.filter-summary-more {
+  flex: none;
 }
 
 /* Phones: rows stack, so the table grows with the page instead of scrolling
