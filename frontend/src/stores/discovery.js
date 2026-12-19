@@ -6,6 +6,9 @@ export const useDiscoveryStore = defineStore('discovery', () => {
   // Suggested subnets
   const subnets = ref([])
   const subnetsLoading = ref(false)
+  // False when the backend runs in Docker's bridge network: it can't see the
+  // server's own subnets, so a scan must name them.
+  const hostNetwork = ref(true)
 
   // Scan history
   const scans = ref([])
@@ -43,6 +46,7 @@ export const useDiscoveryStore = defineStore('discovery', () => {
     try {
       const response = await discoveryService.getSubnets()
       subnets.value = response.data || []
+      hostNetwork.value = response.hostNetwork !== false
       return subnets.value
     } catch (err) {
       console.error('Failed to fetch suggested subnets:', err)
@@ -250,6 +254,7 @@ export const useDiscoveryStore = defineStore('discovery', () => {
   return {
     subnets,
     subnetsLoading,
+    hostNetwork,
     scans,
     scansLoading,
     activeScan,

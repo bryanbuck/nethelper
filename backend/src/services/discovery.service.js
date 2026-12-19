@@ -12,6 +12,15 @@ const { WATCHED_TYPE } = require('../constants/watched-devices');
 
 const execFileAsync = promisify(execFile);
 
+// Interfaces of container and VM networks on this host (Docker's docker0 and
+// br-<id> compose networks with their veth ends, libvirt, Podman, LXC/LXD,
+// CNI): never a network to scan, and with host networking the backend sees them.
+const VIRTUAL_INTERFACE = /^(docker\d+|br-[0-9a-f]{12}|veth|virbr|podman|cni|lxcbr|lxdbr)/;
+
+// Shown when a scan has no subnets and none can be found on the host.
+const BRIDGE_NETWORK_NOTE = "NetHelper runs in Docker's bridge network and can't see the server's own subnets: "
+  + 'enter the subnets to scan, or turn on host networking (docs/INSTALL.md, "Network access and discovery").';
+
 const VENDOR_LABELS = Object.fromEntries(Object.values(VENDORS).map((v) => [v.id, v.label]));
 
 // Curated OUI prefixes of the network vendors NetHelper manages, mapped to
@@ -143,14 +152,29 @@ class DiscoveryService {
   }
 
   /**
-   * Suggest subnets to scan based on the host's own non-loopback IPv4 interfaces.
+   * Whether this process sees the host's own interfaces. False in Docker's
+   * bridge network (deploy/docker-compose.yml sets HOST_NETWORK=false, the
+   * host-network override true): there the only interface is the container's,
+   * on a Docker network that is nobody's LAN.
+   */
+  seesHostNetwork() {
+    return String(process.env.HOST_NETWORK ?? 'true').toLowerCase() !== 'false';
+  }
+
+  /**
+   * Suggest subnets to scan based on the host's own non-loopback IPv4
+   * interfaces, VLAN subinterfaces included. Leaves out container/VM bridges
+   * and link-local addresses, and returns nothing in Docker's bridge network.
    */
   getLocalSubnets() {
+    if (!this.seesHostNetwork()) return [];
     const subnets = [];
     const interfaces = os.networkInterfaces();
     for (const [name, addrs] of Object.entries(interfaces)) {
+      if (VIRTUAL_INTERFACE.test(name)) continue;
       for (const addr of addrs || []) {
         if (addr.family !== 'IPv4' || addr.internal || !addr.cidr) continue;
+        if (addr.address.startsWith('169.254.')) continue;
         // Normalize host CIDR to the network base (e.g. 192.168.0.169/24 -> 192.168.0.0/24)
         const [ip, prefixStr] = addr.cidr.split('/');
         const prefix = Number(prefixStr);
@@ -225,11 +249,17 @@ class DiscoveryService {
       targets = this.getLocalSubnets().map((s) => s.subnet);
     }
     if (targets.length === 0) {
-      throw new Error('No subnets to scan: none provided and no local subnets detected');
+      const error = new Error(this.seesHostNetwork()
+        ? 'No subnets to scan: none provided and no local subnets detected'
+        : BRIDGE_NETWORK_NOTE);
+      error.statusCode = 400;
+      throw error;
     }
     const invalid = targets.filter((s) => !this.isValidCidr(s));
     if (invalid.length > 0) {
-      throw new Error(`Invalid subnet(s): ${invalid.join(', ')} (expected CIDR between /16 and /32)`);
+      const error = new Error(`Invalid subnet(s): ${invalid.join(', ')} (expected CIDR between /16 and /32)`);
+      error.statusCode = 400;
+      throw error;
     }
 
     const running = await prisma.discoveryScan.findFirst({

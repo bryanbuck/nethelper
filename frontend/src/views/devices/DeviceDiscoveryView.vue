@@ -348,8 +348,20 @@
                   v-model="autoDetectSubnets"
                   label="Auto-detect subnets from server interfaces"
                   color="primary"
-                  hide-details
+                  :disabled="!discoveryStore.hostNetwork"
+                  :hint="autoDetectHint"
+                  :persistent-hint="!!autoDetectHint"
+                  :hide-details="!autoDetectHint"
                 />
+              </v-col>
+
+              <v-col v-if="!discoveryStore.hostNetwork" cols="12">
+                <v-alert type="info" variant="tonal" density="compact">
+                  NetHelper runs in Docker's bridge network, so it can't see this server's own
+                  subnets. Enter the subnets to scan. Host networking also lets discovery read
+                  MAC addresses on the server's own segment (see "Network access and discovery"
+                  in docs/INSTALL.md).
+                </v-alert>
               </v-col>
 
               <v-col v-if="!autoDetectSubnets" cols="12">
@@ -546,6 +558,13 @@ const scanProgressValue = computed(() => discoveryStore.scanProgress?.progress ?
 const scanPhase = computed(() => discoveryStore.scanProgress?.phase || null)
 const scanMessage = computed(() => discoveryStore.scanProgress?.message || null)
 
+// What auto-detect scans, once the server's subnets are known.
+const autoDetectHint = computed(() => {
+  if (!autoDetectSubnets.value || !discoveryStore.hostNetwork) return ''
+  const list = suggestedSubnetItems.value
+  return list.length ? `Scans ${list.join(', ')}` : ''
+})
+
 const suggestedSubnetItems = computed(() =>
   discoveryStore.subnets.map(entry => entry.subnet)
 )
@@ -625,6 +644,7 @@ const openScanDialog = async () => {
   showScanDialog.value = true
   try {
     await discoveryStore.fetchSubnets()
+    if (!discoveryStore.hostNetwork) autoDetectSubnets.value = false
   } catch (error) {
     console.error('Failed to load suggested subnets:', error)
   }

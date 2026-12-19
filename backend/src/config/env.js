@@ -88,6 +88,9 @@ const schema = Joi.object({
   // Daily housekeeping (services/housekeeping.service.js): failed backup rows and discovery scans.
   BACKUP_FAILED_RETENTION_DAYS: Joi.number().integer().min(1).default(90),
   DISCOVERY_SCAN_RETENTION_DAYS: Joi.number().integer().min(1).default(90),
+  // false = Docker's bridge network (set by deploy/docker-compose.yml): discovery
+  // can't see the server's own subnets, so a scan must name them.
+  HOST_NETWORK: Joi.boolean().default(true),
   AUDIT_TOOL_CALL_RETENTION_DAYS: Joi.number().integer().min(1).default(90),
   // A database query at least this long (ms) counts as slow on System Status.
   SLOW_QUERY_MS: Joi.number().integer().min(1).default(500),

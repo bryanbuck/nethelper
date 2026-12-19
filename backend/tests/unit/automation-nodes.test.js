@@ -10,6 +10,7 @@ process.env.APP_BASE_URL = 'https://nethelper.example';
 const mockChannels = { sendMessage: jest.fn(async () => ({ name: 'NOC Slack', type: 'webhook' })) };
 const mockDiscovery = {
   isValidCidr: (cidr) => /^\d+\.\d+\.\d+\.\d+\/(1[6-9]|2\d|3[0-2])$/.test(cidr),
+  seesHostNetwork: jest.fn(() => true),
   createScan: jest.fn(async (subnets) => ({ id: 'scan1', subnets: subnets.length ? subnets : ['192.168.0.0/24'] })),
 };
 const mockQueue = { add: jest.fn(async () => ({})) };
@@ -225,6 +226,18 @@ describe('Run Discovery step', () => {
 
   test('checks its subnets', () => {
     expect(validate(flow(node('s', 'action', 'run-discovery', { subnets: ['10.0.0.0/8', 'x'] })).elements).errors[0]).toMatch(/invalid subnet\(s\) 10.0.0.0\/8, x/);
+  });
+
+  test("needs subnets in Docker's bridge network, where the host's own can't be seen", () => {
+    expect(validate(flow(node('s', 'action', 'run-discovery', {})).elements).errors).toEqual([]);
+    mockDiscovery.seesHostNetwork.mockReturnValue(false);
+    try {
+      expect(validate(flow(node('s', 'action', 'run-discovery', {})).elements).errors[0]).toMatch(/subnets are required/);
+      expect(validate(flow(node('s', 'action', 'run-discovery', { subnets: [] })).elements).errors[0]).toMatch(/bridge network/);
+      expect(validate(flow(node('s', 'action', 'run-discovery', { subnets: ['10.0.0.0/24'] })).elements).errors).toEqual([]);
+    } finally {
+      mockDiscovery.seesHostNetwork.mockReturnValue(true);
+    }
   });
 });
 
