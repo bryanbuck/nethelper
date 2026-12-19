@@ -4,10 +4,11 @@
       <v-icon>mdi-timeline-clock-outline</v-icon>
       <span>History</span>
       <v-spacer />
-      <v-btn-toggle v-model="range" mandatory density="compact" variant="outlined" divided>
-        <v-btn v-for="r in RANGES" :key="r.value" :value="r.value" size="small">{{ xs ? r.short : r.label }}</v-btn>
+      <v-btn-toggle :model-value="range" density="compact" variant="outlined" divided @update:model-value="selectRange">
+        <v-btn v-for="r in HISTORY_RANGES" :key="r.value" :value="r.value" size="small">{{ xs ? r.short : r.label }}</v-btn>
       </v-btn-toggle>
-      <v-btn icon="mdi-refresh" variant="text" size="small" :loading="loading" aria-label="Refresh" @click="load()" />
+      <!-- On a phone the presets fill the row; Refresh joins the zoom controls -->
+      <v-btn v-if="!xs || !history" icon="mdi-refresh" variant="text" size="small" :loading="loading" aria-label="Refresh" @click="load()" />
     </v-card-title>
 
     <v-card-subtitle class="pb-2 history-subtitle">
@@ -18,7 +19,47 @@
     <v-card-text>
       <v-alert v-if="error" type="error" variant="tonal" class="mb-4">{{ error }}</v-alert>
 
-      <div v-if="history" class="history-chart" @mouseleave="hover = null">
+      <!-- Zoom and scroll -->
+      <div v-if="history && view" class="d-flex flex-wrap align-center ga-1 mb-1">
+        <v-btn
+          icon="mdi-chevron-left" variant="text" size="small" aria-label="Earlier" title="Earlier"
+          :disabled="!canPanBack" @click="panBy(-0.5)"
+        />
+        <v-btn
+          icon="mdi-magnify-minus-outline" variant="text" size="small" aria-label="Zoom out" title="Zoom out"
+          :disabled="!canZoomOut" @click="zoomBy(2)"
+        />
+        <v-btn
+          icon="mdi-magnify-plus-outline" variant="text" size="small" aria-label="Zoom in" title="Zoom in"
+          :disabled="!canZoomIn" @click="zoomBy(0.5)"
+        />
+        <v-btn
+          icon="mdi-chevron-right" variant="text" size="small" aria-label="Later" title="Later"
+          :disabled="!canPanForward" @click="panBy(0.5)"
+        />
+        <v-btn v-if="!range" size="small" variant="text" prepend-icon="mdi-page-last" @click="backToNow">Now</v-btn>
+        <v-btn v-if="xs" icon="mdi-refresh" variant="text" size="small" :loading="loading" aria-label="Refresh" @click="load()" />
+        <span class="text-body-2 ml-1">{{ windowText }}</span>
+        <v-spacer />
+        <span class="text-caption text-medium-emphasis">{{ xs ? 'Pinch to zoom, drag to scroll' : 'Ctrl + scroll or pinch to zoom, drag to scroll' }}</span>
+      </div>
+
+      <div
+        v-if="history"
+        ref="chart"
+        class="history-chart"
+        :class="dragging && 'dragging'"
+        tabindex="0"
+        aria-label="Status timeline. Plus and minus zoom, arrow keys scroll."
+        @mouseleave="hover = null"
+        @wheel="onWheel"
+        @pointerdown="onPointerDown"
+        @pointermove="onPointerMove"
+        @pointerup="onPointerUp"
+        @pointercancel="onPointerUp"
+        @click.capture="onClickCapture"
+        @keydown="onKey"
+      >
         <!-- One row per lane; markers span every row -->
         <div v-for="lane in history.lanes" :key="lane.key" class="history-row">
           <div class="history-label">
@@ -27,12 +68,12 @@
           </div>
           <div class="history-track">
             <div
-              v-for="(seg, i) in lane.segments"
+              v-for="(seg, i) in visible(lane.segments)"
               :key="i"
               class="history-segment"
               :class="[`state-${seg.state}`, lane.key === 'combined' && 'combined']"
               :style="span(seg.from, seg.to)"
-              @mousemove="hover = { x: $event.clientX, y: $event.clientY, lines: segmentLines(lane, seg) }"
+              @mousemove="showTip($event, segmentLines(lane, seg))"
             />
           </div>
         </div>
@@ -45,13 +86,13 @@
           </div>
           <div class="history-track config-track">
             <div
-              v-for="m in changeWindows"
+              v-for="m in visibleChangeWindows"
               :key="`w-${m.id}`"
               class="history-change-window"
               :class="canCompare(m) && 'clickable'"
               :style="span(m.changedSince, m.at)"
               v-bind="canCompare(m) ? { role: 'button', tabindex: 0, 'aria-label': `Show what changed by ${fmt(m.at)}` } : {}"
-              @mousemove="hover = { x: $event.clientX, y: $event.clientY, lines: changeWindowLines(m) }"
+              @mousemove="showTip($event, changeWindowLines(m))"
               @click="compare(m)"
               @keydown.enter="compare(m)"
             />
@@ -60,8 +101,14 @@
 
         <div class="history-axis">
           <div class="history-label" />
-          <div class="history-track axis-track">
-            <span v-for="tick in ticks" :key="tick.t" class="history-tick" :style="{ left: `${tick.pct}%` }">
+          <div ref="axisTrack" class="history-track axis-track">
+            <span
+              v-for="tick in ticks"
+              :key="tick.t"
+              class="history-tick"
+              :class="tick.pct < 4 ? 'edge-start' : tick.pct > 96 ? 'edge-end' : ''"
+              :style="{ left: `${tick.pct}%` }"
+            >
               {{ tick.label }}
             </span>
           </div>
@@ -72,12 +119,12 @@
           <div class="history-label" />
           <div class="history-track marker-track">
             <div
-              v-for="(m, i) in history.markers"
+              v-for="(m, i) in visibleMarkers"
               :key="i"
               class="history-marker"
               :class="[markerClass(m), canCompare(m) && 'clickable']"
               :style="{ left: `${pct(m.at)}%` }"
-              @mousemove="hover = { x: $event.clientX, y: $event.clientY, lines: markerLines(m) }"
+              @mousemove="showTip($event, markerLines(m))"
               @click="compare(m)"
             >
               <v-icon size="x-small" class="history-marker-icon" :icon="markerIcon(m)" />
@@ -103,19 +150,19 @@
         <span class="legend"><i class="line restart" /> Restart</span>
       </div>
 
-      <!-- Totals for the window -->
+      <!-- Totals for the time shown -->
       <div v-if="totals.length" class="d-flex flex-wrap ga-2 mt-4">
         <v-chip v-for="t in totals" :key="t.label" size="small" variant="tonal" :color="t.color">
           {{ t.label }}: {{ t.value }}
         </v-chip>
       </div>
 
-      <!-- Config changes in the window, newest first; Compare opens the diff -->
-      <div v-if="changeWindows.length" class="mt-4">
+      <!-- Config changes in the time shown, newest first; Compare opens the diff -->
+      <div v-if="visibleChangeWindows.length" class="mt-4">
         <div class="text-subtitle-2 mb-1">Config changes</div>
         <v-list density="compact" class="py-0 wrap-lines">
           <v-list-item
-            v-for="m in [...changeWindows].reverse()"
+            v-for="m in [...visibleChangeWindows].reverse()"
             :key="`c-${m.id}`"
             prepend-icon="mdi-file-document-edit"
             :title="`Changed between ${fmtFull(m.changedSince)} and ${fmtFull(m.at)}`"
@@ -144,24 +191,23 @@
 <script setup>
 import { ref, computed, watch, onMounted, onUnmounted } from 'vue'
 import { useDisplay } from 'vuetify'
-import { format, formatDistanceStrict } from 'date-fns'
+import { format, formatDistanceStrict, isSameDay } from 'date-fns'
 import deviceService from '@/services/device.service'
 import { useWebSocket } from '@/composables/useWebSocket'
 import { useAuthStore } from '@/stores/auth'
 import { useBackupsStore } from '@/stores/backups'
 import { useNotificationsStore } from '@/stores/notifications'
 import BackupCompareDialog from '@/components/backups/BackupCompareDialog.vue'
+import {
+  HISTORY_RANGES, DAY_MS, MIN_SPAN_MS, MAX_SPAN_MS, MAX_BACK_MS,
+  clampView, zoomView, panView, endsNow, presetFor, covers, fetchWindow, niceTicks,
+} from '@/models/history-view'
 
 const props = defineProps({
   device: { type: Object, required: true }
 })
 
-// `short` on a phone, so the toggle fits beside the title.
-const RANGES = [
-  { value: '24h', label: '24 h', short: '24h' },
-  { value: '7d', label: '7 days', short: '7d' },
-  { value: '30d', label: '30 days', short: '30d' },
-]
+// HISTORY_RANGES' `short` labels on a phone, so the toggle fits beside the title.
 const LANE_ICONS = { ping: 'mdi-lan-connect', cloud: 'mdi-cloud-outline', combined: 'mdi-set-center' }
 const STATE_LABELS = {
   online: 'Online', offline: 'Offline', warning: 'Warning', maintenance: 'Maintenance', removed: 'Not in this cloud any more', unknown: 'No data'
@@ -179,41 +225,62 @@ const tooltipStyle = computed(() => hover.value && {
   top: `${hover.value.y + 12}px`
 })
 
-// The range the shown history was loaded for: labels follow the data, not
-// the toggle, while a new range loads.
+// The range the shown history was loaded for (null: a zoomed or scrolled
+// window loaded with from/to).
 const loadedRange = ref(range.value)
 const lastLoaded = ref(0)
+
+// What the lanes show, in epoch ms: a preset's window ending now (`range` set,
+// kept current by reloads), or wherever zoom and scroll put it (`range` null).
+// The loaded data (`history.from`/`to`) may be wider than the view: zooming in
+// needs no request, and scrolling fetches only past the data's edges.
+const view = ref(null)
 
 // Only the newest request's reply is shown: switching 30 days → 24 h quickly
 // (or a socket reload racing a range change) must not draw the slower reply.
 let requestSeq = 0
+let pending = null // the window the request in flight asks for
 const load = async () => {
   const seq = ++requestSeq
   const requested = range.value
+  const params = requested || !view.value ? { range: requested || '24h' } : fetchWindow(view.value, Date.now())
+  pending = params.from ? params : null
   loading.value = true
   error.value = null
   try {
-    const data = await deviceService.getDeviceHistory(props.device.id, { range: requested })
+    const data = await deviceService.getDeviceHistory(props.device.id, params)
     if (seq !== requestSeq) return
     history.value = data
     loadedRange.value = requested
+    if (requested || !view.value) view.value = { from: new Date(data.from).getTime(), to: new Date(data.to).getTime() }
     lastLoaded.value = Date.now()
   } catch (err) {
     if (seq === requestSeq) error.value = err.userMessage || err.message || 'Failed to load history'
   } finally {
-    if (seq === requestSeq) loading.value = false
+    if (seq === requestSeq) {
+      loading.value = false
+      pending = null
+    }
   }
 }
 
-watch(range, load)
-watch(() => props.device.id, load)
+const selectRange = (value) => {
+  // Clicking the selected preset deselects it in v-btn-toggle; keep it.
+  if (value) range.value = value
+}
+watch(range, (value) => { if (value) load() })
+watch(() => props.device.id, () => {
+  if (range.value) load()
+  else range.value = '24h'
+})
 onMounted(load)
 
 // The window ends at load time, so reload every few minutes while the page is
-// visible (and on return to a tab hidden that long) to keep "now" at the right edge.
+// visible (and on return to a tab hidden that long) to keep "now" at the right
+// edge. A zoomed or scrolled view stays where it was put.
 const REFRESH_MS = 5 * 60 * 1000
 const refreshIfStale = () => {
-  if (document.visibilityState === 'visible' && !loading.value && Date.now() - lastLoaded.value >= REFRESH_MS) load()
+  if (document.visibilityState === 'visible' && range.value && !loading.value && Date.now() - lastLoaded.value >= REFRESH_MS) load()
 }
 const refreshTimer = setInterval(refreshIfStale, REFRESH_MS)
 document.addEventListener('visibilitychange', refreshIfStale)
@@ -237,6 +304,7 @@ onSocket('backup:completed', onBackup)
 onSocket('backup:failed', onBackup)
 onUnmounted(() => {
   clearTimeout(reloadTimer)
+  clearTimeout(settleTimer)
   clearInterval(refreshTimer)
   document.removeEventListener('visibilitychange', refreshIfStale)
   offSocket('device:event', onDeviceEvent)
@@ -244,8 +312,174 @@ onUnmounted(() => {
   offSocket('backup:failed', onBackup)
 })
 
-const start = computed(() => new Date(history.value?.from).getTime())
-const end = computed(() => new Date(history.value?.to).getTime())
+const start = computed(() => view.value?.from ?? new Date(history.value?.from).getTime())
+const end = computed(() => view.value?.to ?? new Date(history.value?.to).getTime())
+const viewSpan = computed(() => end.value - start.value)
+
+// ---- Zoom and scroll ----
+// Every change makes the view custom (range null); once it settles, a view
+// ending now with a preset's exact span becomes that preset again (so it
+// keeps up with now), and data is fetched if the view runs past what's loaded.
+const chart = ref(null)
+const axisTrack = ref(null)
+const dragging = ref(false)
+let settleTimer = null
+const settle = () => {
+  clearTimeout(settleTimer)
+  settleTimer = setTimeout(() => {
+    if (range.value || !view.value) return
+    const now = Date.now()
+    const preset = presetFor(view.value, now)
+    if (preset) {
+      range.value = preset
+      return
+    }
+    const inFlight = pending && covers(pending, view.value, now)
+    if (!inFlight && !covers(history.value, view.value, now)) load()
+  }, 250)
+}
+const setView = (next) => {
+  if (!next) return
+  view.value = next
+  range.value = null
+  settle()
+}
+
+const trackRect = () => axisTrack.value?.getBoundingClientRect()
+const anchorAt = (clientX) => {
+  const rect = trackRect()
+  return rect?.width ? (clientX - rect.left) / rect.width : 0.5
+}
+// Buttons and keys zoom around the middle, or keep "now" at the right edge.
+const zoomBy = (factor, anchor) => {
+  if (!view.value) return
+  const now = Date.now()
+  setView(zoomView(view.value, factor, anchor ?? (endsNow(view.value, now) ? 1 : 0.5), now))
+}
+// fraction: of the view's width; negative = earlier
+const panBy = (fraction) => {
+  if (!view.value) return
+  setView(panView(view.value, fraction * viewSpan.value, Date.now()))
+}
+const backToNow = () => {
+  if (!view.value) return
+  const now = Date.now()
+  setView(clampView({ from: now - viewSpan.value, to: now }, now))
+}
+
+const canZoomIn = computed(() => viewSpan.value > MIN_SPAN_MS)
+const canZoomOut = computed(() => viewSpan.value < MAX_SPAN_MS)
+const canPanBack = computed(() => Boolean(view.value) && view.value.from > Date.now() - MAX_BACK_MS + 1000)
+const canPanForward = computed(() => Boolean(view.value) && !range.value && !endsNow(view.value, Date.now()))
+
+// Ctrl/⌘ + wheel (and a trackpad pinch, which browsers send as one) zooms at
+// the pointer; a sideways scroll (or Shift + wheel) scrolls in time. A plain
+// vertical wheel is left to the page.
+const onWheel = (e) => {
+  if (!view.value) return
+  const lineScale = e.deltaMode === 1 ? 16 : 1
+  if (e.ctrlKey || e.metaKey) {
+    e.preventDefault()
+    zoomBy(Math.exp(e.deltaY * lineScale * 0.002), anchorAt(e.clientX))
+    return
+  }
+  const dx = Math.abs(e.deltaX) > Math.abs(e.deltaY) ? e.deltaX : (e.shiftKey ? e.deltaY : 0)
+  if (!dx) return
+  e.preventDefault()
+  const width = trackRect()?.width
+  if (width) panBy((dx * lineScale) / width)
+}
+
+// Drag to scroll, two fingers to pinch. A drag of a few pixels or more is a
+// scroll, not a click on a marker.
+const pointers = new Map()
+let drag = null
+let pinch = null
+let suppressClick = false
+const pinchState = () => {
+  const [a, b] = [...pointers.values()]
+  return { dist: Math.hypot(a.x - b.x, a.y - b.y), anchor: anchorAt((a.x + b.x) / 2), view: { ...view.value } }
+}
+const onPointerDown = (e) => {
+  if (!view.value || (e.pointerType === 'mouse' && e.button !== 0)) return
+  pointers.set(e.pointerId, { x: e.clientX, y: e.clientY })
+  if (pointers.size === 1) {
+    drag = { x: e.clientX, view: { ...view.value }, moved: false }
+  } else if (pointers.size === 2) {
+    drag = null
+    pinch = pinchState()
+  }
+}
+const onPointerMove = (e) => {
+  if (!pointers.has(e.pointerId)) return
+  pointers.set(e.pointerId, { x: e.clientX, y: e.clientY })
+  if (pinch && pointers.size >= 2) {
+    const { dist } = pinchState()
+    if (dist > 0 && pinch.dist > 0) {
+      view.value = zoomView(pinch.view, pinch.dist / dist, pinch.anchor, Date.now())
+      range.value = null
+    }
+    return
+  }
+  if (!drag) return
+  const dx = e.clientX - drag.x
+  if (!drag.moved) {
+    if (Math.abs(dx) < 5) return
+    drag.moved = true
+    dragging.value = true
+    hover.value = null
+    chart.value?.setPointerCapture?.(e.pointerId)
+  }
+  const width = trackRect()?.width
+  if (!width) return
+  view.value = panView(drag.view, (-dx / width) * (drag.view.to - drag.view.from), Date.now())
+  range.value = null
+}
+const onPointerUp = (e) => {
+  if (!pointers.delete(e.pointerId)) return
+  if (drag?.moved || pinch) {
+    suppressClick = true
+    setTimeout(() => { suppressClick = false }, 0)
+    settle()
+  }
+  if (pointers.size < 2) pinch = null
+  if (pointers.size === 0) {
+    drag = null
+    dragging.value = false
+  }
+}
+const onClickCapture = (e) => {
+  if (!suppressClick) return
+  suppressClick = false
+  e.stopPropagation()
+  e.preventDefault()
+}
+const onKey = (e) => {
+  const actions = {
+    '+': () => zoomBy(0.5),
+    '=': () => zoomBy(0.5),
+    '-': () => zoomBy(2),
+    _: () => zoomBy(2),
+    ArrowLeft: () => panBy(-0.25),
+    ArrowRight: () => panBy(0.25),
+  }
+  const action = actions[e.key]
+  if (!action || e.ctrlKey || e.metaKey || e.altKey) return
+  e.preventDefault()
+  action()
+}
+
+const showTip = (e, lines) => {
+  if (!dragging.value) hover.value = { x: e.clientX, y: e.clientY, lines }
+}
+
+// What lies in the view: segments and windows overlapping it, markers in it.
+const overlaps = (from, to) => new Date(to).getTime() > start.value && new Date(from).getTime() < end.value
+const visible = (segments) => (segments || []).filter((s) => overlaps(s.from, s.to))
+const visibleMarkers = computed(() => (history.value?.markers || []).filter((m) => {
+  const t = new Date(m.at).getTime()
+  return t >= start.value && t <= end.value
+}))
 const pct = (t) => {
   const v = ((new Date(t).getTime() - start.value) / (end.value - start.value)) * 100
   return Math.min(100, Math.max(0, v))
@@ -260,7 +494,8 @@ const cloudLane = computed(() => history.value?.lanes.find((l) => l.key === 'clo
 const hasRemoved = computed(() => Boolean(cloudLane.value?.segments.some((s) => s.state === 'removed')))
 const laneLabel = (lane) => (lane.key === 'combined' ? 'Both agree?' : lane.label)
 
-const fmt = (t) => format(new Date(t), loadedRange.value === '24h' ? 'HH:mm' : 'MMM d, HH:mm')
+// Today's times without a date, any other day's with one.
+const fmt = (t) => format(new Date(t), isSameDay(new Date(t), new Date()) ? 'HH:mm' : 'MMM d, HH:mm')
 const duration = (from, to) => formatDistanceStrict(new Date(from), new Date(to))
 
 const segmentLines = (lane, seg) => {
@@ -278,6 +513,7 @@ const segmentLines = (lane, seg) => {
 const changeWindows = computed(() =>
   (history.value?.markers || []).filter((m) => m.kind === 'backup' && m.changed && m.changedSince)
 )
+const visibleChangeWindows = computed(() => changeWindows.value.filter((m) => overlaps(m.changedSince, m.at)))
 const changeWindowLines = (m) => [
   'Config changed on the device',
   `Some time between ${fmt(m.changedSince)} and ${fmt(m.at)}`,
@@ -285,6 +521,14 @@ const changeWindowLines = (m) => [
   ...(canCompare(m) ? ['Click to see what changed.'] : []),
 ]
 const fmtFull = (t) => format(new Date(t), 'MMM d, HH:mm')
+const windowText = computed(() => {
+  if (!view.value) return ''
+  const preset = HISTORY_RANGES.find((r) => r.value === range.value)
+  // Up to two days in hours ("24 hours", "36 hours"), then in days.
+  const length = formatDistanceStrict(0, viewSpan.value, { unit: viewSpan.value <= 2 * DAY_MS ? 'hour' : 'day' })
+  if (preset) return `Last ${length}`
+  return `${fmtFull(start.value)} – ${fmtFull(end.value)} (${length})`
+})
 
 // A change opens the Compare dialog with the backup that found it and the
 // success before it preselected. Backup contents are operator+ (they carry
@@ -328,21 +572,19 @@ const markerLines = (m) => {
 }
 
 const ticks = computed(() => {
-  if (!history.value) return []
+  if (!history.value || !(viewSpan.value > 0)) return []
   // Fewer labels on a phone's narrow track, or they overlap.
-  const count = xs.value ? 3 : 6
-  return Array.from({ length: count + 1 }, (_, i) => {
-    const t = start.value + ((end.value - start.value) * i) / count
-    return { t, pct: (i / count) * 100, label: fmt(t) }
-  })
+  return niceTicks(start.value, end.value, xs.value ? 3 : 6)
+    .map((tick) => ({ ...tick, pct: ((tick.t - start.value) / viewSpan.value) * 100 }))
 })
 
-// Time spent in each notable state in the window.
+// Time spent in each notable state in the time shown.
 const totals = computed(() => {
   if (!history.value) return []
+  const clipped = (s) => Math.max(0, Math.min(new Date(s.to).getTime(), end.value) - Math.max(new Date(s.from).getTime(), start.value))
   const sum = (lane, test) => (lane?.segments || [])
     .filter(test)
-    .reduce((ms, s) => ms + (new Date(s.to) - new Date(s.from)), 0)
+    .reduce((ms, s) => ms + clipped(s), 0)
   const human = (ms) => (ms ? formatDistanceStrict(0, ms) : 'none')
   const out = []
   const ping = history.value.lanes.find((l) => l.key === 'ping')
@@ -353,7 +595,7 @@ const totals = computed(() => {
     out.push({ label: `Ping only (${cloud} offline)`, value: human(sum(combined, (s) => s.reason === 'ping-only')), color: 'warning' })
     out.push({ label: `${cloud} only (no ping)`, value: human(sum(combined, (s) => s.reason === 'cloud-only')), color: 'warning' })
   }
-  const changes = changeWindows.value.length
+  const changes = visibleChangeWindows.value.length
   out.push({ label: 'Config changes found', value: String(changes), color: changes ? 'primary' : undefined })
   return out
 })
@@ -365,6 +607,19 @@ const totals = computed(() => {
 }
 .history-chart {
   position: relative;
+  cursor: grab;
+  /* vertical swipes still scroll the page; sideways drags and pinches are ours */
+  touch-action: pan-y;
+  user-select: none;
+  outline: none;
+}
+.history-chart.dragging {
+  cursor: grabbing;
+}
+.history-chart:focus-visible {
+  outline: 2px solid rgb(var(--v-theme-primary-text));
+  outline-offset: 4px;
+  border-radius: 4px;
 }
 .history-row,
 .history-axis,
@@ -410,10 +665,10 @@ const totals = computed(() => {
   color: rgba(var(--v-theme-on-surface), var(--v-medium-emphasis-opacity));
   white-space: nowrap;
 }
-.history-tick:first-child {
+.history-tick.edge-start {
   transform: none;
 }
-.history-tick:last-child {
+.history-tick.edge-end {
   transform: translateX(-100%);
 }
 .history-segment {

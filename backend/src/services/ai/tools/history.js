@@ -25,7 +25,7 @@ function newest(list, max) {
 defineTool({
   name: 'device_history',
   title: 'Device history',
-  description: 'A device\'s status over a window (24h, 7d or 30d): when NetHelper\'s ping and its cloud saw it online or '
+  description: 'A device\'s status over a window (4h, 24h, 7d or 30d): when NetHelper\'s ping and its cloud saw it online or '
     + 'offline, the combined status, availability, config backups (and which ones found a change) and restarts. '
     + '"unknown" means no state was recorded yet; it is never guessed.',
   dataClass: 'inventory',
@@ -34,7 +34,7 @@ defineTool({
     type: 'object',
     properties: {
       device: DEVICE_ARG,
-      range: { type: 'string', enum: ['24h', '7d', '30d'], default: '24h', description: 'The window, ending now (default 24h)' },
+      range: { type: 'string', enum: ['4h', '24h', '7d', '30d'], default: '24h', description: 'The window, ending now (default 24h)' },
     },
     required: ['device'],
   },

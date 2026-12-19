@@ -10,7 +10,7 @@ const mockPrisma = {
 jest.mock('../../src/config/database', () => ({ getPrisma: () => mockPrisma }));
 
 const {
-  getHistory, resolveWindow, buildSegments, combineSegments,
+  getHistory, resolveWindow, buildSegments, combineSegments, availability,
 } = require('../../src/services/device-history.service');
 
 const t = (hhmm) => new Date(`2026-10-22T${hhmm}:00Z`);
@@ -21,12 +21,21 @@ describe('resolveWindow', () => {
   const now = t('12:00');
   test('a range ends now', () => {
     expect(resolveWindow({ range: '7d' }, now)).toEqual({ from: new Date(now - 7 * 24 * 3600e3), to: now });
+    expect(resolveWindow({ range: '4h' }, now)).toEqual({ from: t('08:00'), to: now });
   });
   test('bad input is refused', () => {
     expect(() => resolveWindow({ range: '1y' }, now)).toThrow(/range must be/);
     expect(() => resolveWindow({ from: 'nope' }, now)).toThrow(/ISO/);
     expect(() => resolveWindow({ from: t('11:00').toISOString(), to: t('10:00').toISOString() }, now)).toThrow(/before/);
     expect(() => resolveWindow({ from: '2026-01-01T00:00:00Z', to: now.toISOString() }, now)).toThrow(/90 days/);
+  });
+});
+
+describe('availability', () => {
+  test('defaults to 24h, 7d and 30d (the 4 h view is the History tab\'s only)', async () => {
+    mockPrisma.deviceEvent.findMany.mockResolvedValue([]);
+    const result = (await availability(['d1'], undefined, t('12:00'))).get('d1');
+    expect(Object.keys(result)).toEqual(['24h', '7d', '30d']);
   });
 });
 

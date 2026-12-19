@@ -6,6 +6,7 @@ All notable changes to NetHelper. Versions follow [Semantic Versioning](https://
 
 ### Added
 - **More Devices filters, and several values per filter.** New filters: **Vendor**, which together with Device Type finds one vendor's access points; **Cloud** (managed directly, any cloud, or one integration by name); **Connection** (connected, failed, never tested, no credential); and **Monitoring** (ping turned off, always live-monitored). **Platform** now groups its choices by vendor and adds **Not set**, which covers cloud-managed APs and switches never classified. Every filter except Location can hold several values, any of which matches (e.g. Offline or Warning). Links carry them comma-separated (`?status=offline,warning`), and filters saved before this change still work. Location suggests every location set on a device, not only those on the current page.
+- **History tab: zoom and scroll, down to 4 hours.** A **4 h** preset joins 24 h, 7 days and 30 days, and the timeline now zooms (Ctrl + scroll, a trackpad or touch pinch, the zoom buttons, or + and −) from 4 hours to 90 days wide, and scrolls back in time (drag it, scroll sideways or Shift + scroll, the arrows, or the arrow keys). The axis labels round times, and the totals and the Config changes list count only the time shown. **Now** returns to the present. The `device_history` MCP tool also takes `4h`.
 
 ### Fixed
 - **Export CSV → All** on the Devices page exported watched devices along with the network gear the table lists. It now exports the same devices the table shows.
