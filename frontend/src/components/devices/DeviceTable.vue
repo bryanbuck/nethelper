@@ -1233,12 +1233,13 @@ const exportRows = async (rows, label) => {
 const exportToCsv = async () => {
   exporting.value = true
   try {
-    // itemsPerPage -1 = no limit: every row matching the search and filters
+    // itemsPerPage -1 = no limit: every row matching the search and filters.
+    // Network gear only, like the table (watched devices have their own list).
     const { data } = await deviceService.getDevicesWithPagination({
       itemsPerPage: -1,
       sortBy: view.value.sortBy,
       search: view.value.search,
-      filters: filters.value
+      filters: { ...filters.value, class: 'network' }
     })
     await exportRows(data, 'all')
   } catch (err) {
