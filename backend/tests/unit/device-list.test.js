@@ -106,7 +106,7 @@ describe('deviceService.getDevices', () => {
   test('a page returns the filtered total and a fleet-wide summary', async () => {
     mockPrisma.device.count.mockImplementation(async (args = {}) => {
       if (args.where === undefined) return 40;
-      if (args.where.type === 'switch') return 12;
+      if (JSON.stringify(args.where) === JSON.stringify({ AND: [{ type: { in: ['switch'] } }] })) return 12;
       if (JSON.stringify(args.where) === JSON.stringify(statusWhere('online'))) return 30;
       if (JSON.stringify(args.where) === JSON.stringify(statusWhere('offline'))) return 7;
       if (JSON.stringify(args.where) === JSON.stringify(statusWhere('warning'))) return 3;
@@ -123,7 +123,7 @@ describe('deviceService.getDevices', () => {
   test('search also matches model, location and MAC', async () => {
     await deviceService.getDevices({ search: '6200' });
 
-    const fields = mockPrisma.device.findMany.mock.calls[0][0].where.AND[0].OR.map((c) => Object.keys(c)[0]);
+    const fields = mockPrisma.device.findMany.mock.calls[0][0].where.AND[0].AND[0].OR.map((c) => Object.keys(c)[0]);
     expect(fields).toEqual(expect.arrayContaining(['name', 'serial', 'ipAddress', 'model', 'location', 'macAddress']));
   });
 });
@@ -145,5 +145,18 @@ describe('deviceService.findSameIpDevices', () => {
   test('a device without an IP has none, without a query', async () => {
     expect(await deviceService.findSameIpDevices({ id: 'd1', ipAddress: null })).toEqual([]);
     expect(mockPrisma.device.findMany).not.toHaveBeenCalled();
+  });
+});
+
+describe('deviceService.getLocations', () => {
+  beforeEach(() => jest.clearAllMocks());
+
+  test('distinct, trimmed, sorted, scoped to the class', async () => {
+    mockPrisma.device.findMany.mockResolvedValue([{ location: 'Lab ' }, { location: 'Bldg 1' }, { location: 'Lab' }, { location: '  ' }]);
+
+    expect(await deviceService.getLocations('network')).toEqual(['Bldg 1', 'Lab']);
+    const args = mockPrisma.device.findMany.mock.calls[0][0];
+    expect(args.where).toEqual({ type: { not: 'endpoint' }, location: { not: null } });
+    expect(args.distinct).toEqual(['location']);
   });
 });

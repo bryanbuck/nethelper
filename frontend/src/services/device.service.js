@@ -51,6 +51,16 @@ class DeviceService {
     }
   }
 
+  /** Every location set on a device of this class ('network' | 'watched'), sorted. */
+  async getLocations(deviceClass) {
+    try {
+      const response = await api.get('/devices/locations', { params: deviceClass ? { class: deviceClass } : {} })
+      return response.data.data || []
+    } catch (error) {
+      throw handleApiError(error, 'loading device locations')
+    }
+  }
+
   /** Groups of devices that look like the same hardware: [{ key, reason, devices }]. */
   async getDuplicates() {
     try {
@@ -216,10 +226,15 @@ class DeviceService {
 
     try {
       // itemsPerPage -1 is the table's "All": no limit means every row
+      // A list filter's values go comma-separated (?status=offline,warning);
+      // unset filters stay off the URL
+      const filterParams = Object.fromEntries(Object.entries(filters)
+        .filter(([, value]) => (Array.isArray(value) ? value.length : value))
+        .map(([key, value]) => [key, Array.isArray(value) ? value.join(',') : value]))
       const params = {
         ...(itemsPerPage > 0 && { page, limit: itemsPerPage }),
         search,
-        ...filters
+        ...filterParams
       }
 
       if (sortBy.length > 0) {

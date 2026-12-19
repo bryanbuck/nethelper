@@ -21,6 +21,9 @@ router.get('/', validateQuery.deviceList, deviceController.getDevices);
 // Create new device
 router.post('/', authorize('admin', 'operator'), validateDevice.create, deviceController.createDevice);
 
+// Every location set on a device (the Devices table's Location filter suggestions)
+router.get('/locations', validateQuery.deviceLocations, deviceController.getLocations);
+
 // Likely duplicate devices, and merging them into one
 router.get('/duplicates', deviceController.getDuplicates);
 // Asks the cloud and/or device for the real serial and MAC; changes nothing.

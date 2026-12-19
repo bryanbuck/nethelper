@@ -6,19 +6,30 @@
  */
 const { getPrisma } = require('../config/database');
 const {
-  FILTER_KEYS, SORT_KEYS, MAX_SAVED_FILTERS, MAX_NAME_LENGTH, MAX_VALUE_LENGTH,
+  LIST_FILTER_KEYS, TEXT_FILTER_KEYS, SORT_KEYS, MAX_SAVED_FILTERS, MAX_NAME_LENGTH, MAX_VALUE_LENGTH,
 } = require('../constants/device-view');
+const { filterValues, invalidValues } = require('../utils/device-filters');
 
 const httpError = (status, message) => Object.assign(new Error(message), { statusCode: status });
 
 const cleanString = (value) => (typeof value === 'string' ? value.trim().slice(0, MAX_VALUE_LENGTH) : '');
 
-/** Keeps only what the Devices table understands; anything else is dropped. */
+/**
+ * Keeps only what the Devices table understands; anything else is dropped.
+ * A list filter is stored as an array; a string from an older save (one
+ * value, or comma-separated) reads the same.
+ */
 function normalizeView(view) {
   const source = view && typeof view === 'object' && !Array.isArray(view) ? view : {};
   const rawFilters = source.filters && typeof source.filters === 'object' ? source.filters : {};
   const filters = {};
-  for (const key of FILTER_KEYS) {
+  for (const key of LIST_FILTER_KEYS) {
+    const values = filterValues(rawFilters[key]);
+    const bad = invalidValues(key, values);
+    const kept = values.filter((v) => !bad.includes(v));
+    if (kept.length) filters[key] = kept;
+  }
+  for (const key of TEXT_FILTER_KEYS) {
     const value = cleanString(rawFilters[key]);
     if (value) filters[key] = value;
   }

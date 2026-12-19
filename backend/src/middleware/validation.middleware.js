@@ -1,5 +1,7 @@
 const { body, param, query, validationResult } = require('express-validator');
 const { VENDORS, PLATFORMS } = require('../constants/vendors');
+const { LIST_FILTER_KEYS } = require('../constants/device-view');
+const { filterValues, invalidValues } = require('../utils/device-filters');
 const { ALERT_RULES, SEVERITIES, MAX_SETTLE_SECONDS } = require('../constants/alert-rules');
 const { ACTIVITY_CATEGORIES } = require('../constants/activity');
 
@@ -216,6 +218,18 @@ const validateQuery = {
     query('sortOrder').optional().isIn(['asc', 'desc']),
     query('class').optional().isIn(DEVICE_CLASSES).withMessage('class must be network or watched'),
     query('category').optional().isIn(WATCHED_CATEGORIES).withMessage('Invalid category'),
+    // The view's list filters: comma-separated values, each from the filter's set
+    ...LIST_FILTER_KEYS.map((key) => query(key).optional().custom((raw) => {
+      const bad = invalidValues(key, filterValues(raw));
+      if (bad.length) throw new Error(`Invalid ${key}: ${bad.join(', ')}`);
+      return true;
+    })),
+    query('location').optional().isString().isLength({ max: 200 }),
+    handleValidationErrors,
+  ],
+
+  deviceLocations: [
+    query('class').optional().isIn(DEVICE_CLASSES).withMessage('class must be network or watched'),
     handleValidationErrors,
   ],
 

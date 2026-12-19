@@ -3,6 +3,7 @@ const { normalizeSerial, normalizeMac } = require('../utils/device-key');
 const { effectiveStatus, statusWhere } = require('../utils/device-status');
 const { localPollAvailability, imagePollAvailability } = require('../utils/transport-router');
 const { isNetworkGear } = require('../utils/device-platform');
+const { classWhere, deviceListWhere } = require('../utils/device-filters');
 const { WATCHED_TYPE, WATCHED_CATEGORIES, WATCHED_OFFLINE_RULE } = require('../constants/watched-devices');
 const CloudProviderFactory = require('./cloud-providers/cloud-provider-factory');
 const { ENV_ARUBA_INTEGRATION_ID } = require('./cloud-providers/cloud-provider-factory');
@@ -23,13 +24,6 @@ const EDITABLE_FIELDS = [
   'serial', 'managementMode', 'cloudIntegrationId', 'apiCredentialId',
   'category', 'alertWhenOffline', 'alertDelaySeconds', 'sshClientReads', 'sshConfigBackup', 'pingEnabled',
 ];
-
-/** The Devices list `class` filter as a where clause: network gear, or watched devices. */
-function classWhere(deviceClass) {
-  if (deviceClass === 'watched') return { type: WATCHED_TYPE };
-  if (deviceClass === 'network') return { type: { not: WATCHED_TYPE } };
-  return {};
-}
 
 /**
  * The columns a watched device (type endpoint) must and must not carry,
@@ -120,53 +114,14 @@ class DeviceService {
    * array). With it, returns one page: { devices, total, summary }, where
    * total counts the matching rows and summary counts the fleet by effective
    * status. filters.class ('network' | 'watched') keeps network gear or
-   * watched devices only; the summary then counts that class.
+   * watched devices only; the summary then counts that class. The other
+   * filters are utils/device-filters.js deviceListWhere()'s.
    */
   async getDevices(filters = {}, options = {}) {
     try {
       const prisma = getPrisma();
-      const { type, status, location, search, platform, credential, group, category } = filters;
-
-      const where = { ...classWhere(filters.class) };
-
-      // Within a class the type filter is ANDed, so it narrows and can't widen it
-      if (type && where.type) where.AND = [{ type }];
-      else if (type) where.type = type;
-      if (category) where.category = category;
-      if (platform) where.platform = platform;
-      // credential: 'none' | 'any' | an ApiCredential id
-      if (credential === 'none') where.apiCredentialId = null;
-      else if (credential === 'any') where.apiCredentialId = { not: null };
-      else if (credential) where.apiCredentialId = credential;
-      // group: 'none' | a DeviceGroup id
-      if (group === 'none') where.deviceGroups = { none: {} };
-      else if (group) where.deviceGroups = { some: { id: group } };
-      // The same status the list shows (ping first, then the cloud; see utils/device-status.js)
-      if (status) where.OR = statusWhere(status).OR;
-      if (location) where.location = { contains: location, mode: 'insensitive' };
-
-      if (search) {
-        const searchConditions = [
-          { name: { contains: search, mode: 'insensitive' } },
-          { serial: { contains: search, mode: 'insensitive' } },
-          { ipAddress: { contains: search, mode: 'insensitive' } },
-          { model: { contains: search, mode: 'insensitive' } },
-          { location: { contains: search, mode: 'insensitive' } },
-          { macAddress: { contains: search, mode: 'insensitive' } },
-        ];
-
-        if (where.OR) {
-          // If we already have OR conditions from status filter, combine with AND
-          where.AND = [
-            ...(where.AND || []),
-            { OR: where.OR },
-            { OR: searchConditions }
-          ];
-          delete where.OR;
-        } else {
-          where.OR = searchConditions;
-        }
-      }
+      // Each filter may hold several values (any matches); filters are ANDed (utils/device-filters.js)
+      const where = deviceListWhere(filters);
 
       const { page, limit, sortBy, sortOrder } = options;
       const paged = Number.isInteger(limit) && limit > 0;
@@ -320,6 +275,18 @@ class DeviceService {
     const count = (status) => (whereOf(status) ? prisma.device.count({ where: whereOf(status) }) : prisma.device.count());
     const [total, online, offline, warning] = await Promise.all([count(), count('online'), count('offline'), count('warning')]);
     return { total, online, offline, warning };
+  }
+
+  /** Every distinct non-empty location (one class's when given), sorted. */
+  async getLocations(deviceClass) {
+    const rows = await getPrisma().device.findMany({
+      where: { ...classWhere(deviceClass), location: { not: null } },
+      select: { location: true },
+      distinct: ['location'],
+      take: 1000,
+    });
+    const names = rows.map((r) => r.location?.trim()).filter(Boolean);
+    return [...new Set(names)].sort((a, b) => a.localeCompare(b));
   }
 
   async getDevice(deviceId) {

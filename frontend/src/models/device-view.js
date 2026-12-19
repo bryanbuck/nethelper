@@ -6,12 +6,38 @@
  * a bare /devices opens where the user left off. A saved filter (server-side,
  * per user) holds the filters, search and sort, never the page or page size.
  *
- * FILTER_KEYS and SORT_KEYS mirror backend/src/constants/device-view.js
+ * Every filter but location takes several values (any of them matches): in
+ * the view a list filter is null or a non-empty array, in the URL the values
+ * are comma-separated (?status=offline,warning). Location is one substring.
+ *
+ * The key and value lists mirror backend/src/constants/device-view.js
  * (parity-tested).
  */
-export const FILTER_KEYS = ['status', 'type', 'location', 'platform', 'credential', 'group']
+import { DeviceType } from './Device'
+import { VendorInfo, PlatformInfo } from './vendors'
+
+export const FILTER_KEYS = [
+  'status', 'type', 'vendor', 'platform', 'cloud', 'connection', 'monitoring', 'location', 'credential', 'group'
+]
+export const TEXT_FILTER_KEYS = ['location']
+export const LIST_FILTER_KEYS = FILTER_KEYS.filter((k) => !TEXT_FILTER_KEYS.includes(k))
 export const SORT_KEYS = ['name', 'type', 'managementMode', 'ipAddress', 'location', 'cloudStatus', 'lastSeen', 'status']
 export const STATUSES = ['online', 'offline', 'warning', 'maintenance']
+export const CONNECTION_VALUES = ['connected', 'failed', 'untested', 'no-credential']
+export const MONITORING_VALUES = ['ping-off', 'live']
+export const NO_VALUE = 'none'
+export const ANY_VALUE = 'any'
+const MAX_FILTER_VALUES = 50
+
+// Fixed value sets; the other list filters hold ids beside 'none'/'any'
+const ALLOWED_VALUES = {
+  status: STATUSES,
+  type: Object.values(DeviceType),
+  vendor: Object.keys(VendorInfo),
+  platform: [...Object.keys(PlatformInfo), NO_VALUE],
+  connection: CONNECTION_VALUES,
+  monitoring: MONITORING_VALUES
+}
 // The table's page-size choices (Vuetify's defaults); -1 is "All"
 export const PAGE_SIZES = [10, 25, 50, 100, -1]
 export const DEFAULT_PAGE_SIZE = 10
@@ -37,17 +63,32 @@ export const defaultView = () => ({
 
 const cleanString = (value) => (typeof value === 'string' ? value.trim().slice(0, MAX_VALUE_LENGTH) : '')
 
+/**
+ * A list filter's values from a string (one value or comma-separated), an
+ * array of them, or nothing: trimmed, de-duplicated, outside the filter's
+ * fixed set dropped. null when none are left.
+ */
+export function filterValues(key, raw) {
+  const allowed = ALLOWED_VALUES[key]
+  const values = (Array.isArray(raw) ? raw : [raw])
+    .filter((v) => typeof v === 'string')
+    .flatMap((v) => v.split(','))
+    .map(cleanString)
+    .filter((v) => v && (!allowed || allowed.includes(v)))
+  const unique = [...new Set(values)].slice(0, MAX_FILTER_VALUES)
+  return unique.length ? unique : null
+}
+
 function cleanFilters(raw) {
   const source = raw && typeof raw === 'object' ? raw : {}
   const filters = emptyFilters()
-  for (const key of FILTER_KEYS) {
-    const value = cleanString(source[key])
-    if (!value) continue
-    if (key === 'status' && !STATUSES.includes(value)) continue
-    filters[key] = value
-  }
+  for (const key of LIST_FILTER_KEYS) filters[key] = filterValues(key, source[key])
+  for (const key of TEXT_FILTER_KEYS) filters[key] = cleanString(source[key]) || null
   return filters
 }
+
+/** Does the view's filter `key` hold `value`? */
+export const filterHas = (filters, key, value) => Array.isArray(filters?.[key]) && filters[key].includes(value)
 
 function cleanSort(raw) {
   const sort = Array.isArray(raw) ? raw[0] : null
@@ -82,7 +123,8 @@ export function normalizeView(raw) {
 export function viewToQuery(view) {
   const v = normalizeView(view)
   const query = {}
-  for (const key of FILTER_KEYS) if (v.filters[key]) query[key] = v.filters[key]
+  for (const key of LIST_FILTER_KEYS) if (v.filters[key]) query[key] = v.filters[key].join(',')
+  for (const key of TEXT_FILTER_KEYS) if (v.filters[key]) query[key] = v.filters[key]
   if (v.search) query[SEARCH_PARAM] = v.search
   if (v.sortBy.length) query[SORT_PARAM] = `${v.sortBy[0].key}:${v.sortBy[0].order}`
   if (v.page > 1) query[PAGE_PARAM] = String(v.page)
@@ -92,9 +134,13 @@ export function viewToQuery(view) {
 
 const firstString = (value) => (Array.isArray(value) ? value[0] : value)
 
-/** The view a URL query describes; anything invalid falls back to the default. */
+/**
+ * The view a URL query describes; anything invalid falls back to the default.
+ * A repeated list filter param adds its values; other repeated params take
+ * the first.
+ */
 export function viewFromQuery(query = {}) {
-  const get = (key) => firstString(query[key])
+  const get = (key) => (LIST_FILTER_KEYS.includes(key) ? query[key] : firstString(query[key]))
   const [sortKey, sortOrder] = String(get(SORT_PARAM) || '').split(':')
   const per = get(PAGE_SIZE_PARAM)
   return normalizeView({
@@ -113,8 +159,18 @@ export const hasViewQuery = (query = {}) => VIEW_QUERY_KEYS.some((k) => query[k]
 export const otherQuery = (query = {}) =>
   Object.fromEntries(Object.entries(query).filter(([k]) => !VIEW_QUERY_KEYS.includes(k)))
 
-/** Same view, as the URL would say it (normalization included). */
-export const sameView = (a, b) => JSON.stringify(viewToQuery(a)) === JSON.stringify(viewToQuery(b))
+// Values in a canonical order, for comparisons only (the view keeps the order picked)
+const sortedValues = (filters) => Object.fromEntries(Object.entries(filters)
+  .map(([k, value]) => [k, Array.isArray(value) ? [...value].sort() : value]))
+
+/** Same view, as the URL would say it (normalization included; value order doesn't matter). */
+export const sameView = (a, b) => {
+  const canonical = (v) => {
+    const n = normalizeView(v)
+    return JSON.stringify(viewToQuery({ ...n, filters: sortedValues(n.filters) }))
+  }
+  return canonical(a) === canonical(b)
+}
 
 /** What a saved filter holds: filters (set ones only), search and sort. */
 export function savedPart(view) {
@@ -126,8 +182,14 @@ export function savedPart(view) {
   }
 }
 
-/** Same filters, search and sort (page and page size don't matter). */
-export const sameFilterSet = (a, b) => JSON.stringify(savedPart(a)) === JSON.stringify(savedPart(b))
+/** Same filters, search and sort (page and page size, and value order, don't matter). */
+export const sameFilterSet = (a, b) => {
+  const canonical = (v) => {
+    const part = savedPart(v)
+    return JSON.stringify({ ...part, filters: sortedValues(part.filters) })
+  }
+  return canonical(a) === canonical(b)
+}
 
 /** Any filter or search set? (Sort alone doesn't make a list "filtered".) */
 export function isFiltered(view) {

@@ -181,82 +181,43 @@
       <v-expand-transition>
         <div v-if="shownFilterKeys.length">
           <div class="filter-bar d-flex flex-wrap align-center ga-2 px-4 py-2">
-            <v-select
-              v-if="shownFilterKeys.includes('status')"
-              v-model:menu="filterMenus.status"
-              :model-value="filters.status"
-              label="Status"
-              :items="statusOptions"
-              v-bind="filterFieldProps"
-              @update:model-value="setFilter('status', $event)"
-            >
-              <template #selection="{ item }">
-                <v-chip :color="getStatusColor(item.value)" size="x-small">
-                  {{ item.title }}
-                </v-chip>
-              </template>
-              <template #item="{ props, item }">
-                <v-list-item v-bind="props">
-                  <template #prepend>
-                    <v-chip :color="getStatusColor(item.value)" size="small">
+            <template v-for="f in shownFilterDefs" :key="f.key">
+              <v-combobox
+                v-if="f.key === 'location'"
+                :ref="setLocationField"
+                v-model:menu="filterMenus.location"
+                :model-value="filters.location"
+                label="Location"
+                :items="locationOptions"
+                v-bind="filterFieldProps"
+                @update:model-value="setFilter('location', $event)"
+                @update:focused="onLocationFocus"
+              />
+
+              <!-- A list filter: any of the picked values matches -->
+              <v-select
+                v-else
+                v-model:menu="filterMenus[f.key]"
+                :model-value="filters[f.key] || []"
+                :label="f.label"
+                :items="filterOptions[f.key]"
+                multiple
+                v-bind="filterFieldProps"
+                @update:model-value="setFilter(f.key, $event)"
+              >
+                <template #selection="{ item, index }">
+                  <template v-if="index === 0">
+                    <v-chip v-if="f.key === 'status'" :color="getStatusColor(item.value)" size="x-small">
                       {{ item.title }}
                     </v-chip>
+                    <span v-else class="text-truncate filter-first-value">{{ item.title }}</span>
                   </template>
-                </v-list-item>
-              </template>
-            </v-select>
-
-            <v-select
-              v-if="shownFilterKeys.includes('type')"
-              v-model:menu="filterMenus.type"
-              :model-value="filters.type"
-              label="Device Type"
-              :items="typeOptions"
-              v-bind="filterFieldProps"
-              @update:model-value="setFilter('type', $event)"
-            />
-
-            <v-combobox
-              v-if="shownFilterKeys.includes('location')"
-              ref="locationField"
-              v-model:menu="filterMenus.location"
-              :model-value="filters.location"
-              label="Location"
-              :items="locationOptions"
-              v-bind="filterFieldProps"
-              @update:model-value="setFilter('location', $event)"
-              @update:focused="onLocationFocus"
-            />
-
-            <v-select
-              v-if="shownFilterKeys.includes('platform')"
-              v-model:menu="filterMenus.platform"
-              :model-value="filters.platform"
-              label="Platform"
-              :items="platformFilterOptions"
-              v-bind="filterFieldProps"
-              @update:model-value="setFilter('platform', $event)"
-            />
-
-            <v-select
-              v-if="shownFilterKeys.includes('credential')"
-              v-model:menu="filterMenus.credential"
-              :model-value="filters.credential"
-              label="Credential"
-              :items="credentialFilterOptions"
-              v-bind="filterFieldProps"
-              @update:model-value="setFilter('credential', $event)"
-            />
-
-            <v-select
-              v-if="shownFilterKeys.includes('group')"
-              v-model:menu="filterMenus.group"
-              :model-value="filters.group"
-              label="Group"
-              :items="groupFilterOptions"
-              v-bind="filterFieldProps"
-              @update:model-value="setFilter('group', $event)"
-            />
+                  <span v-else-if="index === 1" class="text-caption text-medium-emphasis ml-1">
+                    +{{ filters[f.key].length - 1 }}
+                  </span>
+                </template>
+              </v-select>
+            </template>
 
             <v-menu v-if="addableFilters.length">
               <template #activator="{ props }">
@@ -701,7 +662,7 @@ import ActionButton from '@/components/common/ActionButton.vue'
 import DeviceSavedFiltersMenu from './DeviceSavedFiltersMenu.vue'
 import { useSavedFiltersStore } from '@/stores/savedFilters'
 import {
-  FILTER_KEYS, emptyFilters, normalizeView, viewToQuery, sameView
+  FILTER_KEYS, CONNECTION_VALUES, NO_VALUE, ANY_VALUE, emptyFilters, normalizeView, viewToQuery, sameView
 } from '@/models/device-view'
 
 const router = useRouter()
@@ -825,31 +786,83 @@ const statusOptions = [
 
 const typeOptions = Object.entries(DeviceTypeInfo).map(([value, info]) => ({ title: info.label, value }))
 
-const platformFilterOptions = platformOptions()
+// Vendor: with Device Type, the way to pick out one vendor's APs (cloud APs
+// have no platform: NetHelper never talks to their OS directly)
+const vendorOptions = Object.entries(VendorInfo).map(([value, info]) => ({ title: info.label, value }))
 
-// Credential filter: 'none' / 'any' or a specific credential. "No credential"
+// Platform: grouped by vendor, plus "Not set" (APs, and switches never classified)
+const platformFilterOptions = [
+  ...Object.entries(VendorInfo).flatMap(([vendor, info]) => {
+    const platforms = platformOptions(vendor)
+    return platforms.length ? [{ type: 'subheader', title: info.label }, ...platforms] : []
+  }),
+  { type: 'divider' },
+  { title: 'Not set', value: NO_VALUE }
+]
+
+// Credential filter: 'none' / 'any' or specific credentials. "No credential"
 // plus a platform, then select-all, is the quick way to link a fleet.
 const settingsStore = useSettingsStore()
 const credentialFilterOptions = computed(() => [
-  { title: 'No credential', value: 'none' },
-  { title: 'Any credential', value: 'any' },
+  { title: 'No credential', value: NO_VALUE },
+  { title: 'Any credential', value: ANY_VALUE },
   ...(settingsStore.apiCredentials || []).map((c) => ({ title: c.name, value: c.id }))
 ])
 
-// Group filter: devices in no group, or in one group
+// Cloud: managed directly, any cloud, or one integration by name
+const cloudIntegrationTitle = (i) => `${cloudProviderLabel(i.provider)}: ${i.name}`
+const cloudFilterOptions = computed(() => [
+  { title: 'Managed directly', value: NO_VALUE },
+  { title: 'Any cloud', value: ANY_VALUE },
+  ...[...(settingsStore.cloudIntegrations || [])]
+    .sort((a, b) => cloudIntegrationTitle(a).localeCompare(cloudIntegrationTitle(b)))
+    .map((i) => ({ title: cloudIntegrationTitle(i), value: i.id }))
+])
+
+const integrationsLoaded = ref(false)
+
+// Connection: the API status column (last connection test or direct session)
+const connectionFilterOptions = CONNECTION_VALUES.map((value) => ({
+  value,
+  title: { connected: 'Connected', failed: 'Failed', untested: 'Never tested', 'no-credential': 'No credential' }[value]
+}))
+
+const monitoringFilterOptions = [
+  { title: 'Ping turned off', value: 'ping-off' },
+  { title: 'Always live-monitored', value: 'live' }
+]
+
+// Group filter: devices in no group, or in some groups
 const groupsStore = useGroupsStore()
 const groupFilterOptions = computed(() => [
-  { title: 'No group', value: 'none' },
+  { title: 'No group', value: NO_VALUE },
   ...groupsStore.sorted.map((g) => ({ title: g.name, value: g.id }))
 ])
 
-// Locations seen on loaded rows (the backend matches "contains", so a typed
-// value works too). Remembered across loads so filtering doesn't shrink the list.
-const knownLocations = ref(new Set())
-watch(() => devicesStore.devices, (rows) => {
-  for (const d of rows || []) if (d.location) knownLocations.value.add(d.location)
-}, { immediate: true })
-const locationOptions = computed(() => [...knownLocations.value].sort((a, b) => a.localeCompare(b)))
+const filterOptions = computed(() => ({
+  status: statusOptions,
+  type: typeOptions,
+  vendor: vendorOptions,
+  platform: platformFilterOptions,
+  cloud: cloudFilterOptions.value,
+  connection: connectionFilterOptions,
+  monitoring: monitoringFilterOptions,
+  credential: credentialFilterOptions.value,
+  group: groupFilterOptions.value
+}))
+
+// Every location set on network gear (the backend matches "contains", so a
+// typed value works too). Reloaded after each table load: cheap, and a
+// device edited elsewhere shows up.
+const knownLocations = ref([])
+const loadLocations = async () => {
+  try {
+    knownLocations.value = await deviceService.getLocations('network')
+  } catch {
+    // Suggestions only: a typed location still filters
+  }
+}
+const locationOptions = computed(() => knownLocations.value)
 
 // Computed properties
 // Filters only: the search box is separate (it has its own clear)
@@ -868,6 +881,7 @@ const loadItems = async () => {
   // A remembered page past the end (devices removed since, or a stale link):
   // go to the last page that has rows. Vuetify clamps only when the total
   // changes while the table is up, not on the first load.
+  loadLocations()
   const total = devicesStore.pagination.total
   if (!devicesStore.error && page > 1 && itemsPerPage > 0 && !devicesStore.devices.length && total > 0) {
     updateView({ page: Math.ceil(total / itemsPerPage) })
@@ -891,10 +905,13 @@ const commitSearch = () => {
   updateView({ search: searchInput.value || '', page: 1 })
 }
 
+// A list filter takes an array (empty = off), location a string
 const setFilter = (key, value) => {
-  // Location is typed into: it stays while focused, even emptied
-  if (key !== 'location') dropPending(key)
-  updateView({ filters: { ...filters.value, [key]: value || null }, page: 1 })
+  const empty = Array.isArray(value) ? !value.length : !value
+  // Location is typed into: it stays while focused, even emptied. A list
+  // filter's menu stays open while values are picked, so it stays too.
+  if (key !== 'location' && !filterMenus[key]) dropPending(key)
+  updateView({ filters: { ...filters.value, [key]: empty ? null : value }, page: 1 })
 }
 
 // The toolbar's Clear: filters only; the search, sort and page size stay.
@@ -917,8 +934,12 @@ const clearAll = () => {
 const FILTER_DEFS = [
   { key: 'status', label: 'Status', icon: 'mdi-circle-slice-8' },
   { key: 'type', label: 'Device Type', icon: 'mdi-shape-outline' },
-  { key: 'location', label: 'Location', icon: 'mdi-map-marker-outline' },
+  { key: 'vendor', label: 'Vendor', icon: 'mdi-domain' },
   { key: 'platform', label: 'Platform', icon: 'mdi-chip' },
+  { key: 'cloud', label: 'Cloud', icon: 'mdi-cloud-outline' },
+  { key: 'connection', label: 'Connection', icon: 'mdi-lan-connect' },
+  { key: 'monitoring', label: 'Monitoring', icon: 'mdi-pulse' },
+  { key: 'location', label: 'Location', icon: 'mdi-map-marker-outline' },
   { key: 'credential', label: 'Credential', icon: 'mdi-key-outline' },
   { key: 'group', label: 'Group', icon: 'mdi-folder-outline' }
 ]
@@ -927,6 +948,7 @@ const filterMenus = reactive(Object.fromEntries(FILTER_KEYS.map((k) => [k, false
 const shownFilterKeys = computed(() =>
   FILTER_DEFS.map((f) => f.key).filter((k) => filters.value[k] || pendingFilters.value.includes(k))
 )
+const shownFilterDefs = computed(() => FILTER_DEFS.filter((f) => shownFilterKeys.value.includes(f.key)))
 const addableFilters = computed(() => FILTER_DEFS.filter((f) => !shownFilterKeys.value.includes(f.key)))
 const filterFieldProps = {
   variant: 'outlined',
@@ -942,6 +964,7 @@ const dropPending = (key) => {
 
 // Adds the field, focuses it and opens its list, so picking a filter is two clicks
 const locationField = ref(null)
+const setLocationField = (el) => { locationField.value = el }
 const addFilter = async (key) => {
   if (!pendingFilters.value.includes(key)) pendingFilters.value = [...pendingFilters.value, key]
   await nextTick()
@@ -969,17 +992,21 @@ const currentSaved = computed(() => savedFiltersStore.matching(view.value))
 const applySaved = (saved) => {
   const next = normalizeView({ ...saved, page: 1, itemsPerPage: view.value.itemsPerPage })
   const dropped = []
-  const group = next.filters.group
-  if (group && group !== 'none' && groupsStore.loaded && !groupsStore.byId.has(group)) {
-    next.filters.group = null
-    dropped.push('its group was deleted')
+  // Ids a saved filter names that are gone: dropped one by one (the
+  // sentinels stay); the filter goes if nothing is left
+  const dropGone = (key, exists, what) => {
+    const values = next.filters[key]
+    if (!values) return
+    const kept = values.filter((v) => v === NO_VALUE || v === ANY_VALUE || exists(v))
+    if (kept.length === values.length) return
+    next.filters[key] = kept.length ? kept : null
+    dropped.push(`${values.length - kept.length > 1 ? `${values.length - kept.length} ${what}s were` : `a ${what} was`} deleted`)
   }
-  const credential = next.filters.credential
+  if (groupsStore.loaded) dropGone('group', (id) => groupsStore.byId.has(id), 'group')
   const credentials = settingsStore.apiCredentials || []
-  if (credential && !['none', 'any'].includes(credential) && canEdit.value && credentials.length &&
-      !credentials.some((c) => c.id === credential)) {
-    next.filters.credential = null
-    dropped.push('its credential was deleted')
+  if (canEdit.value && credentials.length) dropGone('credential', (id) => credentials.some((c) => c.id === id), 'credential')
+  if (integrationsLoaded.value) {
+    dropGone('cloud', (id) => settingsStore.cloudIntegrations.some((i) => i.id === id), 'cloud integration')
   }
   if (dropped.length) {
     notifications.showWarning(`Part of the saved filter no longer applies (${dropped.join(', ')}); showing the rest.`)
@@ -988,25 +1015,30 @@ const applySaved = (saved) => {
   updateView(next)
 }
 
-// A saved view in words, for the saved-filters menu
-const optionTitle = (options, value) => options.find((o) => o.value === value)?.title || value
+// A saved view in words, for the saved-filters menu. An id that is gone is
+// named as such ('deleted'), or '…' while its list hasn't loaded.
 const describeView = (saved) => {
   const v = normalizeView(saved)
   const parts = []
-  if (v.filters.status) parts.push(optionTitle(statusOptions, v.filters.status))
-  if (v.filters.type) parts.push(optionTitle(typeOptions, v.filters.type))
-  if (v.filters.platform) parts.push(optionTitle(platformFilterOptions, v.filters.platform))
+  const titles = (key, { prefix, loaded = true } = {}) => {
+    const values = v.filters[key]
+    if (!values) return
+    const names = values.map((value) => {
+      const match = filterOptions.value[key].find((o) => o.value === value)
+      return match ? match.title : (loaded ? 'deleted' : '…')
+    })
+    parts.push(prefix ? `${prefix}: ${names.join(' or ')}` : names.join(' or '))
+  }
+  titles('status')
+  titles('type')
+  titles('vendor')
+  titles('platform', { prefix: 'Platform' })
+  titles('cloud', { prefix: 'Cloud', loaded: integrationsLoaded.value })
+  titles('connection', { prefix: 'Connection' })
+  titles('monitoring')
   if (v.filters.location) parts.push(`Location: ${v.filters.location}`)
-  // A group or credential that is gone is named as such, not by its id
-  const named = (options, value, loaded) => {
-    const match = options.find((o) => o.value === value)
-    return match ? match.title : (loaded ? 'deleted' : '…')
-  }
-  if (v.filters.group) parts.push(`Group: ${named(groupFilterOptions.value, v.filters.group, groupsStore.loaded)}`)
-  if (v.filters.credential) {
-    const loaded = canEdit.value && (settingsStore.apiCredentials || []).length > 0
-    parts.push(`Credential: ${named(credentialFilterOptions.value, v.filters.credential, loaded)}`)
-  }
+  titles('group', { prefix: 'Group', loaded: groupsStore.loaded })
+  titles('credential', { prefix: 'Credential', loaded: canEdit.value && (settingsStore.apiCredentials || []).length > 0 })
   if (v.search) parts.push(`“${v.search}”`)
   if (v.sortBy.length) {
     const header = headers.find((h) => h.key === v.sortBy[0].key)
@@ -1356,6 +1388,10 @@ onMounted(() => {
     settingsStore.fetchApiCredentials().catch(() => {})
   }
   groupsStore.ensureGroups().catch(() => {})
+  // The Cloud filter's integration names (every role may list them)
+  settingsStore.fetchCloudIntegrations()
+    .then(() => { integrationsLoaded.value = true })
+    .catch(() => {})
   // The first load runs from the view watcher above
 })
 
@@ -1382,6 +1418,13 @@ defineExpose({ refreshTable })
 .filter-field {
   flex: 0 1 200px;
   min-width: 160px;
+}
+
+/* A list filter shows its first value, then "+N" */
+.filter-first-value {
+  display: inline-block;
+  max-width: 120px;
+  vertical-align: bottom;
 }
 
 /* Phones: rows stack, so the table grows with the page instead of scrolling
