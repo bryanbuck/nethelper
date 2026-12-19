@@ -14,7 +14,7 @@ jest.mock('../../src/config/database', () => ({ getPrisma: () => mockPrisma }));
 jest.mock('../../src/services/alert.service', () => ({ raise: jest.fn(), clear: jest.fn() }));
 
 const deviceService = require('../../src/services/device.service');
-const { statusWhere } = require('../../src/utils/device-status');
+const { effectiveStatus, statusWhere } = require('../../src/utils/device-status');
 
 const row = (over = {}) => ({
   id: 'd1', name: 'sw-1', managementMode: 'direct', pingStatus: 'online', cloudStatus: 'offline', ...over,
@@ -70,6 +70,49 @@ describe('deviceService.getDevices', () => {
     const groups = mockPrisma.device.findMany.mock.calls.map(([a]) => JSON.stringify(a.where.AND[1]));
     expect(groups[0]).toEqual(JSON.stringify(statusWhere('warning')));
     expect(groups[1]).toContain('offlineAckedAt');
+  });
+
+  test('the default order puts every device in exactly one group, under SQL NULL rules', async () => {
+    // Evaluates the where shapes as SQL does: a comparison with NULL is NULL,
+    // and NOT NULL is still NULL, so a row matches only where the result is true.
+    const sql = (where, r) => {
+      const all = (results) => (results.includes(false) ? false : results.includes(null) ? null : true);
+      const any = (results) => (results.includes(true) ? true : results.includes(null) ? null : false);
+      if (where.AND) return all(where.AND.map((w) => sql(w, r)));
+      if (where.OR) return any(where.OR.map((w) => sql(w, r)));
+      if (where.NOT) {
+        const inner = sql(where.NOT, r);
+        return inner === null ? null : !inner;
+      }
+      return all(Object.entries(where).map(([key, value]) => {
+        if (value === null) return r[key] === null;
+        if (value && typeof value === 'object' && 'not' in value && value.not === null) return r[key] !== null;
+        if (r[key] === null) return null;
+        return r[key] === value;
+      }));
+    };
+    mockPrisma.device.findMany.mockResolvedValue([]);
+    await deviceService.getDevices({});
+    const groups = mockPrisma.device.findMany.mock.calls.map(([a]) => a.where);
+    expect(groups).toHaveLength(4);
+    const expected = (r) => {
+      const status = effectiveStatus(r);
+      if (status === 'offline') return r.offlineAckedAt ? 2 : 0;
+      return status === 'warning' ? 1 : 3;
+    };
+
+    const statuses = ['online', 'offline', 'warning', 'maintenance'];
+    for (const pingStatus of [null, ...statuses]) {
+      for (const cloudStatus of statuses) {
+        for (const managementMode of ['cloud', 'direct']) {
+          for (const offlineAckedAt of [null, new Date(0)]) {
+            const r = { pingStatus, cloudStatus, managementMode, offlineAckedAt };
+            const hits = groups.map((g, i) => (sql(g, r) === true ? i : -1)).filter((i) => i >= 0);
+            expect([r, hits]).toEqual([r, [expected(r)]]);
+          }
+        }
+      }
+    }
   });
 
   test('sorts by a whitelisted column, with id as the tie-break', async () => {
