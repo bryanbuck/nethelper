@@ -72,7 +72,12 @@ const DEFAULT_ORDER = [{ name: 'asc' }];
 // Without a chosen sort the list shows what needs attention first: offline
 // nobody has acknowledged, then warning, then offline that is expected
 // (acknowledged), then everything else. Prisma can't order by a derived rank,
-// so the page is cut from these groups in turn.
+// so the page is cut from these groups in turn. Every group is a positive
+// match: pingStatus is nullable, and in SQL `NOT (pingStatus = 'offline' …)`
+// is NULL, not true, for a device with ping off, so a "NOT offline or warning"
+// group dropped those devices from the list while the summary counted them.
+const OTHER_STATUSES = ['online', 'maintenance'];
+
 function defaultOrderGroups() {
   const offline = statusWhere('offline');
   const warning = statusWhere('warning');
@@ -80,7 +85,7 @@ function defaultOrderGroups() {
     { AND: [offline, { offlineAckedAt: null }] },
     warning,
     { AND: [offline, { offlineAckedAt: { not: null } }] },
-    { NOT: { OR: [offline, warning] } },
+    { OR: OTHER_STATUSES.map(statusWhere) },
   ];
 }
 
