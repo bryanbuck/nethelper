@@ -50,7 +50,12 @@ class DiscoveryController {
 
   async getSubnets(req, res, next) {
     try {
-      res.json({ success: true, data: discoveryService.getLocalSubnets() });
+      // hostNetwork false: a bridged container, which can't see the server's subnets
+      res.json({
+        success: true,
+        data: discoveryService.getLocalSubnets(),
+        hostNetwork: discoveryService.seesHostNetwork(),
+      });
     } catch (error) {
       next(error);
     }

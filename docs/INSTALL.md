@@ -56,7 +56,7 @@ An outbound HTTP proxy hasn't been tested; give the backend direct access to the
 
 - Installing needs root (or a member of the `docker` group for Docker).
 - The ping monitor needs `CAP_NET_RAW`: the Docker service and the systemd unit both grant it, and nothing else.
-- Discovery finds MAC addresses only on the host's own L2 segment, and in Docker only with [host networking](#network-access-and-discovery).
+- Discovery reads MAC addresses from the host's ARP table only on the host's own L2 segments, and in Docker only with [host networking](#network-access-and-discovery). Hosts on other VLANs get theirs from the switches (Port Identity). No extra capability is needed for either.
 
 ### Scale
 
@@ -165,7 +165,21 @@ It prints a generated password once. To choose it instead, export `NETHELPER_ADM
 
 ### Network access and discovery
 
-In the default (bridge) setup, the backend reaches devices through Docker's NAT. That covers ping monitoring, SSH, REST, NETCONF, cloud APIs, and discovery of hosts on any routed subnet. What it can't see is the host's own ARP table, so hosts discovered on the local L2 segment come back **without MAC addresses or vendors**. If you need those, use the host-network override (`./install.sh --host-network` sets it up). By hand, turn it on in `deploy/.env`, not with `-f` flags:
+**Recommended layout: NetHelper on the management VLAN, everything else over routing.** Put the host on the network your switches' and controllers' management addresses are on, and let routing reach the rest. Ping monitoring, SSH, REST, NETCONF, the cloud APIs and Discovery's sweeps all work across routed subnets. Nothing needs the host to sit on a VLAN to see it.
+
+MAC addresses, the one thing Discovery can't get from across a router, come from two places, and a third source identifies hosts without one:
+
+| Source | Covers | Needs |
+|---|---|---|
+| The host's own ARP table, read after each sweep | Hosts on the host's own L2 segments | Bare metal, or Docker with host networking (below) |
+| Port Identity: each switch's MAC and ARP tables and DHCP snooping bindings | Every VLAN your switches carry, with the switch port and VLAN as well | A credential on the switches, and on the device that routes each VLAN (its ARP table pairs MACs with IPs) |
+| Cloud inventories (Central, Mist, Meraki) | Cloud-managed devices, matched by MAC or, on a routed subnet, by IP: vendor, type, name and serial (not the MAC) | An active cloud integration |
+
+So a VLAN routed on a device NetHelper doesn't read (a firewall, an unsupported router) gives Port Identity MACs but not their IPs, and Discovery hosts on it come back without a MAC.
+
+**More interfaces or 802.1Q subinterfaces on the host** work too, on bare metal or with host networking: Discovery's auto-detect scans every subnet the host has an address on (Docker, libvirt and other container/VM bridges are left out), and the ARP table covers each of those segments. NetHelper doesn't set these up; configure them in the host's network configuration. Think twice before doing it: a NetHelper host with an address on every user, IoT or guest VLAN bypasses the firewall between them, and it already holds credentials for every switch. A multi-homed Linux host also needs its routing right (return traffic, `rp_filter`, the source address a switch's ACL expects). Port Identity gives the same MAC addresses without either problem.
+
+**Docker's bridge network (the default).** The backend reaches devices through Docker's NAT, which covers everything above except the host's own ARP table: hosts discovered on the local L2 segment come back **without MAC addresses or vendors**. Auto-detect is off as well, because the container sees only its own Docker network: name the subnets to scan (a Run Discovery automation step must list them too). To get both, use the host-network override (`./install.sh --host-network` sets it up). By hand, turn it on in `deploy/.env`, not with `-f` flags:
 
 ```sh
 # deploy/.env

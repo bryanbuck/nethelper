@@ -581,7 +581,9 @@
                 closable-chips
                 :rules="[rules.subnets]"
                 placeholder="192.168.0.0/24"
-                hint="CIDR, /16 to /32. Leave empty for the NetHelper host's own subnets."
+                :hint="hostNetwork
+                  ? 'CIDR, /16 to /32. Leave empty for the NetHelper host\'s own subnets.'
+                  : 'CIDR, /16 to /32. Required: NetHelper runs in Docker\'s bridge network and can\'t see the host\'s own subnets.'"
                 persistent-hint
                 class="mb-2"
               />
@@ -915,12 +917,15 @@ const channelHint = computed(() => {
   return 'Channels are managed in Settings → Notifications (admin)'
 })
 
-// The host's own subnets, offered by the Run Discovery step
+// The host's own subnets, offered by the Run Discovery step. hostNetwork is
+// false in Docker's bridge network, where the step must name its subnets.
 const localSubnets = ref([])
+const hostNetwork = ref(true)
 async function loadLocalSubnets() {
   try {
     const response = await api.get('/discovery/subnets')
     localSubnets.value = (response.data?.data || []).map((s) => s.subnet || s).filter((s) => typeof s === 'string')
+    hostNetwork.value = response.data?.hostNetwork !== false
   } catch {
     localSubnets.value = []
   }
@@ -1033,6 +1038,7 @@ const rules = {
     return bad ? `"${bad}" is not an email address` : true
   },
   subnets: value => {
+    if (!hostNetwork.value && !(value || []).length) return 'Add at least one subnet'
     const bad = (value || []).find((s) => !/^(\d{1,3}\.){3}\d{1,3}\/(1[6-9]|2\d|3[0-2])$/.test(String(s).trim()))
     return bad ? `"${bad}" is not a CIDR between /16 and /32` : true
   }

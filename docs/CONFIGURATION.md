@@ -85,6 +85,7 @@ Production writes JSON logs to stdout. Values under secret-looking keys (passwor
 | `PING_MONITOR_ADAPTIVE` | `true` | A sweep that would overrun its interval loosens its own retry rules for the devices left; the offline rule never changes. `false` keeps the rules fixed and lets sweeps run long. See [Ping monitor capacity](OPERATIONS.md#ping-monitor-capacity). |
 | `PING_MONITOR_MAX_CONCURRENCY` | twice the batch size | The most devices pinged at once on the loosest rules. One `ping` process each. |
 | `DISCOVERY_SCAN_TIMEOUT` | `300000` | Milliseconds allowed per nmap run. |
+| `HOST_NETWORK` | `true` | Whether the backend sees the server's own network interfaces. `deploy/docker-compose.yml` sets `false` (the bridge network: Discovery doesn't auto-detect subnets, so a scan must name them) and the host-network override `true`. Describes the network rather than switching anything: change the Compose network, not this. See [Network access and discovery](INSTALL.md#network-access-and-discovery). |
 | `SSH_PORT` | `22` | SSH CLI transport (AOS-S, Junos fallback, Cisco IOS/IOS-XE). |
 | `NETCONF_PORT` | `830` | Junos NETCONF. |
 | `SSH_CONNECT_TIMEOUT` | `15000` | Milliseconds; SSH and NETCONF. |

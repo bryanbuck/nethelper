@@ -333,9 +333,14 @@ const NODES = {
   // runs at a time, so a run per device starts one and the rest report that.
   'action:run-discovery': {
     validate(config) {
-      if (config.subnets == null) return [];
-      if (!Array.isArray(config.subnets)) return ['subnets must be a list'];
       const discoveryService = require('../discovery.service');
+      if (config.subnets != null && !Array.isArray(config.subnets)) return ['subnets must be a list'];
+      if (!config.subnets?.length) {
+        // An empty list means the host's own subnets, which a bridged container can't see.
+        return discoveryService.seesHostNetwork()
+          ? []
+          : ["subnets are required: NetHelper runs in Docker's bridge network and can't see the server's own subnets"];
+      }
       const invalid = config.subnets.filter((s) => !discoveryService.isValidCidr(String(s)));
       return invalid.length ? [`invalid subnet(s) ${invalid.join(', ')} (a CIDR between /16 and /32)`] : [];
     },

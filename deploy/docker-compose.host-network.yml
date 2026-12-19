@@ -30,6 +30,7 @@ services:
       DATABASE_URL: postgresql://${POSTGRES_USER:-nethelper}:${POSTGRES_PASSWORD}@127.0.0.1:5432/${POSTGRES_DB:-nethelper}?schema=public
       REDIS_HOST: 127.0.0.1
       BIND_ADDRESS: 127.0.0.1
+      HOST_NETWORK: "true"
 
   frontend:
     network_mode: host
