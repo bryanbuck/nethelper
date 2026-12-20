@@ -4,6 +4,7 @@ const deviceMerge = require('../services/device-merge.service');
 const deviceCredentials = require('../services/device-credential.service');
 const deviceHistory = require('../services/device-history.service');
 const addressLookup = require('../services/address-lookup.service');
+const pingRollup = require('../services/ping-rollup.service');
 const { getPrisma } = require('../config/database');
 const devicePollerService = require('../services/device-poller.service');
 const ArubaErrorHandler = require('../utils/aruba-error-handler');
@@ -417,6 +418,21 @@ class DeviceController {
       res.json({ success: true, data: history });
     } catch (error) {
       if (error instanceof deviceHistory.HistoryError) {
+        return res.status(400).json({ success: false, error: error.message });
+      }
+      next(error);
+    }
+  }
+
+  /** Monthly ping availability from the hourly history: see ping-rollup.service.js. */
+  async getDeviceAvailability(req, res, next) {
+    try {
+      const device = await getPrisma().device.findUnique({ where: { id: req.params.deviceId }, select: { id: true } });
+      if (!device) return res.status(404).json({ success: false, error: 'Device not found' });
+      const data = await pingRollup.months(device.id, { tz: req.query.tz, months: req.query.months });
+      res.json({ success: true, data });
+    } catch (error) {
+      if (error instanceof pingRollup.PingRollupError) {
         return res.status(400).json({ success: false, error: error.message });
       }
       next(error);

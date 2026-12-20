@@ -697,6 +697,9 @@
         </v-col>
       </v-row>
 
+      <!-- Ping availability, response time and loss per month (hourly ping history) -->
+      <DeviceMonthlyAvailabilityCard :device-id="device.id" />
+
       <!-- Automation runs that targeted this device -->
       <DeviceRecentRunsCard :device-id="device.id" />
     </template>
@@ -763,6 +766,7 @@ import DeviceAddressLookup from '@/components/devices/DeviceAddressLookup.vue'
 import DeviceAlertsBanner from '@/components/devices/DeviceAlertsBanner.vue'
 import DeviceExternalLinks from '@/components/devices/DeviceExternalLinks.vue'
 import DeviceRecentRunsCard from '@/components/devices/DeviceRecentRunsCard.vue'
+import DeviceMonthlyAvailabilityCard from '@/components/devices/DeviceMonthlyAvailabilityCard.vue'
 import DeviceImagesCard from '@/components/devices/DeviceImagesCard.vue'
 import { imagesCardShown, runningVersion } from '@/models/firmware-images'
 import { lastSeenSummary } from '@/models/device-seen'

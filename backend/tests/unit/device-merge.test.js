@@ -6,14 +6,19 @@ const calls = [];
 const mockRows = new Map(); // id -> row, so tx.device.update returns the full row like Prisma
 const mockTxRows = {}; // model -> rows tx.<model>.findMany returns
 const mockTx = new Proxy({}, {
-  get: (_, model) => new Proxy({}, {
+  get: (_, model) => (model === '$executeRaw'
+    ? jest.fn(async (strings, ...values) => {
+      calls.push(['$executeRaw', { sql: strings.join('?'), values }]);
+      return 0;
+    })
+    : new Proxy({}, {
     get: (__, op) => jest.fn(async (args) => {
       calls.push([`${model}.${op}`, args]);
       if (model === 'device' && op === 'update') return { ...mockRows.get(args.where.id), ...args.data };
       if (op === 'findMany') return mockTxRows[model] || [];
       return { count: 0 };
     }),
-  }),
+  })),
 });
 const mockPrisma = {
   device: { findMany: jest.fn(), findUnique: jest.fn(), update: jest.fn(), create: jest.fn() },
@@ -166,9 +171,15 @@ describe('merge', () => {
     expect(ops).toEqual(expect.arrayContaining([
       'deviceEvent.updateMany', 'cloudAlarm.updateMany', 'execution.updateMany', 'configBackup.updateMany',
       'discoveredDevice.updateMany', 'topologyChange.updateMany', 'backupSchedule.update', 'alert.updateMany',
-      'portNote.findMany', 'portNoteRevision.updateMany',
+      'portNote.findMany', 'portNoteRevision.updateMany', 'devicePingHour.deleteMany',
     ]));
     expect(ops.indexOf('device.deleteMany')).toBeLessThan(ops.indexOf('device.update'));
+    // Hourly ping rows fold into the target's before the sources' rows go.
+    const fold = calls.find(([op]) => op === '$executeRaw')[1];
+    expect(fold.sql).toMatch(/INSERT INTO "DevicePingHour"[\s\S]*ON CONFLICT/);
+    expect(fold.values).toEqual(['d-direct', ['d-cloud']]);
+    expect(ops.indexOf('$executeRaw')).toBeLessThan(ops.indexOf('devicePingHour.deleteMany'));
+    expect(calls.find(([op]) => op === 'devicePingHour.deleteMany')[1]).toEqual({ where: { deviceId: { in: ['d-cloud'] } } });
     expect(calls.find(([op]) => op === 'backupSchedule.update')[1].data.deviceSelection.deviceIds).toEqual(['d-direct']);
     expect(calls.find(([op]) => op === 'device.update')[1].data.deviceGroups).toEqual({ connect: [{ id: 'g1' }] });
     expect(merged.serial).toBe('SG123');

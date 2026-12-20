@@ -1278,6 +1278,31 @@
           "response": []
         },
         {
+          "name": "GET /devices/:deviceId/availability",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/devices/:deviceId/availability",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "devices",
+                ":deviceId",
+                "availability"
+              ],
+              "variable": [
+                {
+                  "key": "deviceId",
+                  "value": ""
+                }
+              ]
+            }
+          },
+          "response": []
+        },
+        {
           "name": "GET /devices/:deviceId/address-lookup",
           "request": {
             "method": "GET",

@@ -249,6 +249,7 @@ model Device {
   executions      Execution[]
   deviceGroups    DeviceGroup[]
   events          DeviceEvent[]
+  pingHours       DevicePingHour[]
   links           DeviceLink[]
   topologyState   DeviceTopologyState?
   topologyChanges TopologyChange[]
@@ -285,6 +286,29 @@ model DeviceEvent {
   // back as this plain index. Recreating it without the class brings the slow reads back.
   @@index([deviceId, type, occurredAt])
   @@index([occurredAt])
+}
+
+// One device's ping results over one hour (ping-rollup.service.js): the one
+// bounded history NetHelper keeps (MULTI_VENDOR_ROADMAP.md §8l). One row per
+// device per hour, never per port; deleted after PING_HISTORY_RETENTION_DAYS.
+// checks = sweeps that pinged it, answered = those that got a reply, offline =
+// those that left it offline (warning checks are neither, as in the History
+// tab's availability). rttSum/rttCount give the average over replies that
+// carried a time (ms).
+model DevicePingHour {
+  device   Device   @relation(fields: [deviceId], references: [id], onDelete: Cascade)
+  deviceId String
+  hour     DateTime // start of the hour (UTC)
+  checks   Int
+  answered Int
+  offline  Int
+  rttMin   Int?
+  rttMax   Int?
+  rttSum   Int      @default(0)
+  rttCount Int      @default(0)
+
+  @@id([deviceId, hour])
+  @@index([hour])
 }
 
 // A condition raised by one of the built-in rules (constants/alert-rules.js,

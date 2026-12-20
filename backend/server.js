@@ -27,6 +27,7 @@ const alertService = require('./src/services/alert.service');
 const systemStatusService = require('./src/services/system-status.service');
 const healthWatchService = require('./src/services/health-watch.service');
 const housekeepingService = require('./src/services/housekeeping.service');
+const pingRollup = require('./src/services/ping-rollup.service');
 const updateCheckService = require('./src/services/update-check.service');
 const automationTriggers = require('./src/services/automation/trigger.service');
 const notificationChannels = require('./src/services/notification-channel.service');
@@ -93,6 +94,8 @@ async function startServer() {
     healthWatchService.start();
     // Daily cleanup: work that never finished, failed backups, old discovery scans
     housekeepingService.start();
+    // The hourly ping history, written every few minutes and at shutdown
+    pingRollup.start();
     // Daily look for a newer release (UPDATE_CHECK_ENABLED)
     updateCheckService.start();
     automationTriggers.start();
@@ -131,6 +134,7 @@ async function startServer() {
       systemStatusService.stop();
       healthWatchService.stop();
       housekeepingService.stop();
+      await pingRollup.stop(); // writes the unwritten hourly tallies
       updateCheckService.stop();
       require('./src/services/app-backup.service').stopOverdueCheck();
       // io.close() disconnects WebSocket clients and closes the HTTP server;

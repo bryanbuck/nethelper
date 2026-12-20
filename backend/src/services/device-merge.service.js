@@ -25,6 +25,7 @@ const deviceIdentity = require('./device-identity.service');
 const alertService = require('./alert.service');
 const { normalizeMac } = require('../utils/device-key');
 const { mergePortNotes } = require('./ports/port-note-merge');
+const pingRollup = require('./ping-rollup.service');
 const { debugLog, Services } = require('../utils/debug-logger');
 
 // Re-pointing a busy switch's events and backups is many rows: Prisma's 5 s
@@ -207,6 +208,29 @@ function mergedFields(target, sources, identity = null) {
 }
 
 /** Replace source ids with the target id in a BackupSchedule.deviceSelection. */
+/**
+ * Fold the sources' hourly ping rows (DevicePingHour) into the target's: an
+ * hour both have is added together (two rows for one device that was pinged
+ * twice, at two addresses), the rest moves. Inside the merge transaction.
+ */
+async function mergePingHours(tx, sourceIds, targetId) {
+  await tx.$executeRaw`
+    INSERT INTO "DevicePingHour" ("deviceId", "hour", "checks", "answered", "offline", "rttMin", "rttMax", "rttSum", "rttCount")
+    SELECT ${targetId}, "hour", sum("checks")::int, sum("answered")::int, sum("offline")::int,
+           min("rttMin"), max("rttMax"), sum("rttSum")::int, sum("rttCount")::int
+    FROM "DevicePingHour" WHERE "deviceId" = ANY(${sourceIds}::text[])
+    GROUP BY "hour"
+    ON CONFLICT ("deviceId", "hour") DO UPDATE SET
+      "checks" = "DevicePingHour"."checks" + EXCLUDED."checks",
+      "answered" = "DevicePingHour"."answered" + EXCLUDED."answered",
+      "offline" = "DevicePingHour"."offline" + EXCLUDED."offline",
+      "rttMin" = LEAST("DevicePingHour"."rttMin", EXCLUDED."rttMin"),
+      "rttMax" = GREATEST("DevicePingHour"."rttMax", EXCLUDED."rttMax"),
+      "rttSum" = "DevicePingHour"."rttSum" + EXCLUDED."rttSum",
+      "rttCount" = "DevicePingHour"."rttCount" + EXCLUDED."rttCount"`;
+  await tx.devicePingHour.deleteMany({ where: { deviceId: { in: sourceIds } } });
+}
+
 function rewriteSelection(selection, sourceIds, targetId) {
   if (!selection || !Array.isArray(selection.deviceIds)) return null;
   if (!selection.deviceIds.some((id) => sourceIds.includes(id))) return null;
@@ -321,6 +345,8 @@ class DeviceMergeService {
       // serial is unique: free it on the sources before the target takes it.
       await tx.device.updateMany({ where: { id: { in: ids } }, data: { serial: null } });
       await tx.deviceEvent.updateMany({ where: { deviceId: { in: ids } }, data: { deviceId: targetId } });
+      // Hourly ping rows fold into the target's row for the same hour.
+      await mergePingHours(tx, ids, targetId);
       await tx.cloudAlarm.updateMany({ where: { deviceId: { in: ids } }, data: { deviceId: targetId } });
       await alertService.mergeDevices(tx, ids, targetId);
       await tx.execution.updateMany({ where: { deviceId: { in: ids } }, data: { deviceId: targetId } });
@@ -358,6 +384,8 @@ class DeviceMergeService {
     });
 
     alertService.emitUpdated([]).catch(() => {});
+    // Unwritten hourly ping tallies of the sources go to the target.
+    pingRollup.moveDevices(ids, targetId);
 
     // The target may have gained an IP, credential, or always-on monitoring.
     try {
@@ -374,6 +402,7 @@ class DeviceMergeService {
 const service = new DeviceMergeService();
 module.exports = service;
 module.exports.MergeError = MergeError;
+module.exports.mergePingHours = mergePingHours;
 module.exports.groupDuplicates = groupDuplicates;
 module.exports.mergedFields = mergedFields;
 module.exports.rewriteSelection = rewriteSelection;

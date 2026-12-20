@@ -203,6 +203,9 @@
         </v-card>
       </v-col>
     </v-row>
+
+    <!-- Availability per calendar month, kept longer than the ping events above -->
+    <DeviceMonthlyAvailabilityCard :device-id="device.id" />
   </div>
 </template>
 
@@ -214,6 +217,7 @@ import { useWebSocket } from '@/composables/useWebSocket'
 import { timeAgo, durationLabel, DEFAULT_ACTIVITY_CATEGORIES } from '@/models/activity'
 import { categoryInfo, uptimeInfo, announcedAs, moveInfo, addressUnknownInfo, ALERT_DELAY_OPTIONS, delayToPicker, pickerToDelay, alertDelayInfo } from '@/models/watched-devices'
 import { poeChip } from '@/models/port-clients'
+import DeviceMonthlyAvailabilityCard from '@/components/devices/DeviceMonthlyAvailabilityCard.vue'
 
 const props = defineProps({
   device: { type: Object, required: true },
