@@ -91,6 +91,11 @@ services:
       # MCP server at /mcp for AI assistants (API tokens only); see docs/MCP.md
       MCP_ENABLED: ${MCP_ENABLED:-true}
       MCP_RATE_LIMIT_MAX: ${MCP_RATE_LIMIT_MAX:-120}
+      # Metrics at /metrics for Prometheus, Zabbix, ... (API tokens with the
+      # metrics class only); see docs/METRICS.md
+      METRICS_ENABLED: ${METRICS_ENABLED:-true}
+      METRICS_RATE_LIMIT_MAX: ${METRICS_RATE_LIMIT_MAX:-30}
+      METRICS_CACHE_SECONDS: ${METRICS_CACHE_SECONDS:-15}
       # Alert notifications by email (Settings -> Notifications); see docs/CONFIGURATION.md
       SMTP_HOST: ${SMTP_HOST:-}
       SMTP_PORT: ${SMTP_PORT:-587}

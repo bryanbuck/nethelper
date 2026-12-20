@@ -57,9 +57,12 @@ Generate secrets with `openssl rand -hex 32`.
 | `JWT_REFRESH_EXPIRES_IN` | `7d` | Refresh token lifetime. Logout and password changes revoke it earlier. |
 | `RATE_LIMIT_WINDOW` | `15` | Minutes. |
 | `RATE_LIMIT_MAX_REQUESTS` | `1000` | Requests per window across `/api`, per signed-in user (per client IP without a valid token); all of a user's tabs share it. Catches a runaway client; failed logins have their own limit below. Over it: a JSON 429 with `Retry-After`. |
-| `AUTH_RATE_LIMIT_MAX` | `10` | **Failed** login, refresh, and change-password attempts per IP per window. Also failed sign-ins on the MCP endpoint. |
+| `AUTH_RATE_LIMIT_MAX` | `10` | **Failed** login, refresh, and change-password attempts per IP per window. Also failed sign-ins on the MCP and metrics endpoints. |
 | `MCP_ENABLED` | `true` | The MCP server at `/mcp` for AI assistants ([MCP.md](MCP.md)). It answers only requests with an API token; `false` turns it off. |
 | `MCP_RATE_LIMIT_MAX` | `120` | MCP requests per minute per API token. Over it: a 429 with a JSON-RPC error and `Retry-After`. |
+| `METRICS_ENABLED` | `true` | The metrics endpoint at `/metrics` for monitoring tools ([METRICS.md](METRICS.md)). It answers only API tokens with the `metrics` class; `false` turns it off. |
+| `METRICS_RATE_LIMIT_MAX` | `30` | Scrapes per minute per API token. Over it: a JSON 429 with `Retry-After`. |
+| `METRICS_CACHE_SECONDS` | `15` | How long a built scrape is reused for the same access (0–300; 0 builds every scrape). Keeps an eager scraper off the database. |
 
 ### Logging
 

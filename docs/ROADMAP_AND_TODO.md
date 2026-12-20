@@ -20,6 +20,7 @@ Checks that need real equipment, a real host or a browser. Each names the item t
 - [ ] **Port Identity aging** (item 19): over a few days, a quiet client going unconfirmed and back, and a device moved by hand showing as moved (settings, notes, roles and **Where is…** passed 2026-11-30).
 - [ ] **SSH opt-in on Lab-Core** (item 21): a watched laptop moved behind the Central-managed AOS-S router gets its new address after a Read now.
 - [ ] **MCP server with a real assistant** (item 25; Claude Code connected to the dev stack and answered, 2026-12-10): add a token to Claude Desktop from the dialog's snippets, ask about the lab (offline devices, where a MAC is, blast radius of an uplink, the last config change with a `config` token); check the audit rows and a scoped token.
+- [ ] **`/metrics` scraped by real tools** (item 27, on `feat/metrics-export`): a Prometheus scrape with a metrics-only token (scoped and unscoped, viewer and admin) and the example alert rules in [`METRICS.md`](METRICS.md); a Zabbix HTTP agent item with dependent items and the `nethelper_device_info` discovery rule; scrape time on the dev fleet (`nethelper_metrics_build_seconds`).
 - [ ] **Meraki beyond the first organization**: what [`MERAKI.md`](MERAKI.md) "Still open" lists (MX, stacks, templates, `alerting`, resolved alerts). Captures from testers arrive privately and are scrubbed against identifiers from the raw capture before any become fixtures.
 
 ## 🚀 Releases
@@ -34,11 +35,11 @@ Checks that need real equipment, a real host or a browser. Each names the item t
 |---|---|---|
 | 0.9.2 | Spanning-tree state per port on every switch platform, plus an STP alert rule (chosen 2026-11-30); the MCP server as a preview (added 2026-12-10); the Network Map's VLAN edge and a 3D view, and the expected-device alert (added 2026-12-11) | 3a, 19, 25 |
 | 0.9.3 or later | Config restore and rollback (direct AOS-CX and Junos first) | 20 |
-| 0.9.4 or later | Compliance and drift engine | 10 |
+| 0.9.4 or later | Compliance and drift engine; metrics for monitoring tools (added 2026-12-19) | 10, 27 |
 | 1.0.0 or later | Scale-out (several backend instances) | 12 |
 | 1.0.0 | Automation engine GA | 3b |
 
-**Branches in flight**: `feat/ai-analyze` (item 25 phases 2–4, AI automation steps; held for a release after 0.9.2); `feat/meraki-capture-0.9.2` (wider Meraki probe plan and the second contact's notes; awaiting review).
+**Branches in flight**: `feat/ai-analyze` (item 25 phases 2–4, AI automation steps; held for a release after 0.9.2); `feat/metrics-export` (item 27 phase A, `/metrics`; target 0.9.4, not merged); `feat/meraki-capture-0.9.2` (wider Meraki probe plan and the second contact's notes; awaiting review).
 
 **Deferred past 0.9.0** (decided 2026-11-09):
 - ⏳ Tokens are kept in `localStorage`, so an XSS would expose them (the CSP is the guard). Consider an httpOnly, SameSite refresh-token cookie; logout still revokes only the refresh token.
@@ -215,3 +216,11 @@ Phases 0 and 1 on master since 2026-12-10, in `0.9.2-beta.1` as a preview. One r
 - **Phase 3, AI Investigate step**: a bounded agent loop over the same registry (turns, tokens, timeout, cancel).
 - **Guardrails**: the model informs, the graph decides (no model-chosen action, recipient or URL; severity clamped by the node); the `config` class is off by default and always scrubbed; budgets per run/day/month, runs per hour, a cooldown per (automation, device), a kill switch, a usage ledger on System Status and `ai.*` alerts; every MCP tool call and model call audited. Device text (hostnames, port descriptions, LLDP, cloud alarm text) is untrusted input to the model.
 - ⏳ Later: an approval node, write tools behind it, an in-app Ask panel, pseudonymizing MACs/IPs/users for cloud models.
+
+### 27. Metrics for monitoring tools (Prometheus, Zabbix, Nagios)
+Decided 2026-12-19: NetHelper doesn't compete with Zabbix, Prometheus or MRTG/Cacti on time series (storage at scale, SNMP setup per switch, years of catch-up). It feeds them what they can't easily get, and borrows only Nagios's alert ideas it lacks. Boundary and design: `MULTI_VENDOR_ROADMAP.md` §8l. **Target 0.9.4.**
+- **Phase A, `GET /metrics`** (built 2026-12-19 on `feat/metrics-export`, not merged): Prometheus text behind an API token with the new `metrics` data class (any role, own token). Device status, ping, cloud, backup, alert and wired-client figures per device, alerts by rule, cloud syncs. NetHelper's health (jobs, ping sweeps, queues, app backups, process) for admin roles. Cached per access, sections independent. Token dialog snippets for Prometheus/Zabbix/curl; guide [`METRICS.md`](METRICS.md); `/metrics` in both nginx configs and the Vite proxy. ⏳ Scrape it from a real Prometheus and a real Zabbix (waiting list); ⏳ STP-blocked port counts (needs a cheap read of `PortReadState` summaries).
+- ⏳ **Phase B**: an inventory feed for Zabbix low-level discovery (hosts with IP, vendor, platform, groups, site, so Zabbix picks templates; pull, no Zabbix credential stored here). A per-device "Open in Zabbix/Grafana" link from a URL template in Settings (`{{ip}}`, `{{name}}`, `{{serial}}`). A Nagios/Icinga-readable status endpoint or a small `check_nethelper` plugin.
+- ⏳ **Phase C**: ping RTT and loss as hourly rollups per device (min/avg/max/loss, 90 days), a History tab lane and monthly availability. Cloud API success and job durations rolled up the same way. One row per device per hour, never per port.
+- ⏳ **Phase D (from Nagios)**: dependency-aware alerting: one alert for a failed switch, devices behind it tagged unreachable instead of each raising its own (the topology `blast_radius` walks). Escalation: notify again or a wider channel after N minutes unacknowledged. Maintenance windows and port-flap detection are already listed under item 2.
+- Not planned: per-interface counter history, SNMP, agents or check plugins, user-defined items or thresholds, a graph builder.

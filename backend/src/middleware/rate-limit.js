@@ -49,7 +49,11 @@ function apiLimiter({ windowMs, max }) {
  * so `req.apiToken` is set). The body is a JSON-RPC error, which MCP clients
  * show; Retry-After says when to try again.
  */
-function mcpTokenLimiter({ windowMs, max }) {
+/**
+ * Requests per API token (after authenticateApiToken). `body(message)` shapes
+ * the 429 for the endpoint's protocol.
+ */
+function apiTokenLimiter({ windowMs, max, what, body }) {
   return rateLimit({
     windowMs,
     max,
@@ -57,13 +61,27 @@ function mcpTokenLimiter({ windowMs, max }) {
     standardHeaders: true,
     legacyHeaders: false,
     handler: (req, res, next, options) => {
-      res.status(options.statusCode).json({
-        jsonrpc: '2.0',
-        error: { code: -32000, message: `Too many requests: this API token may make ${max} MCP requests per ${Math.round(windowMs / 60000)} minute(s).` },
-        id: null,
-      });
+      const message = `Too many requests: this API token may make ${max} ${what} per ${Math.round(windowMs / 60000)} minute(s).`;
+      res.status(options.statusCode).json(body(message));
     },
   });
 }
 
-module.exports = { apiLimiter, mcpTokenLimiter, rateLimitKey };
+function mcpTokenLimiter({ windowMs, max }) {
+  return apiTokenLimiter({
+    windowMs,
+    max,
+    what: 'MCP requests',
+    body: (message) => ({ jsonrpc: '2.0', error: { code: -32000, message }, id: null }),
+  });
+}
+
+function metricsTokenLimiter({ windowMs, max }) {
+  return apiTokenLimiter({
+    windowMs, max, what: 'metrics scrapes', body: (message) => ({ success: false, error: message }),
+  });
+}
+
+module.exports = {
+  apiLimiter, mcpTokenLimiter, metricsTokenLimiter, rateLimitKey,
+};

@@ -3,7 +3,7 @@ const cors = require('cors');
 const helmet = require('helmet');
 const compression = require('compression');
 const rateLimit = require('express-rate-limit');
-const { apiLimiter, mcpTokenLimiter } = require('./middleware/rate-limit');
+const { apiLimiter, mcpTokenLimiter, metricsTokenLimiter } = require('./middleware/rate-limit');
 const { authenticateApiToken } = require('./middleware/auth.middleware');
 const { requestMetrics } = require('./middleware/request-metrics');
 
@@ -218,6 +218,31 @@ if (process.env.MCP_ENABLED !== 'false') {
   );
   app.get('/mcp', mcpServer.handleUnsupported);
   app.delete('/mcp', mcpServer.handleUnsupported);
+}
+
+// Metrics for monitoring tools (ROADMAP item 27): Prometheus text, signed in
+// with an API token that has the metrics data class. Failed sign-ins are
+// limited per IP like logins; scrapes per token.
+if (process.env.METRICS_ENABLED !== 'false') {
+  const metricsHttp = require('./services/metrics/http'); // eslint-disable-line global-require
+  const metricsAuthLimiter = rateLimit({
+    windowMs,
+    max: Number(process.env.AUTH_RATE_LIMIT_MAX || 10),
+    skipSuccessfulRequests: true,
+    requestWasSuccessful: (req, res) => res.statusCode !== 401,
+    standardHeaders: true,
+    legacyHeaders: false,
+    message: { success: false, error: 'Too many failed sign-ins, please try again later.' },
+  });
+  app.get(
+    '/metrics',
+    metricsAuthLimiter,
+    authenticateApiToken,
+    metricsHttp.requireMetricsClass,
+    metricsTokenLimiter({ windowMs: 60 * 1000, max: Number(process.env.METRICS_RATE_LIMIT_MAX || 30) }),
+    metricsHttp.handleScrape,
+  );
+  app.all('/metrics', metricsHttp.handleUnsupported);
 }
 
 // 404 handler

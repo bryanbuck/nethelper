@@ -14,8 +14,8 @@
  * Users create, list and revoke their own tokens (any role, capped at their
  * own; never the config class). Admins list and revoke everyone's and grant
  * or withdraw data classes, config included. An admin password reset revokes
- * the user's tokens. Tokens are accepted only by the MCP endpoint, never by
- * the REST API (middleware/auth.middleware.js refuses them).
+ * the user's tokens. Tokens are accepted only by the MCP endpoint and, with
+ * the `metrics` class, by GET /metrics; never by the REST API (middleware/auth.middleware.js refuses them).
  */
 const crypto = require('crypto');
 const { getPrisma } = require('../config/database');

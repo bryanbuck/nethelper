@@ -6,8 +6,9 @@
         <p class="text-body-2 text-medium-emphasis mb-0">
           An API token lets an AI assistant that speaks MCP (Claude Desktop, Claude Code and others) read NetHelper as you,
           with no more than your role. It can only read, only the kinds of data you tick, and only the devices you pick.
-          NetHelper never gives out credentials or passwords. A token works for NetHelper's MCP server only, not for
-          signing in or for the REST API.
+          NetHelper never gives out credentials or passwords. A token works for NetHelper's MCP server and, with the
+          Metrics class, for the <span class="font-mono">/metrics</span> endpoint a monitoring tool such as Prometheus or
+          Zabbix reads; never for signing in or for the REST API.
         </p>
       </div>
       <v-btn color="primary" prepend-icon="mdi-plus" @click="openCreate">New token</v-btn>
@@ -192,21 +193,40 @@
             append-inner-icon="mdi-content-copy"
             @click:append-inner="copyToken"
           />
-          <div class="text-subtitle-2 mt-5 mb-1">Add it to your AI assistant</div>
-          <p class="text-body-2 text-medium-emphasis mb-2">
-            NetHelper's MCP server is <span class="font-mono">{{ endpoint }}</span>. The address your assistant uses must
-            reach this NetHelper; see the MCP setup guide in the docs.
-          </p>
-          <v-expansion-panels variant="accordion">
-            <v-expansion-panel v-for="item in setup" :key="item.key" :title="item.title">
-              <v-expansion-panel-text>
-                <pre class="setup-snippet font-mono text-body-2">{{ item.text }}</pre>
-                <v-btn size="small" variant="text" prepend-icon="mdi-content-copy" class="mt-1" @click="copyText(item.text)">
-                  Copy
-                </v-btn>
-              </v-expansion-panel-text>
-            </v-expansion-panel>
-          </v-expansion-panels>
+          <template v-if="setup.length">
+            <div class="text-subtitle-2 mt-5 mb-1">Add it to your AI assistant</div>
+            <p class="text-body-2 text-medium-emphasis mb-2">
+              NetHelper's MCP server is <span class="font-mono">{{ endpoint }}</span>. The address your assistant uses must
+              reach this NetHelper; see the MCP setup guide in the docs.
+            </p>
+            <v-expansion-panels variant="accordion">
+              <v-expansion-panel v-for="item in setup" :key="item.key" :title="item.title">
+                <v-expansion-panel-text>
+                  <pre class="setup-snippet font-mono text-body-2">{{ item.text }}</pre>
+                  <v-btn size="small" variant="text" prepend-icon="mdi-content-copy" class="mt-1" @click="copyText(item.text)">
+                    Copy
+                  </v-btn>
+                </v-expansion-panel-text>
+              </v-expansion-panel>
+            </v-expansion-panels>
+          </template>
+          <template v-if="scrapeSetup.length">
+            <div class="text-subtitle-2 mt-5 mb-1">Add it to your monitoring tool</div>
+            <p class="text-body-2 text-medium-emphasis mb-2">
+              NetHelper's metrics are at <span class="font-mono">{{ scrapeEndpoint }}</span>, in the Prometheus text format;
+              see the metrics guide in the docs.
+            </p>
+            <v-expansion-panels variant="accordion">
+              <v-expansion-panel v-for="item in scrapeSetup" :key="item.key" :title="item.title">
+                <v-expansion-panel-text>
+                  <pre class="setup-snippet font-mono text-body-2">{{ item.text }}</pre>
+                  <v-btn size="small" variant="text" prepend-icon="mdi-content-copy" class="mt-1" @click="copyText(item.text)">
+                    Copy
+                  </v-btn>
+                </v-expansion-panel-text>
+              </v-expansion-panel>
+            </v-expansion-panels>
+          </template>
         </v-card-text>
         <v-card-actions>
           <v-spacer />
@@ -274,7 +294,8 @@ import { useNotificationsStore } from '@/stores/notifications'
 import { timeAgo } from '@/models/activity'
 import {
   DATA_CLASSES, SELF_SERVICE_DATA_CLASSES, DEFAULT_DATA_CLASSES, DEFAULT_EXPIRY_DAYS, EXPIRY_OPTIONS, MAX_NAME_LENGTH,
-  rolesUpTo, roleTitle, classTitle, tokenLabel, inactiveClasses, expiryInfo, mcpEndpoint, mcpSetup
+  rolesUpTo, roleTitle, classTitle, tokenLabel, inactiveClasses, expiryInfo, mcpEndpoint, mcpSetup,
+  metricsEndpoint, metricsSetup, opensMcp
 } from '@/models/api-tokens'
 
 const authStore = useAuthStore()
@@ -370,7 +391,9 @@ async function create () {
 }
 
 const endpoint = mcpEndpoint(window.location.origin)
-const setup = computed(() => (created.value ? mcpSetup(endpoint, created.value.token) : []))
+const setup = computed(() => (created.value && opensMcp(created.value.dataClasses) ? mcpSetup(endpoint, created.value.token) : []))
+const scrapeEndpoint = metricsEndpoint(window.location.origin)
+const scrapeSetup = computed(() => (created.value?.dataClasses?.includes('metrics') ? metricsSetup(scrapeEndpoint, created.value.token) : []))
 
 async function copyText (text, what = 'Copied') {
   try {
