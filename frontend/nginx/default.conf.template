@@ -58,9 +58,10 @@ server {
         proxy_read_timeout 120s;
     }
 
-    # Metrics for monitoring tools (API token with the metrics class);
-    # Prometheus text. Keep in step with the other nginx config.
-    location = /metrics {
+    # Metrics for monitoring tools (API token with the metrics class):
+    # /metrics (Prometheus text), /metrics/inventory (JSON, Zabbix discovery),
+    # /metrics/check (Nagios). Keep in step with the other nginx config.
+    location ~ ^/metrics(/inventory|/check)?$ {
         proxy_pass http://nethelper_backend;
         proxy_http_version 1.1;
         proxy_set_header Host $host;

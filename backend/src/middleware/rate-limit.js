@@ -76,9 +76,9 @@ function mcpTokenLimiter({ windowMs, max }) {
   });
 }
 
-function metricsTokenLimiter({ windowMs, max }) {
+function metricsTokenLimiter({ windowMs, max, what = 'metrics requests' }) {
   return apiTokenLimiter({
-    windowMs, max, what: 'metrics scrapes', body: (message) => ({ success: false, error: message }),
+    windowMs, max, what, body: (message) => ({ success: false, error: message }),
   });
 }
 

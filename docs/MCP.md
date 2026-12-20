@@ -16,7 +16,7 @@ A token carries:
   | Class | What it covers | Who can grant it |
   |---|---|---|
   | `inventory` | Devices, status, alerts, history, the Activity feed | Anyone, on their own token |
-  | `metrics` | No MCP tools: it lets a monitoring tool read `/metrics` ([METRICS.md](METRICS.md)) | Anyone, on their own token |
+  | `metrics` | No MCP tools: it lets a monitoring tool read `/metrics`, `/metrics/inventory` and `/metrics/check` ([METRICS.md](METRICS.md)). Offered only once an admin turns metrics export on (Settings → Monitoring) | Anyone, on their own token |
   | `network` | LLDP/CDP neighbors, switch ports (link, VLANs, PoE, spanning tree), blast radius | Anyone, on their own token |
   | `identity` | Wired clients: MAC, IP, hostname, 802.1X user name; port owners | Anyone, on their own token |
   | `config` | Config diffs, with every secret replaced by a fingerprint | An admin only, and it works only for operators and admins |

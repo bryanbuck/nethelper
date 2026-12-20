@@ -310,7 +310,7 @@ async function collect(access, { resolveScope } = {}) {
   ];
 }
 
-const cache = new Map(); // key -> { at, text } | { pending }
+const cache = new Map(); // key -> { at, value } | { pending }
 
 const cacheKey = (access) => {
   const groupIds = access.deviceScope?.groupIds;
@@ -321,23 +321,32 @@ const cacheKey = (access) => {
  * The exposition text for an access, from the cache while it is fresh.
  * @returns {Promise<string>}
  */
-async function render(access, deps) {
-  const key = cacheKey(access);
+/**
+ * The cached result of build() for this kind of answer and access: kept for
+ * METRICS_CACHE_SECONDS, and concurrent callers share one pending build.
+ * Also used by the inventory feed (inventory.service.js).
+ */
+async function cached(kind, access, build) {
+  const key = `${kind}|${cacheKey(access)}`;
   const hit = cache.get(key);
   const ttl = cacheMs();
-  if (hit?.text !== undefined && Date.now() - hit.at < ttl) return hit.text;
+  if (hit?.value !== undefined && Date.now() - hit.at < ttl) return hit.value;
   if (hit?.pending) return hit.pending;
   if (!hit && cache.size >= MAX_CACHE_ENTRIES) cache.delete(cache.keys().next().value);
-  const pending = collect(access, deps).then(formatFamilies);
+  const pending = build();
   cache.set(key, { ...hit, pending });
   try {
-    const text = await pending;
-    cache.set(key, { at: Date.now(), text });
-    return text;
+    const value = await pending;
+    cache.set(key, { at: Date.now(), value });
+    return value;
   } catch (error) {
     cache.delete(key);
     throw error;
   }
+}
+
+async function render(access, deps) {
+  return cached('metrics', access, () => collect(access, deps).then(formatFamilies));
 }
 
 function clearCache() {
@@ -345,5 +354,5 @@ function clearCache() {
 }
 
 module.exports = {
-  collect, render, clearCache, cacheKey, SECTIONS, STATUSES,
+  collect, render, cached, clearCache, cacheKey, scopedDevices, scopedVia, SECTIONS, STATUSES, UNRESOLVED,
 };

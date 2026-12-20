@@ -4,6 +4,7 @@ const settingsController = require('../controllers/settings.controller');
 const notificationChannels = require('../controllers/notification-channel.controller');
 const emailServer = require('../controllers/email-server.controller');
 const portController = require('../controllers/port.controller');
+const monitoring = require('../controllers/monitoring.controller');
 const { authenticate, authorize } = require('../middleware/auth.middleware');
 const { validateApiCredential, validateUUID } = require('../middleware/validation.middleware');
 
@@ -132,6 +133,11 @@ router.delete('/git-backup', authorize('admin'), settingsController.deleteGitBac
 router.get('/port-clients', authorize('admin'), portController.getConfig);
 router.put('/port-clients', authorize('admin'), portController.saveConfig);
 router.delete('/port-clients/clients', authorize('admin'), portController.purgeClients);
+
+// Monitoring tools (metrics export opt-in, device links): every role reads
+// (the device page and token dialog need it; nothing secret), admins change.
+router.get('/monitoring', monitoring.get);
+router.put('/monitoring', authorize('admin'), monitoring.save);
 
 // The mail server email channels send through (admin only; SMTP_HOST in the
 // environment takes precedence and makes these read-only).

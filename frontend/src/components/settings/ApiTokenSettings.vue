@@ -147,6 +147,11 @@
               </template>
             </v-checkbox>
             <p v-if="!form.dataClasses.length" class="text-caption text-error">Pick at least one.</p>
+            <p v-if="!monitoring.metricsActive" class="text-caption text-medium-emphasis mt-1">
+              Metrics for monitoring tools are turned off.
+              <template v-if="authStore.isAdmin">Turn them on in <router-link to="/settings?tab=monitoring">Settings → Monitoring</router-link>.</template>
+              <template v-else>An admin can turn them on in Settings → Monitoring.</template>
+            </p>
             <div class="text-subtitle-2 mt-4">Devices</div>
             <v-radio-group v-model="form.scope" density="compact" hide-details>
               <v-radio label="Every device" value="all" />
@@ -241,7 +246,7 @@
         <v-card-title>What {{ classesTarget?.name }} may read</v-card-title>
         <v-card-text>
           <v-checkbox
-            v-for="dataClass in DATA_CLASSES"
+            v-for="dataClass in grantableClasses"
             :key="dataClass.value"
             v-model="classesValue"
             :value="dataClass.value"
@@ -291,6 +296,7 @@ import apiTokenService from '@/services/apiTokens.service'
 import { useAuthStore } from '@/stores/auth'
 import { useGroupsStore } from '@/stores/groups'
 import { useNotificationsStore } from '@/stores/notifications'
+import { useMonitoringStore } from '@/stores/monitoring'
 import { timeAgo } from '@/models/activity'
 import {
   DATA_CLASSES, SELF_SERVICE_DATA_CLASSES, DEFAULT_DATA_CLASSES, DEFAULT_EXPIRY_DAYS, EXPIRY_OPTIONS, MAX_NAME_LENGTH,
@@ -301,6 +307,7 @@ import {
 const authStore = useAuthStore()
 const groupsStore = useGroupsStore()
 const notifications = useNotificationsStore()
+const monitoring = useMonitoringStore()
 
 // One chip per data class; a class with no effect is struck through.
 const ClassChips = (props) => {
@@ -320,7 +327,12 @@ const loading = ref(false)
 const loadError = ref(null)
 
 const roleOptions = computed(() => rolesUpTo(authStore.userRole))
-const creatableClasses = computed(() => DATA_CLASSES.filter((c) => authStore.isAdmin || SELF_SERVICE_DATA_CLASSES.includes(c.value)))
+// The metrics class only while an admin allows metrics export (Settings →
+// Monitoring); a token that already has it keeps it in the admin's dialog.
+const metricsOffered = (classes = []) => monitoring.metricsActive || classes.includes('metrics')
+const creatableClasses = computed(() => DATA_CLASSES.filter((c) => (authStore.isAdmin || SELF_SERVICE_DATA_CLASSES.includes(c.value))
+  && (c.value !== 'metrics' || metricsOffered())))
+const grantableClasses = computed(() => DATA_CLASSES.filter((c) => c.value !== 'metrics' || metricsOffered(classesTarget.value?.dataClasses)))
 
 const groupName = (id) => groupsStore.byId.get(id)?.name || 'a deleted group'
 function scopeText (token) {
@@ -448,6 +460,7 @@ async function revoke () {
 onMounted(() => {
   load()
   groupsStore.ensureGroups().catch(() => {})
+  monitoring.load().catch(() => {})
 })
 </script>
 

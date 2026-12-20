@@ -1046,6 +1046,20 @@ model PortClientConfig {
   updatedAt   DateTime @updatedAt
 }
 
+// Monitoring tools settings (Settings -> Monitoring, admin only; ROADMAP item 27).
+// Single row. metricsEnabled is the site's opt-in for /metrics and its feeds
+// (off until an admin turns it on; METRICS_ENABLED=false stays a hard off).
+// deviceLinks: [{ label, url }] URL templates for the device page's "Open in"
+// menu (constants/monitoring.js). No secrets here: every role may read it.
+model MonitoringConfig {
+  id             String   @id @default(uuid())
+  metricsEnabled Boolean  @default(false)
+  deviceLinks    Json     @default("[]")
+  updatedById    String? // plain column: nothing to hand over when the user is deleted
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+}
+
 // Per device and source (device-rest | ssh | cloud): when its ports were last read,
 // whether that worked, and per-port counts (uplinks keep a count, not clients).
 model PortReadState {

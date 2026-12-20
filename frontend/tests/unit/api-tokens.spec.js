@@ -12,11 +12,15 @@ import { createRequire } from 'node:module'
 vi.mock('@/services/apiTokens.service', () => ({
   default: { list: vi.fn(), listAll: vi.fn(), create: vi.fn(), setDataClasses: vi.fn(), revoke: vi.fn() }
 }))
+vi.mock('@/services/monitoring.service', () => ({
+  default: { get: vi.fn(), save: vi.fn() }
+}))
 vi.mock('@/services/device.service', () => ({
   default: { getDeviceGroups: vi.fn().mockResolvedValue([{ id: 'g1', name: 'Core' }]) }
 }))
 
 const { default: apiTokenService } = await import('@/services/apiTokens.service')
+const { default: monitoringService } = await import('@/services/monitoring.service')
 const { default: ApiTokenSettings } = await import('@/components/settings/ApiTokenSettings.vue')
 const { useAuthStore } = await import('@/stores/auth')
 const model = await import('@/models/api-tokens')
@@ -71,6 +75,7 @@ describe('api tokens: the card', () => {
     vi.clearAllMocks()
     apiTokenService.list.mockResolvedValue([])
     apiTokenService.listAll.mockResolvedValue([])
+    monitoringService.get.mockResolvedValue({ metricsEnabled: true, metricsAvailable: true, metricsActive: true, deviceLinks: [] })
   })
 
   test('a viewer gets their own role and no config class; no admin list', async () => {
@@ -80,6 +85,21 @@ describe('api tokens: the card', () => {
     expect(wrapper.vm.creatableClasses.map((c) => c.value)).toEqual(['inventory', 'metrics', 'network', 'identity'])
     expect(wrapper.text()).not.toContain('All tokens')
     wrapper.unmount()
+  })
+
+  test('while metrics export is off, the metrics class is not offered (admins get a link to turn it on)', async () => {
+    monitoringService.get.mockResolvedValue({ metricsEnabled: false, metricsAvailable: true, metricsActive: false, deviceLinks: [] })
+    const viewer = await mountCard('viewer')
+    expect(viewer.vm.creatableClasses.map((c) => c.value)).toEqual(['inventory', 'network', 'identity'])
+    viewer.unmount()
+    const admin = await mountCard('admin')
+    expect(admin.vm.creatableClasses.map((c) => c.value)).not.toContain('metrics')
+    // A token that already has the class keeps it in the admin's dialog.
+    admin.vm.classesTarget = { id: 't1', name: 'Old', dataClasses: ['metrics'] }
+    expect(admin.vm.grantableClasses.map((c) => c.value)).toContain('metrics')
+    admin.vm.classesTarget = { id: 't2', name: 'Other', dataClasses: ['inventory'] }
+    expect(admin.vm.grantableClasses.map((c) => c.value)).not.toContain('metrics')
+    admin.unmount()
   })
 
   test('create sends the form and shows the token once', async () => {

@@ -87,6 +87,7 @@
                 label="Edit"
                 @click="editDialog = true"
               />
+              <DeviceExternalLinks v-if="device" :device="device" />
               <ActionButton
                 v-if="device && xs"
                 variant="outlined"
@@ -760,6 +761,7 @@ import DevicePortsPanel from '@/components/devices/DevicePortsPanel.vue'
 import DeviceHistoryPanel from '@/components/devices/DeviceHistoryPanel.vue'
 import DeviceAddressLookup from '@/components/devices/DeviceAddressLookup.vue'
 import DeviceAlertsBanner from '@/components/devices/DeviceAlertsBanner.vue'
+import DeviceExternalLinks from '@/components/devices/DeviceExternalLinks.vue'
 import DeviceRecentRunsCard from '@/components/devices/DeviceRecentRunsCard.vue'
 import DeviceImagesCard from '@/components/devices/DeviceImagesCard.vue'
 import { imagesCardShown, runningVersion } from '@/models/firmware-images'

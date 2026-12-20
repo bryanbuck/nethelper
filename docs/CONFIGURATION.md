@@ -60,8 +60,9 @@ Generate secrets with `openssl rand -hex 32`.
 | `AUTH_RATE_LIMIT_MAX` | `10` | **Failed** login, refresh, and change-password attempts per IP per window. Also failed sign-ins on the MCP and metrics endpoints. |
 | `MCP_ENABLED` | `true` | The MCP server at `/mcp` for AI assistants ([MCP.md](MCP.md)). It answers only requests with an API token; `false` turns it off. |
 | `MCP_RATE_LIMIT_MAX` | `120` | MCP requests per minute per API token. Over it: a 429 with a JSON-RPC error and `Retry-After`. |
-| `METRICS_ENABLED` | `true` | The metrics endpoint at `/metrics` for monitoring tools ([METRICS.md](METRICS.md)). It answers only API tokens with the `metrics` class; `false` turns it off. |
-| `METRICS_RATE_LIMIT_MAX` | `30` | Scrapes per minute per API token. Over it: a JSON 429 with `Retry-After`. |
+| `METRICS_ENABLED` | `true` | The metrics endpoints for monitoring tools (`/metrics`, `/metrics/inventory`, `/metrics/check`; [METRICS.md](METRICS.md)). They also need an admin to turn metrics export on under **Settings → Monitoring** (off on a new install), and answer only API tokens with the `metrics` class. `false` turns them off whatever the setting says. |
+| `METRICS_RATE_LIMIT_MAX` | `30` | Scrapes and inventory reads per minute per API token. Over it: a JSON 429 with `Retry-After`. |
+| `METRICS_CHECK_RATE_LIMIT_MAX` | `600` | Nagios checks (`/metrics/check`) per minute per API token; higher because Nagios runs one per device. |
 | `METRICS_CACHE_SECONDS` | `15` | How long a built scrape is reused for the same access (0–300; 0 builds every scrape). Keeps an eager scraper off the database. |
 
 ### Logging
