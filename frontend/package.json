@@ -49,6 +49,9 @@
   "overrides": {
     "engine.io-client": {
       "ws": "^8.23.0"
+    },
+    "js-beautify": {
+      "glob": "^14.0.6"
     }
   }
 }
