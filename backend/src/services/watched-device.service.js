@@ -67,7 +67,7 @@ async function sightingsByMac(macs) {
 
 /**
  * Where Port Identity last saw this device's MAC: the switch and port, with
- * the port's PoE state and note label. null when it has no MAC or was never
+ * the port's PoE state, note label and pinned device. null when it has no MAC or was never
  * seen on a switch port (a Wi-Fi device, or a switch nothing reads).
  */
 async function connectedTo(device) {
@@ -78,7 +78,7 @@ async function connectedTo(device) {
   const prisma = getPrisma();
   const [states, note] = await Promise.all([
     prisma.portReadState.findMany({ where: { deviceId: row.deviceId }, select: { portSummary: true, readAt: true } }),
-    prisma.portNote.findFirst({ where: { deviceId: row.deviceId, port: normalizePortName(row.port) }, select: { label: true, location: true } }),
+    prisma.portNote.findFirst({ where: { deviceId: row.deviceId, port: normalizePortName(row.port) }, select: { label: true, location: true, expectedMac: true } }),
   ]);
   // Newest summary wins per port, as in the Ports view.
   let summary = null;
@@ -97,6 +97,10 @@ async function connectedTo(device) {
     description: summary?.description ?? null,
     noteLabel: note?.label || null,
     noteLocation: note?.location || null,
+    // The port's pinned device (a note's expectedMac, port.expected-client):
+    // pinned = this device is the one the port expects.
+    expectedMac: note?.expectedMac || null,
+    pinned: Boolean(note?.expectedMac) && normalizeMac(note.expectedMac) === mac,
   };
 }
 

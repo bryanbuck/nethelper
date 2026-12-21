@@ -118,9 +118,12 @@ function collapse(items, windowMs = FLAP_WINDOW_MS) {
 }
 
 function parseOptions({
-  categories, deviceId, vendor, deviceIds, before, limit,
+  categories, deviceId, vendor, watchedCategory, deviceIds, before, limit,
 } = {}) {
-  const cats = categories?.length ? categories : DEFAULT_CATEGORIES;
+  // A watched-device category only matches watched devices, whose changes
+  // are the `watched` category: the default set gains it.
+  const cats = categories?.length ? categories
+    : (watchedCategory ? [...new Set([...DEFAULT_CATEGORIES, 'watched'])] : DEFAULT_CATEGORIES);
   const unknown = cats.filter((c) => !CATEGORIES.includes(c));
   if (unknown.length) throw new ActivityError(`Unknown categories: ${unknown.join(', ')}`);
   let beforeDate = null;
@@ -133,6 +136,7 @@ function parseOptions({
     categories: cats,
     deviceId: deviceId || null,
     vendor: vendor || null,
+    watchedCategory: watchedCategory || null,
     // Only these devices (an AI caller's device scope); site-level cloud alarms are left out.
     deviceIds: Array.isArray(deviceIds) ? deviceIds : null,
     before: beforeDate,
@@ -310,7 +314,7 @@ async function cloudAlarmItems(prisma, opts, alarmWhere, timeWhere) {
 
 /**
  * One page of the feed.
- * @param {{categories?: string[], deviceId?: string, vendor?: string, before?: string, limit?: number}} options
+ * @param {{categories?: string[], deviceId?: string, vendor?: string, watchedCategory?: string, before?: string, limit?: number}} options
  * @returns {Promise<{items: object[], nextBefore: string|null, categories: string[]}>}
  */
 async function list(options) {
@@ -322,12 +326,21 @@ async function list(options) {
   if (opts.deviceId) {
     deviceWhere = { deviceId: opts.deviceId };
     alarmWhere = deviceWhere;
-  } else if (opts.vendor) {
-    const ids = await prisma.device.findMany({ where: { vendor: opts.vendor }, select: { id: true } });
+  } else if (opts.vendor || opts.watchedCategory) {
+    const where = {
+      ...(opts.vendor && { vendor: opts.vendor }),
+      ...(opts.watchedCategory && { type: WATCHED_TYPE, category: opts.watchedCategory }),
+    };
+    const ids = await prisma.device.findMany({ where, select: { id: true } });
     deviceWhere = { deviceId: { in: ids.map((d) => d.id) } };
-    // A site-level alarm belongs to the vendor of the cloud that raised it.
-    const providers = Object.values(CLOUD_PROVIDERS).filter((p) => p.vendor === opts.vendor).map((p) => p.id);
-    alarmWhere = { OR: [deviceWhere, { deviceId: null, provider: { in: providers } }] };
+    if (opts.watchedCategory) {
+      // Watched devices have no cloud: no site-level alarm is theirs.
+      alarmWhere = deviceWhere;
+    } else {
+      // A site-level alarm belongs to the vendor of the cloud that raised it.
+      const providers = Object.values(CLOUD_PROVIDERS).filter((p) => p.vendor === opts.vendor).map((p) => p.id);
+      alarmWhere = { OR: [deviceWhere, { deviceId: null, provider: { in: providers } }] };
+    }
   }
   if (opts.deviceIds) {
     const allowed = new Set(opts.deviceIds);

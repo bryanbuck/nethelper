@@ -37,6 +37,7 @@ router.post('/credential', authorize('admin', 'operator'), validateDevice.assign
 
 // Turn "alert when offline" on or off for many watched devices
 router.post('/watch-alerts', authorize('admin', 'operator'), validateDevice.offlineAlerts, deviceController.setOfflineAlerts);
+router.post('/watch-category', authorize('admin', 'operator'), validateDevice.watchedCategory, deviceController.setWatchedCategory);
 // Turn ping monitoring on or off for many network devices (watched devices are always pinged)
 router.post('/ping', authorize('admin', 'operator'), validateDevice.pingEnabled, deviceController.setPingEnabled);
 

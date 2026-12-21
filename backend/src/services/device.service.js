@@ -562,6 +562,19 @@ class DeviceService {
   }
 
   /**
+   * Set the category of many watched devices at once (rows of another class,
+   * and rows already in that category, are left alone). Returns { updated }.
+   */
+  async setWatchedCategory(ids, category) {
+    const prisma = getPrisma();
+    const { count } = await prisma.device.updateMany({
+      where: { id: { in: ids }, type: WATCHED_TYPE, OR: [{ category: { not: category } }, { category: null }] },
+      data: { category, updatedAt: new Date() },
+    });
+    return { updated: count };
+  }
+
+  /**
    * Turn ping monitoring on or off for many network devices at once (watched
    * devices are always pinged and are left alone). Turning it off clears each
    * device's ping result and ping alert now rather than at the next sweep;

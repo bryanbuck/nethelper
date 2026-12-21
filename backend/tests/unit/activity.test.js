@@ -162,6 +162,20 @@ describe('list', () => {
     });
   });
 
+  test('a watched-device category narrows to those watched devices, adds the watched category, drops site-level alarms', async () => {
+    mockPrisma.device.findMany.mockResolvedValueOnce([{ id: 'p1' }]);
+    const { categories } = await list({ watchedCategory: 'printer' });
+    expect(categories).toContain('watched');
+    expect(mockPrisma.device.findMany.mock.calls[0][0].where).toEqual({ type: 'endpoint', category: 'printer' });
+    expect(mockPrisma.deviceEvent.findMany.mock.calls[0][0].where.deviceId).toEqual({ in: ['p1'] });
+    expect(mockPrisma.cloudAlarm.findMany.mock.calls[0][0].where).toEqual({ deviceId: { in: ['p1'] } });
+
+    // Categories asked for explicitly are kept as they are.
+    jest.clearAllMocks();
+    mockPrisma.device.findMany.mockResolvedValueOnce([]);
+    expect((await list({ watchedCategory: 'camera', categories: ['alert'] })).categories).toEqual(['alert']);
+  });
+
   test('deviceIds (an AI caller\'s scope) narrows every source and drops site-level alarms', async () => {
     mockPrisma.device.findMany.mockResolvedValueOnce([{ id: 'd9' }, { id: 'd2' }]);
     await list({ vendor: 'juniper', deviceIds: ['d1', 'd2'] });

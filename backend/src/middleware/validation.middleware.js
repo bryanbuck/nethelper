@@ -119,6 +119,12 @@ const validateDevice = {
       .withMessage('Send enabled, alertDelaySeconds, or both'),
     handleValidationErrors,
   ],
+  watchedCategory: [
+    body('ids').isArray({ min: 1, max: 500 }).withMessage('ids must list 1 to 500 devices'),
+    body('ids.*').isUUID().withMessage('Invalid device ID'),
+    body('category').isIn(WATCHED_CATEGORIES).withMessage(`category must be one of: ${WATCHED_CATEGORIES.join(', ')}`),
+    handleValidationErrors,
+  ],
 };
 
 // Automation validation rules
@@ -561,6 +567,7 @@ const validateActivity = {
       .withMessage(`categories must be one or more of ${ACTIVITY_CATEGORIES.join(', ')}`),
     query('deviceId').optional().isUUID(),
     query('vendor').optional().isIn(VENDOR_IDS),
+    query('watchedCategory').optional().isIn(WATCHED_CATEGORIES).withMessage('Invalid watched category'),
     query('before').optional().isISO8601().withMessage('before must be an ISO timestamp'),
     query('limit').optional().isInt({ min: 1, max: 200 }).toInt(),
     handleValidationErrors,

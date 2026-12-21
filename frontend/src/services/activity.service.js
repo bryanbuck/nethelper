@@ -4,7 +4,7 @@ import { handleApiError } from '@/utils/apiError'
 class ActivityService {
   /**
    * One page of the fleet Activity feed, newest first.
-   * @param {Object} params - { categories?: string[], deviceId?: string, vendor?: string, before?: string, limit?: number }
+   * @param {Object} params - { categories?: string[], deviceId?: string, vendor?: string, watchedCategory?: string, before?: string, limit?: number }
    * @returns {Promise<Object>} { success, data, nextBefore, categories }
    */
   async list(params = {}) {

@@ -39,6 +39,17 @@
             clearable
             class="filter-field"
           />
+          <v-select
+            v-if="showWatchedCategory"
+            v-model="watchedCategory"
+            :items="watchedCategories"
+            label="Watched category"
+            density="compact"
+            variant="outlined"
+            hide-details
+            clearable
+            class="filter-field"
+          />
           <v-autocomplete
             v-model="deviceId"
             :items="deviceOptions"
@@ -94,6 +105,7 @@ import { useDevicesStore } from '@/stores/devices'
 import { useActivityFeed } from '@/composables/useActivityFeed'
 import { ACTIVITY_CATEGORIES, DEFAULT_ACTIVITY_CATEGORIES, dayLabel } from '@/models/activity'
 import { vendorOptions } from '@/models/vendors'
+import { WATCHED_CATEGORIES, categoryOptions } from '@/models/watched-devices'
 import ActivityItem from '@/components/activity/ActivityItem.vue'
 
 const route = useRoute()
@@ -105,11 +117,23 @@ const fromQuery = String(route.query.categories || '').split(',').filter((c) => 
 const categories = ref(fromQuery.length ? fromQuery : [...DEFAULT_ACTIVITY_CATEGORIES])
 const deviceId = ref(route.query.deviceId || null)
 const vendor = ref(route.query.vendor || null)
+// Watched devices of one category (printers, cameras...); their changes are the Watched category.
+const watchedCategory = ref(WATCHED_CATEGORIES.includes(route.query.watchedCategory) ? route.query.watchedCategory : null)
+const watchedCategories = categoryOptions()
+if (watchedCategory.value && !categories.value.includes('watched')) categories.value.push('watched')
+const showWatchedCategory = computed(() => categories.value.includes('watched'))
+watch(watchedCategory, (value) => {
+  if (value && !categories.value.includes('watched')) categories.value = [...categories.value, 'watched']
+})
+// Turning the Watched category off drops the watched-device filter with it.
+watch(categories, (value) => {
+  if (!value.includes('watched')) watchedCategory.value = null
+}, { deep: true })
 
-const { items, nextBefore, loading, loadingMore, error, load, loadMore } = useActivityFeed({ categories, deviceId, vendor })
+const { items, nextBefore, loading, loadingMore, error, load, loadMore } = useActivityFeed({ categories, deviceId, vendor, watchedCategory })
 
 // Filters live in the URL, so a filtered feed can be linked and survives a reload.
-watch([categories, deviceId, vendor], () => {
+watch([categories, deviceId, vendor, watchedCategory], () => {
   const isDefault = categories.value.length === DEFAULT_ACTIVITY_CATEGORIES.length &&
     DEFAULT_ACTIVITY_CATEGORIES.every((c) => categories.value.includes(c))
   router.replace({
@@ -118,6 +142,7 @@ watch([categories, deviceId, vendor], () => {
       categories: isDefault ? undefined : categories.value.join(','),
       deviceId: deviceId.value || undefined,
       vendor: vendor.value || undefined,
+      watchedCategory: watchedCategory.value || undefined,
     },
   })
 }, { deep: true })

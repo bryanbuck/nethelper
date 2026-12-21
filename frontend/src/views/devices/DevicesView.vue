@@ -354,6 +354,7 @@ import {
   writeLastClass,
   classForQuery
 } from '@/models/device-view'
+import { WATCHED_VIEW_QUERY_KEYS } from '@/models/watched-view'
 
 const route = useRoute()
 const router = useRouter()
@@ -527,18 +528,21 @@ const handleEditDevice = (device) => {
 // Filters is how to get the unfiltered list back.
 const userId = authStore.user?.id || null
 const initialView = () => {
-  if (hasViewQuery(route.query)) return viewFromQuery(route.query)
+  // With ?class=watched the view keys on the URL are the Watched list's
+  if (route.query.class !== 'watched' && hasViewQuery(route.query)) return viewFromQuery(route.query)
   return readLastView(userId) || defaultView()
 }
 const view = ref(initialView())
 
 const syncUrl = (v) => {
-  const query = { ...otherQuery(route.query), ...viewToQuery(v) }
   // A bare /devices reopens the class the user was last on (this session)
   const wanted = classForQuery(route.query, readLastClass(userId))
   writeLastClass(userId, wanted)
-  if (wanted === 'watched') query.class = 'watched'
-  else delete query.class
+  // The Watched list owns the URL while it shows (WatchedDevicesPanel.vue)
+  const query = wanted === 'watched'
+    ? { ...route.query, class: 'watched' }
+    : { ...otherQuery(route.query), ...viewToQuery(v) }
+  if (wanted !== 'watched') delete query.class
   if (JSON.stringify(query) !== JSON.stringify(route.query)) router.replace({ query })
 }
 // Immediate: a view that came from a link becomes the remembered one too
@@ -549,7 +553,7 @@ watch(view, (v) => {
 // Follow the URL when it changes under us: back/forward, a dashboard card's
 // ?status= link (that replaces the whole view). A bare /devices keeps the view.
 watch(() => route.query, (query) => {
-  if (route.path !== '/devices') return
+  if (route.path !== '/devices' || query.class === 'watched') return
   if (!hasViewQuery(query)) {
     syncUrl(view.value)
     return
@@ -565,9 +569,10 @@ const deviceClass = computed(() => (route.query.class === 'watched' ? 'watched' 
 const setDeviceClass = (value) => {
   if (value === deviceClass.value) return
   writeLastClass(userId, value)
-  const query = { ...route.query }
-  if (value === 'watched') query.class = 'watched'
-  else delete query.class
+  // Each list writes its own view keys; the other list's go
+  const base = Object.fromEntries(Object.entries(otherQuery(route.query))
+    .filter(([k]) => k !== 'class' && !WATCHED_VIEW_QUERY_KEYS.includes(k)))
+  const query = value === 'watched' ? { ...base, class: 'watched' } : { ...base, ...viewToQuery(view.value) }
   router.replace({ query })
 }
 const watchOpen = ref(false)
