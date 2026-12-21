@@ -11,6 +11,7 @@ const mockPrisma = {
   cloudIntegration: { findMany: jest.fn() },
   cloudStatusCheck: { findMany: jest.fn() },
   appBackupRun: { findFirst: jest.fn() },
+  serviceCheck: { findMany: jest.fn() },
 };
 jest.mock('../../src/config/database', () => ({ getPrisma: () => mockPrisma }));
 jest.mock('../../src/services/run-stats', () => ({ stats: jest.fn() }));
@@ -48,6 +49,17 @@ function seed() {
   mockPrisma.cloudStatusCheck.findMany.mockResolvedValue([{
     integrationId: 'ci1', syncStatus: 'failed', syncedAt: new Date('2026-12-19T09:00:00Z'), syncSucceededAt: new Date('2026-12-19T08:00:00Z'), syncDevices: 40, checkedAt: null,
   }]);
+  mockPrisma.serviceCheck.findMany.mockResolvedValue([
+    {
+      id: 'c1', name: 'Web', type: 'tls', deviceId: 'p1', status: 'degraded', enabled: true, lastCheckedAt: new Date('2026-12-19T10:00:00Z'), lastLatencyMs: 250, lastData: { daysLeft: 12, validTo: '2027-01-01T00:00:00.000Z' },
+    },
+    {
+      id: 'c2', name: 'DNS', type: 'dns', deviceId: null, status: 'down', enabled: true, lastCheckedAt: new Date('2026-12-19T10:00:00Z'), lastLatencyMs: 5000, lastData: null,
+    },
+    {
+      id: 'c3', name: 'Off', type: 'tcp', deviceId: 'p1', status: 'paused', enabled: false, lastCheckedAt: null, lastLatencyMs: null, lastData: null,
+    },
+  ]);
   mockPrisma.appBackupRun.findFirst.mockResolvedValue({ status: 'success', startedAt: new Date('2026-12-19T03:00:00Z'), finishedAt: new Date('2026-12-19T03:01:00Z') });
   runStats.stats.mockReturnValue([{
     name: 'topology', intervalMs: 3600000, last: { at: '2026-12-19T09:00:00.000Z', durationMs: 42000, ok: true }, running: null, overruns: 0, failed: 1, skipped: 2,
@@ -66,6 +78,27 @@ const render = async (access, scope) => {
 beforeEach(() => {
   jest.clearAllMocks();
   seed();
+});
+
+describe('service checks', () => {
+  test('up, degraded, latency and certificate; nothing for a paused check but its info', async () => {
+    const text = await render({ role: 'viewer', deviceScope: null });
+    expect(text).toContain('nethelper_check_info{check_id="c2",type="dns",name="DNS"} 1');
+    expect(text).toContain('nethelper_check_up{check_id="c1",device_id="p1",type="tls"} 1');
+    expect(text).toContain('nethelper_check_up{check_id="c2",type="dns"} 0');
+    expect(text).toContain('nethelper_check_degraded{check_id="c1"} 1');
+    expect(text).toContain('nethelper_check_latency_seconds{check_id="c1"} 0.25');
+    expect(text).not.toContain('nethelper_check_latency_seconds{check_id="c2"}');
+    expect(text).toContain('nethelper_check_certificate_days_left{check_id="c1"} 12');
+    expect(text).toContain('nethelper_check_certificate_expiry_timestamp_seconds{check_id="c1"} 1798761600');
+    expect(text).not.toContain('nethelper_check_up{check_id="c3"');
+    expect(text).toContain('nethelper_metrics_section_ok{section="checks"} 1');
+  });
+
+  test('a scoped token reads only the checks on its devices', async () => {
+    await render({ role: 'viewer', deviceScope: { groupIds: ['g1'] } }, scoped(['p1']));
+    expect(mockPrisma.serviceCheck.findMany).toHaveBeenCalledWith(expect.objectContaining({ where: { deviceId: { in: ['p1'] } } }));
+  });
 });
 
 describe('device series', () => {

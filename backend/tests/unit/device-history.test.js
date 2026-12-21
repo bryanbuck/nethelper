@@ -6,13 +6,17 @@ const mockPrisma = {
   device: { findUnique: jest.fn() },
   deviceEvent: { findFirst: jest.fn(), findMany: jest.fn() },
   configBackup: { findMany: jest.fn(), findFirst: jest.fn() },
+  serviceCheck: { findMany: jest.fn(async () => []) },
+  checkEvent: { findMany: jest.fn(async () => []), findFirst: jest.fn(async () => null) },
 };
 jest.mock('../../src/config/database', () => ({ getPrisma: () => mockPrisma }));
 const mockPingRollup = { hours: jest.fn(async () => []) };
 jest.mock('../../src/services/ping-rollup.service', () => mockPingRollup);
+const mockCheckRollup = { pointsFor: jest.fn(async () => new Map()) };
+jest.mock('../../src/services/checks/check-rollup.service', () => mockCheckRollup);
 
 const {
-  getHistory, resolveWindow, buildSegments, combineSegments, overlaySegments, availability, availabilityOf,
+  getHistory, resolveWindow, buildSegments, checkSegments, combineSegments, overlaySegments, availability, availabilityOf,
 } = require('../../src/services/device-history.service');
 
 const t = (hhmm) => new Date(`2026-10-22T${hhmm}:00Z`);
@@ -198,6 +202,45 @@ describe('a service check that decides the status', () => {
     expect(history.lanes[2].segments.map((x) => [x.state, x.source])).toEqual([['unknown', 'ping'], ['offline', 'ping'], ['online', 'check']]);
     // 1 h offline (ping), then 10 h online (the check), of 11 known hours
     expect(history.availability).toMatchObject({ uptimePct: 90.9, outages: 1 });
+  });
+
+  test('each check on the device has a lane; the deciding one replaces the check.* lane', async () => {
+    mockPrisma.device.findUnique.mockResolvedValue({ id: 'd1', managementMode: 'direct', cloudIntegrationId: null });
+    mockPrisma.deviceEvent.findFirst.mockResolvedValue(null);
+    mockPrisma.deviceEvent.findMany.mockImplementation(byPrefix(EVENTS));
+    mockPrisma.configBackup.findMany.mockResolvedValue([]);
+    mockPrisma.configBackup.findFirst.mockResolvedValue(null);
+    mockPrisma.serviceCheck.findMany.mockResolvedValueOnce([
+      { id: 'c1', name: 'RTSP', type: 'tcp', decidesStatus: true, enabled: true },
+      { id: 'c2', name: 'Web', type: 'http', decidesStatus: false, enabled: true },
+    ]);
+    mockPrisma.checkEvent.findMany.mockResolvedValueOnce([
+      { checkId: 'c1', occurredAt: t('02:00'), status: 'up', message: 'Connected', latencyMs: 3 },
+      { checkId: 'c2', occurredAt: t('03:00'), status: 'down', message: 'HTTP 502', latencyMs: 40 },
+    ]);
+    mockPrisma.checkEvent.findFirst.mockImplementation(async ({ where }) => (where.checkId === 'c2'
+      ? { checkId: 'c2', occurredAt: t('00:00'), status: 'up', message: 'HTTP 200', latencyMs: 20 } : null));
+    mockCheckRollup.pointsFor.mockResolvedValueOnce(new Map([['c2', [{ at: t('03:00').toISOString(), runs: 60, up: 0, degraded: 0, down: 60 }]]]));
+    const history = await getHistory('d1', { from: from.toISOString(), to: to.toISOString() });
+    expect(history.lanes.map((l) => l.key)).toEqual(['ping', 'check:c1', 'check:c2', 'status']);
+    expect(history.lanes[1]).toMatchObject({ label: 'RTSP', decides: true, kind: 'check' });
+    expect(history.lanes[2].segments.map((x) => [x.state, x.message])).toEqual([['up', 'HTTP 200'], ['down', 'HTTP 502']]);
+    expect(history.lanes[2].latency).toHaveLength(1);
+    // Status still follows the deciding check's check.* events
+    expect(history.availability).toMatchObject({ uptimePct: 90.9 });
+    mockPrisma.checkEvent.findFirst.mockReset();
+    mockPrisma.checkEvent.findFirst.mockResolvedValue(null);
+  });
+
+  test('checkSegments: unknown before the first change, then each change with its result line', () => {
+    expect(checkSegments([
+      { occurredAt: t('02:00'), status: 'up', message: 'OK', latencyMs: 5 },
+      { occurredAt: t('05:00'), status: 'paused', message: 'Turned off', latencyMs: null },
+    ], null, from, to)).toEqual([
+      { from, to: t('02:00'), state: 'unknown', message: null, latencyMs: null },
+      { from: t('02:00'), to: t('05:00'), state: 'up', message: 'OK', latencyMs: 5 },
+      { from: t('05:00'), to, state: 'paused', message: 'Turned off', latencyMs: null },
+    ]);
   });
 
   test('availability() follows the check for devices that have one, ping for the rest', async () => {

@@ -177,7 +177,7 @@ Checks themselves are added on the **Checks** page or a watched device's Overvie
 | `CHECKS_ENABLED` | `true` | `false` stops running checks; they stay listed with their last result. |
 | `CHECK_SWEEP_INTERVAL` | `15000` | Milliseconds between looks for checks that are due (5000–60000). Each check runs on its own interval (30 s to 1 h). |
 | `CHECK_CONCURRENCY` | `10` | Checks run at once (1–64). A check waits up to its timeout (at most 30 s). |
-| `CHECK_EVENT_RETENTION_DAYS` | `90` | Status changes older than this are deleted daily; each check keeps its current state. |
+| `CHECK_EVENT_RETENTION_DAYS` | `90` | Status changes and hourly results (the latency chart) older than this are deleted daily; each check keeps its current state. |
 
 ### Config backups
 

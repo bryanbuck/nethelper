@@ -178,6 +178,17 @@ Gauges unless marked counter. Timestamps are Unix seconds. A value NetHelper doe
 | `nethelper_cloud_integration_devices` | Devices the last successful sync listed |
 | `nethelper_cloud_integration_last_status_check_timestamp_seconds` | Last status refresh |
 
+**Service checks** (label `check_id`; a token limited to device groups sees only the checks on its devices, an unlimited one also the standalone checks)
+
+| Metric | Meaning |
+|---|---|
+| `nethelper_check_info` | 1 per check; labels `device_id` (absent for a standalone check), `type`, `name` |
+| `nethelper_check_up{check_id,device_id,type}` | 1 when its last status is up or degraded, 0 when down; absent while paused or not run yet |
+| `nethelper_check_degraded` | 1 when degraded (slow, or not quite as expected) |
+| `nethelper_check_latency_seconds` | How long its last passing run took |
+| `nethelper_check_last_run_timestamp_seconds` | When it last ran |
+| `nethelper_check_certificate_days_left` / `nethelper_check_certificate_expiry_timestamp_seconds` | TLS checks: the certificate it last saw |
+
 **NetHelper's own health** (admin tokens only)
 
 | Metric | Meaning |

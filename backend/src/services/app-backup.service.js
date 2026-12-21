@@ -55,7 +55,7 @@ const MASK = '***';
 // and the hourly ping rollups, which can be large and which the instance
 // rebuilds over time. The tables themselves are kept (schema), only their
 // rows are left out.
-const HISTORY_TABLES = ['DeviceEvent', 'CloudAlarm', 'AuditLog', 'Execution', 'TopologyChange', 'AppBackupRun', 'DevicePingHour', 'SystemHour'];
+const HISTORY_TABLES = ['DeviceEvent', 'CloudAlarm', 'AuditLog', 'Execution', 'TopologyChange', 'AppBackupRun', 'DevicePingHour', 'SystemHour', 'CheckEvent', 'CheckHour'];
 // Members written into the staging dir; a data folder may not use these names.
 const RESERVED_MEMBERS = ['manifest.json', 'db.dump', 'encryption-key', 'git-known_hosts'];
 

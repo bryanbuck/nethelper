@@ -36,6 +36,23 @@
             <v-col cols="12" sm="6">
               <v-text-field v-model="form.name" label="Name" variant="outlined" :rules="[rules.required]" :placeholder="namePlaceholder" />
             </v-col>
+            <!-- From a seed's open ports: other checks worth adding -->
+            <v-col v-if="suggestions.length > 1" cols="12">
+              <div class="d-flex flex-wrap align-center ga-1">
+                <span class="text-caption text-medium-emphasis mr-1">From its open ports:</span>
+                <v-chip
+                  v-for="s in suggestions"
+                  :key="`${s.type}:${s.port}`"
+                  size="small"
+                  :variant="form.type === s.type && Number(form.port) === s.port ? 'flat' : 'outlined'"
+                  :color="form.type === s.type && Number(form.port) === s.port ? 'primary' : undefined"
+                  :prepend-icon="checkTypeInfo(s.type).icon"
+                  @click="useSuggestion(s)"
+                >
+                  {{ s.label }}
+                </v-chip>
+              </div>
+            </v-col>
 
             <v-col cols="12">
               <v-autocomplete
@@ -47,6 +64,7 @@
                 clearable
                 hint="Attach it to a watched device to see it on that device's page, or leave it standalone (an external site, a public resolver). Network gear can't have checks for now."
                 persistent-hint
+                @update:model-value="onDevicePicked"
               />
             </v-col>
             <v-col v-if="form.deviceId" cols="12">
@@ -121,7 +139,39 @@
                 <v-checkbox v-model="form.params.followRedirects" label="Follow redirects" density="compact" hide-details />
                 <v-checkbox v-model="form.params.ignoreTlsErrors" label="Ignore certificate errors (self-signed)" density="compact" hide-details />
               </v-col>
+              <!-- Signing in: the page behind a login, a status API that wants a token -->
+              <v-col cols="12" sm="6">
+                <v-select
+                  v-model="form.params.authType"
+                  :items="AUTH_OPTIONS"
+                  label="Sign in"
+                  variant="outlined"
+                  hint="To check the page itself rather than its login prompt"
+                  persistent-hint
+                />
+              </v-col>
+              <v-col v-if="form.params.authType === 'basic'" cols="12" sm="6">
+                <v-text-field v-model="form.params.authUser" label="User name" variant="outlined" autocomplete="off" :rules="[rules.required]" />
+              </v-col>
+              <v-col v-if="form.params.authType === 'header'" cols="12" sm="6">
+                <v-text-field v-model="form.params.authHeader" label="Header name" variant="outlined" placeholder="X-API-Key" :rules="[rules.required]" />
+              </v-col>
             </template>
+            <v-col v-if="secretField" cols="12" :sm="form.type === 'radius' ? 8 : 6">
+              <v-text-field
+                v-model="form.params[secretField.key]"
+                :label="secretField.label"
+                :type="showSecret ? 'text' : 'password'"
+                :append-inner-icon="showSecret ? 'mdi-eye-off' : 'mdi-eye'"
+                variant="outlined"
+                autocomplete="new-password"
+                :rules="[rules.required]"
+                :hint="secretField.hint"
+                persistent-hint
+                @click:append-inner="showSecret = !showSecret"
+                @focus="clearMask"
+              />
+            </v-col>
 
             <!-- TLS certificate -->
             <template v-if="form.type === 'tls'">
@@ -250,7 +300,8 @@ import { useDevicesStore } from '@/stores/devices'
 import { isNetworkGear } from '@/models/Device'
 import {
   PARAM_DEFAULTS, HTTP_SCHEMES, DNS_RECORD_TYPES, MAX_TIMEOUT_SECONDS, MAX_FAILURES_TO_DOWN, ALERT_DELAY_OPTIONS,
-  checkTypeInfo, checkStatusInfo, typeOptions, intervalOptions, defaultPort, parseUrl, blankCheck, delayToPicker, pickerToDelay
+  checkTypeInfo, checkStatusInfo, checkTypeLabel, typeOptions, intervalOptions, defaultPort, parseUrl, blankCheck, delayToPicker, pickerToDelay,
+  seedCheck, seedName, applySuggestion, AUTH_OPTIONS, SECRET_PARAMS, SECRET_MASK, secretLabel
 } from '@/models/checks'
 
 const props = defineProps({
@@ -258,7 +309,9 @@ const props = defineProps({
   // A check to edit; null adds one.
   check: { type: Object, default: null },
   // A new check starts on this device (the device page's card).
-  deviceId: { type: String, default: null }
+  deviceId: { type: String, default: null },
+  // A new check started elsewhere: { deviceId?, host?, name?, openPorts? } (models/checks.js seedCheck)
+  seed: { type: Object, default: null }
 })
 const emit = defineEmits(['update:modelValue', 'saved'])
 
@@ -278,6 +331,32 @@ const saving = ref(false)
 const testResult = ref(null)
 const error = ref('')
 const devicesLoading = ref(false)
+const suggestions = ref([])
+const showSecret = ref(false)
+
+// The type's secret field (a web page's password/token/header value, a RADIUS
+// shared secret). A saved one comes back as *** and is kept while the check
+// goes to the same place; another host, port or scheme needs it typed again.
+const secretField = computed(() => {
+  const key = SECRET_PARAMS[form.value.type]
+  const label = secretLabel(form.value.type, form.value.params)
+  if (!key || !label) return null
+  const saved = props.check && props.check.type === form.value.type && props.check.params?.[key] === SECRET_MASK
+  const radius = form.value.type === 'radius'
+  return {
+    key,
+    label,
+    hint: saved
+      ? `Saved; *** keeps it. Changing the host, port${radius ? '' : ' or scheme'} means typing it again.`
+      : (radius ? 'NetHelper\'s address must be a RADIUS client of the server, with this secret' : 'Stored encrypted, never shown again')
+  }
+})
+// A focused *** is cleared only when the user starts over: typing replaces it.
+function clearMask(event) {
+  if (form.value.params[secretField.value?.key] === SECRET_MASK) event.target?.select?.()
+}
+// The name a seed made ("Printer web page"): follows the type until edited.
+const autoName = ref('')
 
 const rules = {
   required: (v) => (v != null && String(v).trim() !== '') || 'Required',
@@ -303,6 +382,7 @@ watch(() => props.modelValue, async (open) => {
   if (!open) return
   testResult.value = null
   error.value = ''
+  showSecret.value = false
   if (props.check) {
     const c = props.check
     form.value = {
@@ -313,14 +393,25 @@ watch(() => props.modelValue, async (open) => {
     }
     useDeviceAddress.value = Boolean(c.deviceId && !c.host)
     delay.value = delayToPicker(c.alertDelaySeconds)
+    suggestions.value = []
+  } else if (props.seed) {
+    const seeded = seedCheck(props.seed)
+    form.value = seeded.check
+    suggestions.value = seeded.suggestions
+    autoName.value = seeded.check.name
+    useDeviceAddress.value = Boolean(props.seed.deviceId)
+    delay.value = delayToPicker(null)
   } else {
     form.value = blankCheck('http', props.deviceId)
     useDeviceAddress.value = Boolean(props.deviceId)
     delay.value = delayToPicker(null)
+    suggestions.value = []
   }
   devicesLoading.value = true
   try {
     await devicesStore.ensureAllDevices()
+    // A device watched a moment ago (the Watch dialog's next step) isn't held yet.
+    if (form.value.deviceId && !devicesStore.devices.some((d) => d.id === form.value.deviceId)) await devicesStore.fetchDevices()
   } catch {
     // The picker stays empty; the check can still be standalone.
   } finally {
@@ -328,9 +419,28 @@ watch(() => props.modelValue, async (open) => {
   }
 })
 
+// A device picked while no host is typed: check the device's address (the usual case)
+function onDevicePicked(id) {
+  if (id && !(form.value.host || '').trim()) useDeviceAddress.value = true
+}
+
+function renameFor(type) {
+  const base = seedName(props.seed || {})
+  if (!autoName.value || form.value.name !== autoName.value || !base) return
+  autoName.value = `${base} ${checkTypeLabel(type).toLowerCase()}`.slice(0, 100)
+  form.value.name = autoName.value
+}
+
 function onTypeChange(type) {
   form.value.params = { ...PARAM_DEFAULTS[type] }
   form.value.port = defaultPort(type, form.value.params)
+  renameFor(type)
+  testResult.value = null
+}
+
+function useSuggestion(suggestion) {
+  renameFor(suggestion.type)
+  form.value = applySuggestion(form.value, suggestion)
   testResult.value = null
 }
 
@@ -378,7 +488,8 @@ async function test() {
   testResult.value = null
   try {
     // Test needs a name only to pass the shared checks.
-    testResult.value = await checksService.test({ ...payload(), name: form.value.name?.trim() || 'Test' })
+    // A saved check's id lets the server use its stored secret for a masked one.
+    testResult.value = await checksService.test({ ...payload(), name: form.value.name?.trim() || 'Test', ...(props.check && { id: props.check.id }) })
   } catch (e) {
     error.value = e.userMessage || 'Could not run the test'
   } finally {

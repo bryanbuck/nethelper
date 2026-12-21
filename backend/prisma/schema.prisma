@@ -1168,6 +1168,7 @@ model ServiceCheck {
   createdAt         DateTime     @default(now())
   updatedAt         DateTime     @updatedAt
   events            CheckEvent[]
+  hours             CheckHour[]
 
   @@index([deviceId])
   @@index([status])
@@ -1191,4 +1192,25 @@ model CheckEvent {
   @@index([checkId, occurredAt])
   @@index([deviceId, occurredAt])
   @@index([occurredAt])
+}
+
+// A check's runs per hour (services/checks/check-rollup.service.js): result
+// counts and latency, written every ten minutes and at shutdown by adding to
+// the hour's row. Cascades with its check (a merge moves the check, so the
+// rows follow it); pruned after CHECK_EVENT_RETENTION_DAYS.
+model CheckHour {
+  check        ServiceCheck @relation(fields: [checkId], references: [id], onDelete: Cascade)
+  checkId      String
+  hour         DateTime // start of the hour (UTC)
+  runs         Int          @default(0)
+  up           Int          @default(0)
+  degraded     Int          @default(0)
+  down         Int          @default(0) // failed runs (before failuresToDown too)
+  latencyMin   Int?
+  latencyMax   Int?
+  latencySum   Int          @default(0)
+  latencyCount Int          @default(0)
+
+  @@id([checkId, hour])
+  @@index([hour])
 }

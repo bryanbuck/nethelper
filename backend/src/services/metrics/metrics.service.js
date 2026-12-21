@@ -197,6 +197,52 @@ async function cloudSection(prisma) {
   ];
 }
 
+// A scoped token sees the checks on its devices; an unscoped one also the
+// standalone checks (no device). Paused and not-yet-run checks have no
+// up/latency samples (absent, never 0).
+const MAX_CHECK_SERIES = 2000;
+async function checkSection(prisma, { scope }) {
+  const rows = await prisma.serviceCheck.findMany({
+    where: scopedVia(scope),
+    select: {
+      id: true, name: true, type: true, deviceId: true, status: true, enabled: true, lastCheckedAt: true, lastLatencyMs: true, lastData: true,
+    },
+    orderBy: { name: 'asc' },
+    take: MAX_CHECK_SERIES,
+  });
+  const info = [];
+  const up = [];
+  const degraded = [];
+  const latency = [];
+  const lastRun = [];
+  const daysLeft = [];
+  const expiry = [];
+  for (const c of rows) {
+    const id = { check_id: c.id };
+    info.push({ labels: { ...id, device_id: c.deviceId || null, type: c.type, name: c.name }, value: 1 });
+    const known = c.enabled && ['up', 'degraded', 'down'].includes(c.status);
+    if (known) {
+      up.push({ labels: { ...id, device_id: c.deviceId || null, type: c.type }, value: c.status !== 'down' });
+      degraded.push({ labels: id, value: c.status === 'degraded' });
+      if (c.status !== 'down') latency.push({ labels: id, value: c.lastLatencyMs != null ? c.lastLatencyMs / 1000 : null });
+    }
+    lastRun.push({ labels: id, value: toSeconds(c.lastCheckedAt) });
+    if (c.type === 'tls' && c.lastData) {
+      daysLeft.push({ labels: id, value: Number.isFinite(c.lastData.daysLeft) ? c.lastData.daysLeft : null });
+      expiry.push({ labels: id, value: toSeconds(c.lastData.validTo) });
+    }
+  }
+  return [
+    gauge('nethelper_check_info', 'A service check (value always 1); device_id is absent for a standalone check.', info),
+    gauge('nethelper_check_up', 'Whether the check\'s last status is up or degraded (1) or down (0); absent while paused or not run yet.', up),
+    gauge('nethelper_check_degraded', 'Whether the check\'s last status is degraded (slow, or not quite as expected).', degraded),
+    gauge('nethelper_check_latency_seconds', 'How long the check\'s last passing run took.', latency),
+    gauge('nethelper_check_last_run_timestamp_seconds', 'When the check last ran.', lastRun),
+    gauge('nethelper_check_certificate_days_left', 'Days until the certificate a TLS check last saw expires (negative: expired).', daysLeft),
+    gauge('nethelper_check_certificate_expiry_timestamp_seconds', 'When the certificate a TLS check last saw expires.', expiry),
+  ];
+}
+
 // --- Admin only: NetHelper's own health -----------------------------
 
 async function jobSection() {
@@ -270,6 +316,7 @@ const SECTIONS = [
   { name: 'devices', read: deviceSection },
   { name: 'alerts', read: alertSection },
   { name: 'cloud', read: cloudSection },
+  { name: 'checks', read: checkSection },
   { name: 'jobs', read: jobSection, admin: true },
   { name: 'ping', read: pingSection, admin: true },
   { name: 'queues', read: queueSection, admin: true },

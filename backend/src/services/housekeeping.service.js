@@ -16,7 +16,8 @@
  *    and the Network Map read it).
  *  - Hourly ping rows (ping-rollup.service.js) past PING_HISTORY_RETENTION_DAYS,
  *    and hourly cloud API / job-run rows (system-rollup.service.js) past
- *    SYSTEM_HISTORY_RETENTION_DAYS.
+ *    SYSTEM_HISTORY_RETENTION_DAYS; service check status changes and hourly
+ *    check rows (checks/check-rollup.service.js) past CHECK_EVENT_RETENTION_DAYS.
  *
  * An in-process timer, like the other prunes. Every step is on its own: one
  * failing never stops the rest. Never throws.
@@ -25,6 +26,7 @@ const { getPrisma } = require('../config/database');
 const logger = require('../utils/logger');
 const pingRollup = require('./ping-rollup.service');
 const systemRollup = require('./system-rollup.service');
+const checkRollup = require('./checks/check-rollup.service');
 
 const DAY_MS = 24 * 3600 * 1000;
 // Longer than any real run: a /16 discovery sweep or a whole-fleet backup
@@ -143,6 +145,7 @@ class HousekeepingService {
       pingHistory: () => pingRollup.prune(now),
       systemHistory: () => systemRollup.prune(now),
       checkEvents: () => this.pruneCheckEvents(now),
+      checkHistory: () => checkRollup.prune(now),
     };
     for (const [name, step] of Object.entries(steps)) {
       try {
@@ -153,12 +156,12 @@ class HousekeepingService {
       }
     }
     const {
-      interrupted: i = {}, failedBackups: f = {}, discovery: d = {}, audit: a = {}, pingHistory: p = {}, systemHistory: s = {}, checkEvents: c = {},
+      interrupted: i = {}, failedBackups: f = {}, discovery: d = {}, audit: a = {}, pingHistory: p = {}, systemHistory: s = {}, checkEvents: c = {}, checkHistory: h = {},
     } = result;
     const stuck = (i.backups || 0) + (i.scopes || 0) + (i.runs || 0) + (i.scans || 0);
     if (stuck) logger.info(`housekeeping: marked ${stuck} unfinished item(s) as failed (${i.backups} backup, ${i.scopes} scope backup, ${i.runs} run, ${i.scans} scan)`);
-    const pruned = (f.backups || 0) + (f.scopes || 0) + (d.scans || 0) + (a.toolCalls || 0) + (p.pingHours || 0) + (s.systemHours || 0) + (c.checkEvents || 0);
-    if (pruned) logger.info(`housekeeping: deleted ${f.backups || 0} failed backup(s), ${f.scopes || 0} failed scope backup(s), ${d.scans || 0} discovery scan(s), ${a.toolCalls || 0} tool-call audit row(s), ${p.pingHours || 0} hourly ping row(s), ${s.systemHours || 0} hourly system row(s), ${c.checkEvents || 0} check event(s)`);
+    const pruned = (f.backups || 0) + (f.scopes || 0) + (d.scans || 0) + (a.toolCalls || 0) + (p.pingHours || 0) + (s.systemHours || 0) + (c.checkEvents || 0) + (h.checkHours || 0);
+    if (pruned) logger.info(`housekeeping: deleted ${f.backups || 0} failed backup(s), ${f.scopes || 0} failed scope backup(s), ${d.scans || 0} discovery scan(s), ${a.toolCalls || 0} tool-call audit row(s), ${p.pingHours || 0} hourly ping row(s), ${s.systemHours || 0} hourly system row(s), ${c.checkEvents || 0} check event(s), ${h.checkHours || 0} hourly check row(s)`);
     this.lastRun = { at: now.toISOString(), ...result };
     return result;
   }

@@ -21,6 +21,9 @@ module.exports = {
     });
     res.json({ success: true, data: checks, summary });
   }),
+  history: handle(async (req, res) => {
+    res.json({ success: true, data: await checkService.history(req.params.checkId, { range: req.query.range }) });
+  }),
   get: handle(async (req, res) => {
     res.json({ success: true, data: await checkService.get(req.params.checkId) });
   }),
@@ -32,6 +35,9 @@ module.exports = {
   }),
   remove: handle(async (req, res) => {
     res.json({ success: true, data: await checkService.remove(req.params.checkId) });
+  }),
+  bulk: handle(async (req, res) => {
+    res.json({ success: true, data: await checkService.bulk(req.body?.ids, req.body?.action) });
   }),
   test: handle(async (req, res) => {
     res.json({ success: true, data: await checkService.test(req.body) });

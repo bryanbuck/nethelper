@@ -19,6 +19,7 @@ const CHECK_TYPES = {
   dns: { label: 'DNS server', defaultPort: 53 },
   banner: { label: 'Service greeting', defaultPort: 25 },
   ntp: { label: 'NTP server', defaultPort: 123 },
+  radius: { label: 'RADIUS server', defaultPort: 1812 },
 };
 const CHECK_TYPE_IDS = Object.keys(CHECK_TYPES);
 
@@ -37,6 +38,15 @@ const DEFAULT_FAILURES_TO_DOWN = 2;
 
 const DNS_RECORD_TYPES = ['A', 'AAAA', 'CNAME', 'MX', 'NS', 'PTR', 'SOA', 'TXT'];
 const HTTP_SCHEMES = ['https', 'http'];
+// How a web page check signs in: not at all, HTTP Basic (user + password),
+// a bearer token, or a custom header (name + value).
+const HTTP_AUTH_TYPES = ['none', 'basic', 'bearer', 'header'];
+
+// The one param per type that holds a secret: field-encrypted at rest
+// (`enc:` prefix), returned as SECRET_MASK, kept on a masked save only while
+// the check still goes to the same place (services/checks/check-secrets.js).
+const SECRET_PARAMS = { http: 'authSecret', radius: 'secret' };
+const SECRET_MASK = '***';
 
 // Type settings and their defaults. Anything else in params is dropped.
 const PARAM_DEFAULTS = {
@@ -49,6 +59,10 @@ const PARAM_DEFAULTS = {
     maxResponseMs: null, // slower than this = degraded
     followRedirects: false,
     ignoreTlsErrors: false, // a self-signed management page
+    authType: 'none', // HTTP_AUTH_TYPES
+    authUser: '', // basic: the user name
+    authHeader: '', // header: its name (X-API-Key)
+    authSecret: '', // basic: the password; bearer: the token; header: its value (SECRET_PARAMS)
   },
   tls: {
     serverName: '', // SNI and the name to match; blank = the host when it is a name
@@ -65,6 +79,11 @@ const PARAM_DEFAULTS = {
   },
   ntp: {
     maxOffsetMs: 1000, // a larger offset from this server's clock = degraded
+  },
+  // RFC 5997 Status-Server, signed with the shared secret NetHelper has as a
+  // RADIUS client of the server (SECRET_PARAMS).
+  radius: {
+    secret: '',
   },
 };
 
@@ -87,6 +106,9 @@ module.exports = {
   DEFAULT_FAILURES_TO_DOWN,
   DNS_RECORD_TYPES,
   HTTP_SCHEMES,
+  HTTP_AUTH_TYPES,
+  SECRET_PARAMS,
+  SECRET_MASK,
   PARAM_DEFAULTS,
   CHECK_FAILED_RULE,
   CERT_EXPIRING_RULE,

@@ -326,3 +326,96 @@ test('Limiter runs at most N at once, in order', async () => {
   expect(peak).toBe(2);
   expect(order.sort()).toEqual([1, 2, 3, 4, 5]);
 });
+
+describe('bulk', () => {
+  test('refuses an unknown action, an empty list and too many ids', async () => {
+    await expect(service.bulk(['c1'], 'explode')).rejects.toThrow(/action must be/);
+    await expect(service.bulk([], 'pause')).rejects.toThrow(/list of check ids/);
+    await expect(service.bulk(Array.from({ length: 501 }, (_, i) => `c${i}`), 'pause')).rejects.toThrow(/At most 500/);
+  });
+
+  test('pause goes through update(); a check already off and a missing one are skipped', async () => {
+    mockPrisma.serviceCheck.findMany.mockResolvedValueOnce([check({ id: 'c1' }), check({ id: 'c2', enabled: false })]);
+    service.update = jest.fn(async () => ({}));
+    const out = await service.bulk(['c1', 'c2', 'c9', 'c1'], 'pause');
+    expect(service.update).toHaveBeenCalledTimes(1);
+    expect(service.update).toHaveBeenCalledWith('c1', { enabled: false });
+    expect(out).toEqual({ action: 'pause', done: 1, skipped: [{ id: 'c2', reason: 'No change' }, { id: 'c9', reason: 'Not found' }] });
+  });
+
+  test('run schedules the enabled ones without waiting; delete removes each', async () => {
+    mockPrisma.serviceCheck.findMany.mockResolvedValueOnce([check({ id: 'c1' }), check({ id: 'c2', enabled: false })]);
+    service.schedule = jest.fn();
+    expect(await service.bulk(['c1', 'c2'], 'run')).toMatchObject({ done: 1, skipped: [{ id: 'c2', reason: 'Turned off' }] });
+    expect(service.schedule).toHaveBeenCalledTimes(1);
+
+    mockPrisma.serviceCheck.findMany.mockResolvedValueOnce([check({ id: 'c1' }), check({ id: 'c2' })]);
+    service.remove = jest.fn(async () => ({}));
+    expect(await service.bulk(['c1', 'c2'], 'delete')).toMatchObject({ done: 2, skipped: [] });
+  });
+
+  test('a refused edit is reported per check, not thrown', async () => {
+    mockPrisma.serviceCheck.findMany.mockResolvedValueOnce([check({ id: 'c1', enabled: false })]);
+    const { CheckError } = jest.requireActual('../../src/services/checks/check.service');
+    service.update = jest.fn(async () => { throw new CheckError('Timeout must be shorter than the interval'); });
+    expect(await service.bulk(['c1'], 'resume')).toMatchObject({ done: 0, skipped: [{ id: 'c1', reason: 'Timeout must be shorter than the interval' }] });
+  });
+});
+
+describe('hourly history', () => {
+  const rollup = require('../../src/services/checks/check-rollup.service');
+  beforeEach(() => rollup.tallies.clear());
+
+  test('every applied run is tallied; a lost race is not', async () => {
+    mockProbe.mockResolvedValue({ outcome: 'degraded', latencyMs: 900, message: 'slow', data: {} });
+    await service.apply(check(), { outcome: 'degraded', latencyMs: 900, message: 'slow', data: {} }, new Date('2026-12-21T10:15:00Z'));
+    mockPrisma.serviceCheck.updateMany.mockResolvedValueOnce({ count: 0 });
+    await service.apply(check(), { outcome: 'down', latencyMs: 10000, message: 'timeout', data: {} }, new Date('2026-12-21T10:20:00Z'));
+    const [t] = rollup.pending();
+    expect(rollup.pending()).toHaveLength(1);
+    expect(t).toMatchObject({ checkId: 'c1', runs: 1, degraded: 1, latencyMin: 900, latencyMax: 900, latencyCount: 1 });
+  });
+});
+
+describe('checks with a secret', () => {
+  const body = (over = {}) => ({
+    name: 'NAS', type: 'http', host: 'nas.example.test', port: 443, ...over, params: { authType: 'basic', authUser: 'admin', authSecret: 'pw1', ...over.params },
+  });
+
+  test('the secret is stored encrypted and returned as ***', async () => {
+    const row = await service.create(body(), { id: 'u1' });
+    const stored = mockPrisma.serviceCheck.create.mock.calls[0][0].data.params;
+    expect(stored.authSecret).toMatch(/^enc:/);
+    expect(row.params.authSecret).toBe('***');
+    expect(JSON.stringify(row)).not.toContain('pw1');
+  });
+
+  test('a sign-in without its secret, or a bad header name, is refused', async () => {
+    await expect(service.normalize(body({ params: { authSecret: '' } }))).rejects.toThrow('Password is required');
+    await expect(service.normalize(body({ params: { authType: 'header', authHeader: 'Bad Header', authSecret: 'x' } }))).rejects.toThrow(/not a header name/);
+    await expect(service.normalize(body({ params: { authType: 'header', authHeader: 'Host', authSecret: 'x' } }))).rejects.toThrow(/can't be set/);
+    await expect(service.normalize({ name: 'R', type: 'radius', host: 'radius.example.test' })).rejects.toThrow('Shared secret is required');
+    const { data } = await service.normalize({ name: 'R', type: 'radius', host: 'radius.example.test', params: { secret: 's' } });
+    expect(data).toMatchObject({ port: 1812 });
+    expect(data.params.secret).toMatch(/^enc:/);
+  });
+
+  test('*** keeps the stored secret on an edit; a new host needs it typed again', async () => {
+    const { data } = await service.normalize(body());
+    const current = check({ ...data, id: 'c1' });
+    const kept = await service.normalize(body({ params: { authSecret: '***' } }), current);
+    expect(kept.data.params.authSecret).toBe(data.params.authSecret);
+    await expect(service.normalize(body({ host: 'elsewhere.example.test', params: { authSecret: '***' } }), current))
+      .rejects.toThrow('The check now goes somewhere else: enter the password again');
+    // Turning sign-in off drops it
+    expect((await service.normalize(body({ params: { authType: 'none', authSecret: '***' } }), current)).data.params.authSecret).toBe('');
+  });
+
+  test('Test on a saved check uses its stored secret for a masked one', async () => {
+    const { data } = await service.normalize(body());
+    mockPrisma.serviceCheck.findUnique.mockResolvedValueOnce(check({ ...data, id: 'c1' }));
+    mockProbe.mockResolvedValueOnce({ outcome: 'up', latencyMs: 5, message: 'HTTP 200', data: {} });
+    await service.test({ ...body({ params: { authSecret: '***' } }), id: 'c1' });
+    expect(mockProbe.mock.calls.at(-1)[0].params.authSecret).toBe('pw1');
+  });
+});

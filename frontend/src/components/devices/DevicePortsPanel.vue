@@ -201,7 +201,7 @@
       <template #expanded-row="{ columns, item }">
         <tr>
           <td :colspan="columns.length" class="expanded-port">
-            <PortDetails :port="item" :can-edit="canEdit" @edit="openNote(item)" @watch="watchClient" />
+            <PortDetails :port="item" :can-edit="canEdit" @edit="openNote(item)" @watch="watchClient" @add-check="addCheck" />
           </td>
         </tr>
       </template>
@@ -209,6 +209,7 @@
 
     <!-- Watch a client seen on a port (ping only), prefilled from the sighting -->
     <WatchDeviceDialog v-model="watchOpen" :seed="watchSeed" @watched="load" />
+    <CheckFormDialog v-model="checkOpen" :seed="checkSeed" @saved="(row) => notifications.showSuccess(`Added the check ${row.name}`)" />
 
     <PortNoteDialog
       v-model="noteOpen"
@@ -236,6 +237,8 @@ import ActionButton from '@/components/common/ActionButton.vue'
 import PortNoteDialog from '@/components/devices/PortNoteDialog.vue'
 import PortDetails from '@/components/devices/PortDetails.vue'
 import WatchDeviceDialog from '@/components/devices/WatchDeviceDialog.vue'
+import CheckFormDialog from '@/components/checks/CheckFormDialog.vue'
+import { clientCheckSeed } from '@/models/checks'
 import ClientLine from '@/components/devices/PortClientLine.vue'
 
 const props = defineProps({
@@ -253,6 +256,13 @@ const watchClient = (client) => {
     macAddress: client.mac, vendor: client.vendor, profile: client.profile
   }
   watchOpen.value = true
+}
+// A service check on a client (operator+): on its watched device, else its address
+const checkOpen = ref(false)
+const checkSeed = ref(null)
+const addCheck = (client) => {
+  checkSeed.value = clientCheckSeed(client)
+  checkOpen.value = true
 }
 const authStore = useAuthStore()
 const notifications = useNotificationsStore()

@@ -29,6 +29,16 @@ class ChecksService {
     }
   }
 
+  /** Hourly results and latency: { range, from, to, totals, points }. */
+  async history(id, range = '24h') {
+    try {
+      const response = await api.get(`/checks/${id}/history`, { params: { range } })
+      return response.data.data
+    } catch (error) {
+      throw handleApiError(error, 'loading the check history')
+    }
+  }
+
   async create(check) {
     try {
       const response = await api.post('/checks', check)
@@ -52,6 +62,16 @@ class ChecksService {
       await api.delete(`/checks/${id}`)
     } catch (error) {
       throw handleApiError(error, 'deleting the check')
+    }
+  }
+
+  /** One action on several checks: { action, done, skipped: [{ id, reason }] }. */
+  async bulk(ids, action) {
+    try {
+      const response = await api.post('/checks/bulk', { ids, action })
+      return response.data.data
+    } catch (error) {
+      throw handleApiError(error, 'changing the checks')
     }
   }
 
