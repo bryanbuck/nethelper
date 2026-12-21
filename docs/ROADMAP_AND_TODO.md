@@ -33,12 +33,12 @@ Checks that need real equipment, a real host or a browser. Each names the item t
 | Version | Feature | Item |
 |---|---|---|
 | 0.9.2 | Spanning-tree state per port on every switch platform, plus an STP alert rule (chosen 2026-11-30); the MCP server as a preview (added 2026-12-10); the Network Map's VLAN edge and a 3D view, and the expected-device alert (added 2026-12-11) | 3a, 19, 25 |
-| 0.9.3 or later | Config restore and rollback (direct AOS-CX and Junos first) | 20 |
+| 0.9.3 or later | Config restore and rollback (direct AOS-CX and Junos first); metrics for monitoring tools and hourly ping history (added 2026-12-19, moved from 0.9.4 on 2026-12-20) | 20, 27 |
 | 0.9.4 or later | Compliance and drift engine | 10 |
 | 1.0.0 or later | Scale-out (several backend instances) | 12 |
 | 1.0.0 | Automation engine GA | 3b |
 
-**Branches in flight**: `feat/ai-analyze` (item 25 phases 2–4, AI automation steps; held for a release after 0.9.2); `feat/meraki-capture-0.9.2` (wider Meraki probe plan and the second contact's notes; awaiting review).
+**Branches in flight** (after every release, rebase each onto `master` and rerun both tiers' CI; when one merges, its migrations must sort after every migration already on `master`, so re-date any that don't and fix their rows in databases that applied them): `feat/ai-analyze` (item 25 phases 2–4, AI automation steps; held for a release after 0.9.2; four migrations dated 2026-12-10 to 12-11); `feat/service-checks` (item 26, service checks; held for a release after 0.9.2; one migration dated 2026-12-17); `feat/metrics-export` (item 27 phases A–C, metrics for monitoring tools and hourly ping history; **target 0.9.3: merge right after the 0.9.2 tag, before any other 0.9.3 migration**, so its two 2026-12-19 migrations stay in order); `feat/meraki-capture-0.9.2` (wider Meraki probe plan and the second contact's notes; awaiting review).
 
 **Deferred past 0.9.0** (decided 2026-11-09):
 - ⏳ Tokens are kept in `localStorage`, so an XSS would expose them (the CSP is the guard). Consider an httpOnly, SameSite refresh-token cookie; logout still revokes only the refresh token.
