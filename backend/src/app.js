@@ -3,7 +3,7 @@ const cors = require('cors');
 const helmet = require('helmet');
 const compression = require('compression');
 const rateLimit = require('express-rate-limit');
-const { apiLimiter, mcpTokenLimiter } = require('./middleware/rate-limit');
+const { apiLimiter, mcpTokenLimiter, metricsTokenLimiter } = require('./middleware/rate-limit');
 const { authenticateApiToken } = require('./middleware/auth.middleware');
 const { requestMetrics } = require('./middleware/request-metrics');
 
@@ -218,6 +218,36 @@ if (process.env.MCP_ENABLED !== 'false') {
   );
   app.get('/mcp', mcpServer.handleUnsupported);
   app.delete('/mcp', mcpServer.handleUnsupported);
+}
+
+// Metrics for monitoring tools (ROADMAP item 27): Prometheus text, the
+// inventory for Zabbix discovery and a Nagios check, signed in with an API
+// token that has the metrics data class, once an admin has turned metrics
+// export on (Settings -> Monitoring; 404 until then). Failed sign-ins are
+// limited per IP like logins; requests per token (scrape + inventory share a
+// budget, checks have their own: Nagios runs one per device).
+if (process.env.METRICS_ENABLED !== 'false') {
+  const metricsHttp = require('./services/metrics/http'); // eslint-disable-line global-require
+  const metricsAuthLimiter = rateLimit({
+    windowMs,
+    max: Number(process.env.AUTH_RATE_LIMIT_MAX || 10),
+    skipSuccessfulRequests: true,
+    requestWasSuccessful: (req, res) => res.statusCode !== 401,
+    standardHeaders: true,
+    legacyHeaders: false,
+    message: { success: false, error: 'Too many failed sign-ins, please try again later.' },
+  });
+  const metricsAccess = [metricsAuthLimiter, metricsHttp.requireMetricsEnabled, authenticateApiToken, metricsHttp.requireMetricsClass];
+  const scrapeLimiter = metricsTokenLimiter({
+    windowMs: 60 * 1000, max: Number(process.env.METRICS_RATE_LIMIT_MAX || 30), what: 'metrics requests',
+  });
+  const checkLimiter = metricsTokenLimiter({
+    windowMs: 60 * 1000, max: Number(process.env.METRICS_CHECK_RATE_LIMIT_MAX || 600), what: 'checks',
+  });
+  app.get('/metrics', ...metricsAccess, scrapeLimiter, metricsHttp.handleScrape);
+  app.get('/metrics/inventory', ...metricsAccess, scrapeLimiter, metricsHttp.handleInventory);
+  app.get('/metrics/check', ...metricsAccess, checkLimiter, metricsHttp.handleCheck);
+  app.all(['/metrics', '/metrics/inventory', '/metrics/check'], metricsHttp.handleUnsupported);
 }
 
 // 404 handler

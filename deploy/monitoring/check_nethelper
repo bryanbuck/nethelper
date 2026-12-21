@@ -1,0 +1,91 @@
+#!/bin/sh
+# check_nethelper: a Nagios / Icinga / Naemon plugin that asks NetHelper for
+# its verdict (GET /metrics/check) and exits with the matching state:
+# 0 OK, 1 WARNING, 2 CRITICAL, 3 UNKNOWN.
+#
+#   check_nethelper -H https://nethelper.example.com -T /etc/nagios/nethelper.token [-d core-sw1]
+#
+# Without -d it checks the fleet (open critical/warning alerts); with -d one
+# device (by name, IP, serial, MAC or id). The token is an API token with the
+# metrics data class, read from a file (-T) or NETHELPER_TOKEN, never from the
+# command line, where other users could read it in the process list.
+# Needs curl. Setup: docs/METRICS.md "Nagios and Icinga".
+#
+# SPDX-License-Identifier: AGPL-3.0-or-later
+
+PROGNAME=check_nethelper
+base=""
+device=""
+token_file=""
+timeout=10
+insecure=""
+
+usage() {
+  cat <<EOF
+Usage: $PROGNAME -H <NetHelper URL> [-T <token file>] [-d <device>] [-t <seconds>] [-k]
+
+  -H  NetHelper's address, e.g. https://nethelper.example.com
+  -T  file holding the API token (metrics data class); else NETHELPER_TOKEN
+  -d  check one device (name, IP, serial, MAC or id); default: the fleet
+  -t  timeout in seconds (default 10)
+  -k  accept a TLS certificate curl can't verify (self-signed)
+EOF
+}
+
+unknown() {
+  echo "NETHELPER UNKNOWN - $*"
+  exit 3
+}
+
+while getopts "H:T:d:t:kh" opt; do
+  case "$opt" in
+    H) base=$OPTARG ;;
+    T) token_file=$OPTARG ;;
+    d) device=$OPTARG ;;
+    t) timeout=$OPTARG ;;
+    k) insecure="--insecure" ;;
+    h) usage; exit 3 ;;
+    *) usage; exit 3 ;;
+  esac
+done
+
+[ -n "$base" ] || { usage; exit 3; }
+command -v curl >/dev/null 2>&1 || unknown "curl is not installed"
+case "$timeout" in ''|*[!0-9]*) unknown "-t takes a number of seconds" ;; esac
+
+if [ -n "$token_file" ]; then
+  [ -r "$token_file" ] || unknown "cannot read the token file $token_file"
+  token=$(tr -d ' \r\n' < "$token_file")
+else
+  token=${NETHELPER_TOKEN:-}
+fi
+[ -n "$token" ] || unknown "no API token (use -T <file> or NETHELPER_TOKEN)"
+
+url="${base%/}/metrics/check"
+
+# The header goes to curl on stdin, so the token never appears in argv.
+# shellcheck disable=SC2086 # $insecure is empty or one flag
+reply=$(printf 'Authorization: Bearer %s\n' "$token" | curl --silent --show-error \
+  --max-time "$timeout" $insecure --header @- --get \
+  ${device:+--data-urlencode "device=$device"} \
+  --write-out '\n%{http_code}' "$url" 2>&1)
+status=$?
+[ "$status" -eq 0 ] || unknown "could not reach NetHelper: $(printf '%s' "$reply" | head -n 1)"
+
+code=$(printf '%s\n' "$reply" | tail -n 1)
+body=$(printf '%s\n' "$reply" | sed '$d')
+
+if [ "$code" != "200" ]; then
+  # The JSON error message, if there is one.
+  message=$(printf '%s' "$body" | sed -n 's/.*"error"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' | head -n 1)
+  unknown "HTTP $code${message:+: $message}"
+fi
+
+line=$(printf '%s\n' "$body" | head -n 1)
+echo "$line"
+case "$line" in
+  "NETHELPER OK "*) exit 0 ;;
+  "NETHELPER WARNING "*) exit 1 ;;
+  "NETHELPER CRITICAL "*) exit 2 ;;
+  *) exit 3 ;;
+esac

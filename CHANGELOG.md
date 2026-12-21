@@ -2,6 +2,20 @@
 
 All notable changes to NetHelper. Versions follow [Semantic Versioning](https://semver.org/); pre-1.0 releases may change behavior between minor versions.
 
+## [Unreleased]
+
+### Added
+- **Metrics for Prometheus, Zabbix and other monitoring tools.** NetHelper now publishes what it knows at `/metrics`, in the Prometheus text format: each device's status, ping, cloud status, last config backup and last config change, open alerts and wired clients, alerts by rule, and cloud integration syncs. Admin tokens also get NetHelper's own health: scheduled jobs, ping sweeps, queues, application backups. Your monitoring tool keeps the history and the alert rules. It reads with an API token that has the new **Metrics** class (**Settings → MCP Access**), which any role can give its own token, limited to device groups if you like. The token dialog shows ready-made Prometheus, Zabbix and curl setups. Guide: [`docs/METRICS.md`](docs/METRICS.md).
+- **Response time and availability history.** NetHelper now keeps each device's ping results per hour for 90 days (`PING_HISTORY_RETENTION_DAYS`): the History tab has a Response time lane (min to max, average, lost pings) and the device Overview an "Availability by month" card, for network gear and watched devices alike. One row per device per hour; nothing per port.
+- **Metrics export is opt-in.** An admin turns it on under the new **Settings → Monitoring** tab; until then the metrics endpoints answer "not found" and no token can be given the Metrics class.
+- **Zabbix discovery and Nagios checks.** `/metrics/inventory` lists your devices as JSON (name, IP, vendor, platform, model, groups, site) for Zabbix low-level discovery or any other inventory. `/metrics/check` gives NetHelper's verdict on the fleet or one device as a Nagios plugin result, and the new `deploy/monitoring/check_nethelper` plugin turns it into the exit code Nagios, Icinga and Naemon read. Thresholds stay NetHelper's alert rules.
+- **"Open in" links on device pages.** Under **Settings → Monitoring**, admins can add up to five link templates (`{{name}}`, `{{ip}}`, `{{serial}}`, …) that open the same device in Zabbix, Grafana or anywhere else.
+
+### Upgrading
+- Two database migrations (the monitoring settings, hourly ping history), applied automatically when the backend starts.
+- **Bare metal**: to use the metrics endpoints, copy the `/metrics` location block from `deploy/nginx/nethelper.conf` into your nginx site and reload nginx. Docker Compose needs nothing.
+- New optional settings, all with defaults (see [`docs/CONFIGURATION.md`](docs/CONFIGURATION.md)): `METRICS_ENABLED`, `METRICS_RATE_LIMIT_MAX`, `METRICS_CHECK_RATE_LIMIT_MAX`, `METRICS_CACHE_SECONDS`, `PING_HISTORY_RETENTION_DAYS`.
+
 ## [0.9.2] — 2026-12-20
 
 Everything from `0.9.2-beta.1` and `0.9.2-beta.2`, and what came after them, summed up for an install coming from 0.9.1; the beta sections in [`CHANGELOG.md`](https://github.com/bryanbuck/nethelper/blob/master/CHANGELOG.md) keep the detail. It is still pre-1.0, so behavior may change between minor versions; automations remain experimental, and Cisco Meraki and the MCP server are previews. What has been tested on real equipment: [`docs/SUPPORT.md`](docs/SUPPORT.md).

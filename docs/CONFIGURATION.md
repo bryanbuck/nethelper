@@ -57,9 +57,13 @@ Generate secrets with `openssl rand -hex 32`.
 | `JWT_REFRESH_EXPIRES_IN` | `7d` | Refresh token lifetime. Logout and password changes revoke it earlier. |
 | `RATE_LIMIT_WINDOW` | `15` | Minutes. |
 | `RATE_LIMIT_MAX_REQUESTS` | `1000` | Requests per window across `/api`, per signed-in user (per client IP without a valid token); all of a user's tabs share it. Catches a runaway client; failed logins have their own limit below. Over it: a JSON 429 with `Retry-After`. |
-| `AUTH_RATE_LIMIT_MAX` | `10` | **Failed** login, refresh, and change-password attempts per IP per window. Also failed sign-ins on the MCP endpoint. |
+| `AUTH_RATE_LIMIT_MAX` | `10` | **Failed** login, refresh, and change-password attempts per IP per window. Also failed sign-ins on the MCP and metrics endpoints. |
 | `MCP_ENABLED` | `true` | The MCP server at `/mcp` for AI assistants ([MCP.md](MCP.md)). It answers only requests with an API token; `false` turns it off. |
 | `MCP_RATE_LIMIT_MAX` | `120` | MCP requests per minute per API token. Over it: a 429 with a JSON-RPC error and `Retry-After`. |
+| `METRICS_ENABLED` | `true` | The metrics endpoints for monitoring tools (`/metrics`, `/metrics/inventory`, `/metrics/check`; [METRICS.md](METRICS.md)). They also need an admin to turn metrics export on under **Settings → Monitoring** (off on a new install), and answer only API tokens with the `metrics` class. `false` turns them off whatever the setting says. |
+| `METRICS_RATE_LIMIT_MAX` | `30` | Scrapes and inventory reads per minute per API token. Over it: a JSON 429 with `Retry-After`. |
+| `METRICS_CHECK_RATE_LIMIT_MAX` | `600` | Nagios checks (`/metrics/check`) per minute per API token; higher because Nagios runs one per device. |
+| `METRICS_CACHE_SECONDS` | `15` | How long a built scrape is reused for the same access (0–300; 0 builds every scrape). Keeps an eager scraper off the database. |
 
 ### Logging
 
@@ -84,6 +88,7 @@ Production writes JSON logs to stdout. Values under secret-looking keys (passwor
 | `PING_MONITOR_FAILURE_THRESHOLD` | `3` | Consecutive failures before a device is marked offline. |
 | `PING_MONITOR_ADAPTIVE` | `true` | A sweep that would overrun its interval loosens its own retry rules for the devices left; the offline rule never changes. `false` keeps the rules fixed and lets sweeps run long. See [Ping monitor capacity](OPERATIONS.md#ping-monitor-capacity). |
 | `PING_MONITOR_MAX_CONCURRENCY` | twice the batch size | The most devices pinged at once on the loosest rules. One `ping` process each. |
+| `PING_HISTORY_RETENTION_DAYS` | `90` | Days the hourly ping history is kept (1 to 400): one row per device per hour with response time, loss and how many checks left the device offline. The device page's History tab and monthly availability read it. Deleted daily by the housekeeping. |
 | `DISCOVERY_SCAN_TIMEOUT` | `300000` | Milliseconds allowed per nmap run. |
 | `HOST_NETWORK` | `true` | Whether the backend sees the server's own network interfaces. `deploy/docker-compose.yml` sets `false` (the bridge network: Discovery doesn't auto-detect subnets, so a scan must name them) and the host-network override `true`. Describes the network rather than switching anything: change the Compose network, not this. See [Network access and discovery](INSTALL.md#network-access-and-discovery). |
 | `SSH_PORT` | `22` | SSH CLI transport (AOS-S, Junos fallback, Cisco IOS/IOS-XE). |

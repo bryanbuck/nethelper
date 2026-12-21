@@ -8,6 +8,8 @@ const mockPrisma = {
   configBackup: { findMany: jest.fn(), findFirst: jest.fn() },
 };
 jest.mock('../../src/config/database', () => ({ getPrisma: () => mockPrisma }));
+const mockPingRollup = { hours: jest.fn(async () => []) };
+jest.mock('../../src/services/ping-rollup.service', () => mockPingRollup);
 
 const {
   getHistory, resolveWindow, buildSegments, combineSegments, availability,
@@ -108,6 +110,16 @@ describe('getHistory', () => {
     mockPrisma.device.findUnique.mockResolvedValue({ id: 'd1', managementMode: 'direct', cloudIntegrationId: null });
     const history = await getHistory('d1', { from: from.toISOString(), to: to.toISOString() });
     expect(history.lanes.map((l) => l.key)).toEqual(['ping']);
+    expect(history.responseTime).toEqual([]);
+  });
+
+  test('carries the hourly response time of the window', async () => {
+    mockPrisma.device.findUnique.mockResolvedValue({ id: 'd1', managementMode: 'direct', cloudIntegrationId: null });
+    const point = { at: from.toISOString(), checks: 60, answered: 60, offline: 0, lossPct: 0, minMs: 1, avgMs: 2, maxMs: 3 };
+    mockPingRollup.hours.mockResolvedValueOnce([point]);
+    const history = await getHistory('d1', { from: from.toISOString(), to: to.toISOString() });
+    expect(mockPingRollup.hours).toHaveBeenCalledWith('d1', from, to);
+    expect(history.responseTime).toEqual([point]);
   });
 
   test('a cloud device gets ping, cloud and combined lanes; a changed backup says since when', async () => {

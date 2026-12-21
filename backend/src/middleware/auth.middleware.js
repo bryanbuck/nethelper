@@ -40,12 +40,12 @@ async function authenticate(req, res, next) {
     }
 
     const token = authHeader.substring(7);
-    // API tokens are for the MCP endpoint only: on the REST API they would
-    // bypass the token's data classes and device scope.
+    // API tokens are for the MCP and metrics endpoints only: on the REST API
+    // they would bypass the token's data classes and device scope.
     if (apiTokenService.looksLikeApiToken(token)) {
       return res.status(401).json({
         success: false,
-        error: 'API tokens are accepted only by the MCP endpoint',
+        error: 'API tokens are accepted only by the MCP and metrics endpoints',
         code: 'API_TOKEN_NOT_ACCEPTED',
       });
     }

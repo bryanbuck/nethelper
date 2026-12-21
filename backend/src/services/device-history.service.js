@@ -3,7 +3,8 @@
  * point of view (ping from NetHelper, the device's cloud) built from the
  * `ping.*` and `cloud.*` DeviceEvents, a combined lane showing where the two
  * disagree (effectiveStatus), and point-in-time markers (config backups,
- * restarts).
+ * restarts), plus the hourly ping response time and loss (responseTime,
+ * from ping-rollup.service.js).
  *
  * Lanes come only from recorded transitions. Time before a lane's first
  * known state is 'unknown', never guessed: ping states are recorded since
@@ -12,6 +13,7 @@
 
 const { getPrisma } = require('../config/database');
 const { effectiveStatus } = require('../utils/device-status');
+const pingRollup = require('./ping-rollup.service');
 
 const HOUR_MS = 3600 * 1000;
 const MAX_RANGE_MS = 90 * 24 * HOUR_MS;
@@ -147,7 +149,8 @@ function availabilityOf(segments) {
 
 /**
  * Ping availability of several devices per window (any of RANGES; default 24h, 7d, 30d),
- * from the same ping.* events as the History tab; nothing else is stored.
+ * from the same ping.* events as the History tab (monthly figures from the
+ * hourly ping history are ping-rollup.service.js months()).
  * @returns {Promise<Map<string, Object<string, {uptimePct, outages, downMs, knownMs}>>>}
  */
 async function availability(deviceIds, ranges = AVAILABILITY_RANGES, now = new Date()) {
@@ -211,7 +214,7 @@ async function getHistory(deviceId, query = {}) {
       where: { deviceId, type: { startsWith: 'cloud.' } },
       select: { id: true },
     }));
-  const [ping, cloud, backups, priorBackup, restarts] = await Promise.all([
+  const [ping, cloud, backups, priorBackup, restarts, responseTime] = await Promise.all([
     laneEvents(deviceId, 'ping.', from, to),
     hasCloud ? laneEvents(deviceId, 'cloud.', from, to) : null,
     prisma.configBackup.findMany({
@@ -230,6 +233,9 @@ async function getHistory(deviceId, query = {}) {
       orderBy: { occurredAt: 'asc' },
       select: { occurredAt: true, source: true, data: true },
     }),
+    // Hourly response time and loss (ping-rollup.service.js); an empty list
+    // when the device wasn't pinged in the window.
+    pingRollup.hours(deviceId, from, to),
   ]);
 
   const pingSegments = buildSegments(ping.events, ping.prior, 'ping.', from, to);
@@ -278,7 +284,7 @@ async function getHistory(deviceId, query = {}) {
   for (const r of restarts) markers.push({ kind: 'restart', at: r.occurredAt, source: r.source });
   markers.sort((a, b) => new Date(a.at) - new Date(b.at));
 
-  return { from, to, lanes, markers, availability: availabilityOf(pingSegments) };
+  return { from, to, lanes, markers, availability: availabilityOf(pingSegments), responseTime };
 }
 
 module.exports = {

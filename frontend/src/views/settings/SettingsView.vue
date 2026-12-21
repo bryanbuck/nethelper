@@ -47,6 +47,10 @@
               <v-icon start>mdi-database-sync-outline</v-icon>
               Data collection
             </v-tab>
+            <v-tab v-if="authStore.isAdmin" value="monitoring">
+              <v-icon start>mdi-chart-timeline-variant</v-icon>
+              Monitoring
+            </v-tab>
             <v-tab v-if="canTest" value="testing">
               <v-icon start>mdi-test-tube</v-icon>
               Connection Test
@@ -129,6 +133,15 @@
               </v-card-text>
             </v-window-item>
 
+            <!-- Monitoring tools: metrics export opt-in, device links (admin saves; the API reads for every role) -->
+            <v-window-item v-if="authStore.isAdmin" value="monitoring">
+              <v-card-text>
+                <ErrorBoundary :show-details="isDevelopment">
+                  <MonitoringSettings />
+                </ErrorBoundary>
+              </v-card-text>
+            </v-window-item>
+
             <!-- Manual connection test (POST /device-api/test-manual is operator+) -->
             <v-window-item v-if="canTest" value="testing">
               <v-card-text>
@@ -155,6 +168,7 @@ import AlertRules from '@/components/settings/AlertRules.vue'
 import NotificationChannels from '@/components/settings/NotificationChannels.vue'
 import AppBackupSettings from '@/components/settings/AppBackupSettings.vue'
 import DataCollectionSettings from '@/components/settings/DataCollectionSettings.vue'
+import MonitoringSettings from '@/components/settings/MonitoringSettings.vue'
 import ApiTokenSettings from '@/components/settings/ApiTokenSettings.vue'
 import DeviceApiTestingView from '@/views/settings/DeviceApiTestingView.vue'
 import { useAuthStore } from '@/stores/auth'
@@ -172,7 +186,7 @@ const canTest = computed(() => ['admin', 'operator'].includes(authStore.userRole
 // or unavailable tab, e.g. the removed General/Advanced, falls back)
 const tabs = computed(() => [
   'credentials', 'alerts', 'mcp',
-  ...(authStore.isAdmin ? ['notifications', 'git-mirror', 'app-backup', 'data-collection'] : []),
+  ...(authStore.isAdmin ? ['notifications', 'git-mirror', 'app-backup', 'data-collection', 'monitoring'] : []),
   ...(canTest.value ? ['testing'] : [])
 ])
 // Renamed tabs keep their old links working

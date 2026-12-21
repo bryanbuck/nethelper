@@ -102,7 +102,7 @@
               v-model="form.includeHistory"
               density="compact"
               hide-details
-              label="Include history (device events, cloud alarms, run history)"
+              label="Include history (device events, cloud alarms, run history, ping history)"
             />
             <v-checkbox
               v-model="form.includeGitRepo"

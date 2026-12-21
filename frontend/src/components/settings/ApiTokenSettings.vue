@@ -6,8 +6,9 @@
         <p class="text-body-2 text-medium-emphasis mb-0">
           An API token lets an AI assistant that speaks MCP (Claude Desktop, Claude Code and others) read NetHelper as you,
           with no more than your role. It can only read, only the kinds of data you tick, and only the devices you pick.
-          NetHelper never gives out credentials or passwords. A token works for NetHelper's MCP server only, not for
-          signing in or for the REST API.
+          NetHelper never gives out credentials or passwords. A token works for NetHelper's MCP server and, with the
+          Metrics class, for the <span class="font-mono">/metrics</span> endpoint a monitoring tool such as Prometheus or
+          Zabbix reads; never for signing in or for the REST API.
         </p>
       </div>
       <v-btn color="primary" prepend-icon="mdi-plus" @click="openCreate">New token</v-btn>
@@ -146,6 +147,11 @@
               </template>
             </v-checkbox>
             <p v-if="!form.dataClasses.length" class="text-caption text-error">Pick at least one.</p>
+            <p v-if="!monitoring.metricsActive" class="text-caption text-medium-emphasis mt-1">
+              Metrics for monitoring tools are turned off.
+              <template v-if="authStore.isAdmin">Turn them on in <router-link to="/settings?tab=monitoring">Settings → Monitoring</router-link>.</template>
+              <template v-else>An admin can turn them on in Settings → Monitoring.</template>
+            </p>
             <div class="text-subtitle-2 mt-4">Devices</div>
             <v-radio-group v-model="form.scope" density="compact" hide-details>
               <v-radio label="Every device" value="all" />
@@ -192,21 +198,40 @@
             append-inner-icon="mdi-content-copy"
             @click:append-inner="copyToken"
           />
-          <div class="text-subtitle-2 mt-5 mb-1">Add it to your AI assistant</div>
-          <p class="text-body-2 text-medium-emphasis mb-2">
-            NetHelper's MCP server is <span class="font-mono">{{ endpoint }}</span>. The address your assistant uses must
-            reach this NetHelper; see the MCP setup guide in the docs.
-          </p>
-          <v-expansion-panels variant="accordion">
-            <v-expansion-panel v-for="item in setup" :key="item.key" :title="item.title">
-              <v-expansion-panel-text>
-                <pre class="setup-snippet font-mono text-body-2">{{ item.text }}</pre>
-                <v-btn size="small" variant="text" prepend-icon="mdi-content-copy" class="mt-1" @click="copyText(item.text)">
-                  Copy
-                </v-btn>
-              </v-expansion-panel-text>
-            </v-expansion-panel>
-          </v-expansion-panels>
+          <template v-if="setup.length">
+            <div class="text-subtitle-2 mt-5 mb-1">Add it to your AI assistant</div>
+            <p class="text-body-2 text-medium-emphasis mb-2">
+              NetHelper's MCP server is <span class="font-mono">{{ endpoint }}</span>. The address your assistant uses must
+              reach this NetHelper; see the MCP setup guide in the docs.
+            </p>
+            <v-expansion-panels variant="accordion">
+              <v-expansion-panel v-for="item in setup" :key="item.key" :title="item.title">
+                <v-expansion-panel-text>
+                  <pre class="setup-snippet font-mono text-body-2">{{ item.text }}</pre>
+                  <v-btn size="small" variant="text" prepend-icon="mdi-content-copy" class="mt-1" @click="copyText(item.text)">
+                    Copy
+                  </v-btn>
+                </v-expansion-panel-text>
+              </v-expansion-panel>
+            </v-expansion-panels>
+          </template>
+          <template v-if="scrapeSetup.length">
+            <div class="text-subtitle-2 mt-5 mb-1">Add it to your monitoring tool</div>
+            <p class="text-body-2 text-medium-emphasis mb-2">
+              NetHelper's metrics are at <span class="font-mono">{{ scrapeEndpoint }}</span>, in the Prometheus text format;
+              see the metrics guide in the docs.
+            </p>
+            <v-expansion-panels variant="accordion">
+              <v-expansion-panel v-for="item in scrapeSetup" :key="item.key" :title="item.title">
+                <v-expansion-panel-text>
+                  <pre class="setup-snippet font-mono text-body-2">{{ item.text }}</pre>
+                  <v-btn size="small" variant="text" prepend-icon="mdi-content-copy" class="mt-1" @click="copyText(item.text)">
+                    Copy
+                  </v-btn>
+                </v-expansion-panel-text>
+              </v-expansion-panel>
+            </v-expansion-panels>
+          </template>
         </v-card-text>
         <v-card-actions>
           <v-spacer />
@@ -221,7 +246,7 @@
         <v-card-title>What {{ classesTarget?.name }} may read</v-card-title>
         <v-card-text>
           <v-checkbox
-            v-for="dataClass in DATA_CLASSES"
+            v-for="dataClass in grantableClasses"
             :key="dataClass.value"
             v-model="classesValue"
             :value="dataClass.value"
@@ -271,15 +296,18 @@ import apiTokenService from '@/services/apiTokens.service'
 import { useAuthStore } from '@/stores/auth'
 import { useGroupsStore } from '@/stores/groups'
 import { useNotificationsStore } from '@/stores/notifications'
+import { useMonitoringStore } from '@/stores/monitoring'
 import { timeAgo } from '@/models/activity'
 import {
   DATA_CLASSES, SELF_SERVICE_DATA_CLASSES, DEFAULT_DATA_CLASSES, DEFAULT_EXPIRY_DAYS, EXPIRY_OPTIONS, MAX_NAME_LENGTH,
-  rolesUpTo, roleTitle, classTitle, tokenLabel, inactiveClasses, expiryInfo, mcpEndpoint, mcpSetup
+  rolesUpTo, roleTitle, classTitle, tokenLabel, inactiveClasses, expiryInfo, mcpEndpoint, mcpSetup,
+  metricsEndpoint, metricsSetup, opensMcp
 } from '@/models/api-tokens'
 
 const authStore = useAuthStore()
 const groupsStore = useGroupsStore()
 const notifications = useNotificationsStore()
+const monitoring = useMonitoringStore()
 
 // One chip per data class; a class with no effect is struck through.
 const ClassChips = (props) => {
@@ -299,7 +327,12 @@ const loading = ref(false)
 const loadError = ref(null)
 
 const roleOptions = computed(() => rolesUpTo(authStore.userRole))
-const creatableClasses = computed(() => DATA_CLASSES.filter((c) => authStore.isAdmin || SELF_SERVICE_DATA_CLASSES.includes(c.value)))
+// The metrics class only while an admin allows metrics export (Settings →
+// Monitoring); a token that already has it keeps it in the admin's dialog.
+const metricsOffered = (classes = []) => monitoring.metricsActive || classes.includes('metrics')
+const creatableClasses = computed(() => DATA_CLASSES.filter((c) => (authStore.isAdmin || SELF_SERVICE_DATA_CLASSES.includes(c.value))
+  && (c.value !== 'metrics' || metricsOffered())))
+const grantableClasses = computed(() => DATA_CLASSES.filter((c) => c.value !== 'metrics' || metricsOffered(classesTarget.value?.dataClasses)))
 
 const groupName = (id) => groupsStore.byId.get(id)?.name || 'a deleted group'
 function scopeText (token) {
@@ -370,7 +403,9 @@ async function create () {
 }
 
 const endpoint = mcpEndpoint(window.location.origin)
-const setup = computed(() => (created.value ? mcpSetup(endpoint, created.value.token) : []))
+const setup = computed(() => (created.value && opensMcp(created.value.dataClasses) ? mcpSetup(endpoint, created.value.token) : []))
+const scrapeEndpoint = metricsEndpoint(window.location.origin)
+const scrapeSetup = computed(() => (created.value?.dataClasses?.includes('metrics') ? metricsSetup(scrapeEndpoint, created.value.token) : []))
 
 async function copyText (text, what = 'Copied') {
   try {
@@ -425,6 +460,7 @@ async function revoke () {
 onMounted(() => {
   load()
   groupsStore.ensureGroups().catch(() => {})
+  monitoring.load().catch(() => {})
 })
 </script>
 

@@ -107,6 +107,18 @@ describe('the sweep', () => {
     await pingMonitor.checkAllDevices();
     expect(peak).toBe(pingMonitor.getStats().config.concurrency);
   });
+
+  test('every check goes to the hourly history, offline when it left the device offline', async () => {
+    const pingRollup = require('../../src/services/ping-rollup.service');
+    const record = jest.spyOn(pingRollup, 'record').mockImplementation(() => {});
+    mockPrisma.device.findMany.mockResolvedValueOnce([dev(1), dev(2, { pingStatus: 'offline', consecutiveFailures: 5 })]);
+    jest.spyOn(pingMonitor, 'pingDeviceWithRetries').mockImplementation(async (ip) => (ip === '10.0.0.1'
+      ? { alive: true, time: 4 } : { alive: false, time: null }));
+
+    await pingMonitor.checkAllDevices();
+    expect(record).toHaveBeenCalledWith('d1', { alive: true, time: 4, offline: false });
+    expect(record).toHaveBeenCalledWith('d2', { alive: false, time: null, offline: true });
+  });
 });
 
 describe('telling the live monitor', () => {

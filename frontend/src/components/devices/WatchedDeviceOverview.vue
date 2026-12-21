@@ -230,6 +230,9 @@
         </v-card>
       </v-col>
     </v-row>
+
+    <!-- Availability per calendar month, kept longer than the ping events above -->
+    <DeviceMonthlyAvailabilityCard :device-id="device.id" />
   </div>
 </template>
 
@@ -242,6 +245,7 @@ import { timeAgo, durationLabel, DEFAULT_ACTIVITY_CATEGORIES } from '@/models/ac
 import { categoryInfo, uptimeInfo, announcedAs, moveInfo, addressUnknownInfo, ALERT_DELAY_OPTIONS, delayToPicker, pickerToDelay, alertDelayInfo } from '@/models/watched-devices'
 import { poeChip } from '@/models/port-clients'
 import portsService from '@/services/ports.service'
+import DeviceMonthlyAvailabilityCard from '@/components/devices/DeviceMonthlyAvailabilityCard.vue'
 
 const props = defineProps({
   device: { type: Object, required: true },

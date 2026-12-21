@@ -113,6 +113,9 @@ router.get('/:deviceId/events', deviceController.getDeviceEvents);
 // History tab: ping/cloud status lanes and backup/restart markers over a window
 router.get('/:deviceId/history', validateUUID('deviceId'), deviceController.getDeviceHistory);
 
+// Ping availability, response time and loss per calendar month (?tz=, ?months=), from the hourly ping history
+router.get('/:deviceId/availability', validateUUID('deviceId'), deviceController.getDeviceAvailability);
+
 // What else holds this device's IP address (other devices, clouds, neighbor table, LLDP, discovery).
 // Operator+: it spends cloud API quota and returns cloud client records.
 router.get('/:deviceId/address-lookup', authorize('admin', 'operator'), validateUUID('deviceId'), deviceController.lookupAddress);

@@ -54,6 +54,14 @@ const schema = Joi.object({
   // requests per minute per API token.
   MCP_ENABLED: Joi.string().valid('true', 'false').default('true'),
   MCP_RATE_LIMIT_MAX: Joi.number().integer().min(1).default(120),
+  // Metrics for monitoring tools (/metrics, /metrics/inventory, /metrics/check):
+  // false = hard off (an admin also has to turn it on in Settings -> Monitoring),
+  // scrapes/inventory reads and checks per minute per API token, and how long a
+  // built scrape is reused.
+  METRICS_ENABLED: Joi.string().valid('true', 'false').default('true'),
+  METRICS_RATE_LIMIT_MAX: Joi.number().integer().min(1).default(30),
+  METRICS_CHECK_RATE_LIMIT_MAX: Joi.number().integer().min(1).default(600),
+  METRICS_CACHE_SECONDS: Joi.number().integer().min(0).max(300).default(15),
 
   LOG_LEVEL: Joi.string().valid('error', 'warn', 'info', 'http', 'verbose', 'debug', 'silly').default('info'),
   // File logging (utils/log-transports.js), off by default: logs go to stdout,
@@ -107,6 +115,9 @@ const schema = Joi.object({
   // up to this many pings at once on the loosest (unset: twice PING_MONITOR_BATCH_SIZE).
   PING_MONITOR_ADAPTIVE: Joi.string().valid('true', 'false').default('true'),
   PING_MONITOR_MAX_CONCURRENCY: Joi.number().integer().min(1),
+  // Hourly ping rows per device (ping-rollup.service.js), deleted by housekeeping after this.
+  // Bounded on purpose: NetHelper keeps no long-term history (MULTI_VENDOR_ROADMAP.md §8l).
+  PING_HISTORY_RETENTION_DAYS: Joi.number().integer().min(1).max(400).default(90),
   // Daily anonymous check of the public release list (services/update-check.service.js).
   UPDATE_CHECK_ENABLED: Joi.string().valid('true', 'false').default('true'),
 

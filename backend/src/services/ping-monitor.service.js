@@ -9,6 +9,7 @@ const { effectiveStatus } = require('../utils/device-status');
 const { createSweepPlan, GAP_MS } = require('./ping-sweep-plan');
 const sweepStats = require('./ping-sweep-stats');
 const runStats = require('./run-stats');
+const pingRollup = require('./ping-rollup.service');
 
 // One subject for the monitor's own alerts (ping.sweep-overrun, ping.capacity).
 const MONITOR_SUBJECT = 'ping-monitor';
@@ -256,7 +257,9 @@ class PingMonitorService {
               onFirst: (alive) => plan.firstResult(device, alive),
             });
             plan.finished(device);
-            await this.updateDeviceStatus(device.id, device.name, result.alive, result.time, device.consecutiveFailures, device.pingStatus, device);
+            const status = await this.updateDeviceStatus(device.id, device.name, result.alive, result.time, device.consecutiveFailures, device.pingStatus, device);
+            // The hourly history (ping-rollup.service.js): in memory, written every few minutes.
+            pingRollup.record(device.id, { alive: result.alive, time: result.time, offline: status === 'offline' });
 
             if (result.alive) {
               this.lastCheckStats.successful++;
@@ -372,6 +375,7 @@ class PingMonitorService {
    * @param {string|null} currentStatus - Current ping status
    * @param {Object} [cloud] - the device row: { managementMode, cloudStatus,
    *   cloudIntegration: { name }, type, alertWhenOffline, alertDelaySeconds }
+   * @returns {Promise<string>} the new ping status
    */
   async updateDeviceStatus(deviceId, deviceName, alive, responseTime, currentFailures, currentStatus, cloud = {}) {
     const prisma = getPrisma();
@@ -460,6 +464,7 @@ class PingMonitorService {
           data: { consecutiveFailures: newConsecutiveFailures, ...(cloudUp && { cloudStatus: 'online' }) },
         }, { bump: currentStatus !== 'offline' });
       }
+      return newStatus;
     } catch (error) {
       logger.error(`Error updating device status for ${deviceName}:`, error);
       throw error;

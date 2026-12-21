@@ -18,6 +18,7 @@ Files in this directory:
 | `systemd/backend.env.example` | Bare-metal settings template → `/etc/nethelper/backend.env` |
 | `systemd/nethelper-admin` | Bare-metal helper: writes that file, runs the user, key-rotation and restore scripts as the service user, and upgrades the install |
 | `nginx/nethelper.conf` | Bare-metal nginx site with TLS |
+| `monitoring/check_nethelper` | Nagios/Icinga plugin for NetHelper's verdict on the fleet or a device ([setup](../docs/METRICS.md#nagios-and-icinga)) |
 
 The images are built from `backend/Dockerfile` and `frontend/Dockerfile` (nginx config in `frontend/nginx/`). Each release also publishes them to GHCR.
 

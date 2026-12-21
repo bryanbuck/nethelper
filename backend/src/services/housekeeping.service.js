@@ -14,12 +14,14 @@
  *  - Discovery scans and their hosts, which were only ever deleted by hand.
  *    The newest finished scan is kept whatever its age (the address lookup
  *    and the Network Map read it).
+ *  - Hourly ping rows (ping-rollup.service.js) past PING_HISTORY_RETENTION_DAYS.
  *
  * An in-process timer, like the other prunes. Every step is on its own: one
  * failing never stops the rest. Never throws.
  */
 const { getPrisma } = require('../config/database');
 const logger = require('../utils/logger');
+const pingRollup = require('./ping-rollup.service');
 
 const DAY_MS = 24 * 3600 * 1000;
 // Longer than any real run: a /16 discovery sweep or a whole-fleet backup
@@ -127,6 +129,7 @@ class HousekeepingService {
       failedBackups: () => this.pruneFailedBackups(now),
       discovery: () => this.pruneDiscoveryScans(now),
       audit: () => this.pruneToolCallAudit(now),
+      pingHistory: () => pingRollup.prune(now),
     };
     for (const [name, step] of Object.entries(steps)) {
       try {
@@ -137,12 +140,12 @@ class HousekeepingService {
       }
     }
     const {
-      interrupted: i = {}, failedBackups: f = {}, discovery: d = {}, audit: a = {},
+      interrupted: i = {}, failedBackups: f = {}, discovery: d = {}, audit: a = {}, pingHistory: p = {},
     } = result;
     const stuck = (i.backups || 0) + (i.scopes || 0) + (i.runs || 0) + (i.scans || 0);
     if (stuck) logger.info(`housekeeping: marked ${stuck} unfinished item(s) as failed (${i.backups} backup, ${i.scopes} scope backup, ${i.runs} run, ${i.scans} scan)`);
-    const pruned = (f.backups || 0) + (f.scopes || 0) + (d.scans || 0) + (a.toolCalls || 0);
-    if (pruned) logger.info(`housekeeping: deleted ${f.backups || 0} failed backup(s), ${f.scopes || 0} failed scope backup(s), ${d.scans || 0} discovery scan(s), ${a.toolCalls || 0} tool-call audit row(s)`);
+    const pruned = (f.backups || 0) + (f.scopes || 0) + (d.scans || 0) + (a.toolCalls || 0) + (p.pingHours || 0);
+    if (pruned) logger.info(`housekeeping: deleted ${f.backups || 0} failed backup(s), ${f.scopes || 0} failed scope backup(s), ${d.scans || 0} discovery scan(s), ${a.toolCalls || 0} tool-call audit row(s), ${p.pingHours || 0} hourly ping row(s)`);
     this.lastRun = { at: now.toISOString(), ...result };
     return result;
   }

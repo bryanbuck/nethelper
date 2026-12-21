@@ -52,9 +52,10 @@ const TOOL_TIMEOUT_MS = Number(process.env.APP_BACKUP_TIMEOUT_MS || 30 * 60 * 10
 const MIN_PASSPHRASE_LENGTH = 12;
 const MASK = '***';
 // Row data skipped when includeHistory is off: event/alarm/audit/run history
-// that can be large and that the instance rebuilds over time. The tables
-// themselves are kept (schema), only their rows are left out.
-const HISTORY_TABLES = ['DeviceEvent', 'CloudAlarm', 'AuditLog', 'Execution', 'TopologyChange', 'AppBackupRun'];
+// and the hourly ping rollups, which can be large and which the instance
+// rebuilds over time. The tables themselves are kept (schema), only their
+// rows are left out.
+const HISTORY_TABLES = ['DeviceEvent', 'CloudAlarm', 'AuditLog', 'Execution', 'TopologyChange', 'AppBackupRun', 'DevicePingHour'];
 // Members written into the staging dir; a data folder may not use these names.
 const RESERVED_MEMBERS = ['manifest.json', 'db.dump', 'encryption-key', 'git-known_hosts'];
 

@@ -14,8 +14,8 @@
  * Users create, list and revoke their own tokens (any role, capped at their
  * own; never the config class). Admins list and revoke everyone's and grant
  * or withdraw data classes, config included. An admin password reset revokes
- * the user's tokens. Tokens are accepted only by the MCP endpoint, never by
- * the REST API (middleware/auth.middleware.js refuses them).
+ * the user's tokens. Tokens are accepted only by the MCP endpoint and, with
+ * the `metrics` class, by GET /metrics; never by the REST API (middleware/auth.middleware.js refuses them).
  */
 const crypto = require('crypto');
 const { getPrisma } = require('../config/database');
@@ -26,6 +26,19 @@ const {
 } = require('../constants/ai');
 
 const httpError = (status, message) => Object.assign(new Error(message), { statusCode: status });
+
+/**
+ * The metrics class only while the site allows metrics export (Settings ->
+ * Monitoring). A token that already has it keeps it; the endpoints answer
+ * 404 while export is off.
+ */
+async function assertMetricsAllowed(classes, had = []) {
+  if (!classes.includes('metrics') || had.includes('metrics')) return;
+  const monitoringConfig = require('./metrics/monitoring-config.service'); // eslint-disable-line global-require
+  if (!(await monitoringConfig.metricsActive())) {
+    throw httpError(400, 'Metrics export is turned off, so no token can have the metrics class. An admin can turn it on in Settings → Monitoring.');
+  }
+}
 const DAY_MS = 24 * 60 * 60 * 1000;
 
 const PUBLIC_FIELDS = {
@@ -126,6 +139,7 @@ async function create(user, body = {}, req) {
   if (ROLE_RANK[role] > ROLE_RANK[user.role]) throw httpError(403, 'A token cannot have a higher role than yours');
   const allowed = user.role === 'admin' ? DATA_CLASSES : SELF_SERVICE_DATA_CLASSES;
   const dataClasses = normalizeClasses(body.dataClasses, allowed);
+  await assertMetricsAllowed(dataClasses);
   const deviceScope = await normalizeScope(prisma, body.deviceScope);
   const expiresAt = normalizeExpiry(body.expiresInDays);
 
@@ -191,6 +205,7 @@ async function setDataClasses(actor, id, dataClasses, req) {
   const prisma = getPrisma();
   const row = await findForActor(prisma, actor, id);
   const next = normalizeClasses(dataClasses, DATA_CLASSES);
+  await assertMetricsAllowed(next, row.dataClasses);
   const updated = await prisma.apiToken.update({ where: { id: row.id }, data: { dataClasses: next }, select: PUBLIC_FIELDS });
   await audit.record({
     action: 'api-token.data-classes',

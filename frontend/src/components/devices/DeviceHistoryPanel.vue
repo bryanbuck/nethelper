@@ -13,7 +13,7 @@
 
     <v-card-subtitle class="pb-2 history-subtitle">
       How each point of view saw this device. Ping states are recorded since 22 Oct 2026, and events are kept
-      for a limited time, so earlier time shows as no data.
+      for a limited time, so earlier time shows as no data. Response time is kept per hour.
     </v-card-subtitle>
 
     <v-card-text>
@@ -75,6 +75,29 @@
               :style="span(seg.from, seg.to)"
               @mousemove="showTip($event, segmentLines(lane, seg))"
             />
+          </div>
+        </div>
+
+        <!-- Response time per hour (min-max band, average tick) and loss, from the hourly ping history -->
+        <div v-if="hasResponseTime" class="history-row">
+          <div class="history-label">
+            <v-icon size="small" icon="mdi-timer-outline" class="mr-1" />
+            Response time
+            <div class="text-caption text-medium-emphasis">up to {{ rttScaleMs }} ms</div>
+          </div>
+          <div class="history-track rtt-track">
+            <div
+              v-for="p in visibleRtt"
+              :key="p.point.at"
+              class="rtt-column"
+              :class="`rtt-${p.col.state}`"
+              :style="span(p.point.at, new Date(p.point.at).getTime() + HOUR_MS)"
+              @mousemove="showTip($event, rttTipLines(p.point))"
+            >
+              <div v-if="p.col.band" class="rtt-band" :style="{ bottom: `${p.col.band.bottom}%`, height: `${p.col.band.height}%` }" />
+              <div v-if="p.col.avg != null" class="rtt-avg" :style="{ bottom: `${p.col.avg}%` }" />
+              <div v-if="p.col.clipped" class="rtt-clipped" />
+            </div>
           </div>
         </div>
 
@@ -144,6 +167,10 @@
         <span v-if="hasCombined" class="legend"><i class="swatch state-warning" /> They disagree</span>
         <span v-if="hasRemoved" class="legend"><i class="swatch state-removed" /> Removed from the cloud</span>
         <span class="legend"><i class="swatch state-unknown" /> No data</span>
+        <template v-if="hasResponseTime">
+          <span class="legend"><i class="swatch rtt-band-swatch" /> Response time, min to max</span>
+          <span class="legend"><i class="swatch rtt-loss-swatch" /> Some pings lost</span>
+        </template>
         <span class="legend"><i class="line backup" /> Backup</span>
         <span class="legend"><i class="line backup-changed" /> Backup found a change</span>
         <span class="legend"><i class="swatch change-window" /> Config changed in here</span>
@@ -202,6 +229,7 @@ import {
   HISTORY_RANGES, DAY_MS, MIN_SPAN_MS, MAX_SPAN_MS, MAX_BACK_MS,
   clampView, zoomView, panView, endsNow, presetFor, covers, fetchWindow, niceTicks,
 } from '@/models/history-view'
+import { HOUR_MS, rttScale, rttColumn, rttLines, rttTotals, msText } from '@/models/ping-history'
 
 const props = defineProps({
   device: { type: Object, required: true }
@@ -480,6 +508,17 @@ const visibleMarkers = computed(() => (history.value?.markers || []).filter((m) 
   const t = new Date(m.at).getTime()
   return t >= start.value && t <= end.value
 }))
+// Hourly response time: hours overlapping the view, on a scale from what is shown.
+const hasResponseTime = computed(() => Boolean(history.value?.responseTime?.length))
+const rttInView = computed(() => (history.value?.responseTime || [])
+  .filter((p) => overlaps(p.at, new Date(p.at).getTime() + HOUR_MS)))
+const rttScaleMs = computed(() => rttScale(rttInView.value))
+const visibleRtt = computed(() => rttInView.value.map((point) => ({ point, col: rttColumn(point, rttScaleMs.value) })))
+const rttTipLines = (point) => {
+  const from = new Date(point.at)
+  return [`Response time, ${fmt(from)} – ${format(new Date(from.getTime() + HOUR_MS), 'HH:mm')}`, ...rttLines(point)]
+}
+
 const pct = (t) => {
   const v = ((new Date(t).getTime() - start.value) / (end.value - start.value)) * 100
   return Math.min(100, Math.max(0, v))
@@ -594,6 +633,13 @@ const totals = computed(() => {
     const cloud = cloudLane.value?.label || 'cloud'
     out.push({ label: `Ping only (${cloud} offline)`, value: human(sum(combined, (s) => s.reason === 'ping-only')), color: 'warning' })
     out.push({ label: `${cloud} only (no ping)`, value: human(sum(combined, (s) => s.reason === 'cloud-only')), color: 'warning' })
+  }
+  if (hasResponseTime.value) {
+    const rtt = rttTotals(rttInView.value)
+    if (rtt.checks) {
+      out.push({ label: 'Average response', value: rtt.avgMs == null ? 'no replies' : msText(rtt.avgMs) })
+      out.push({ label: 'Pings lost', value: `${rtt.lossPct}%`, color: rtt.lossPct > 0 ? 'warning' : undefined })
+    }
   }
   const changes = visibleChangeWindows.value.length
   out.push({ label: 'Config changes found', value: String(changes), color: changes ? 'primary' : undefined })
@@ -802,6 +848,50 @@ const totals = computed(() => {
   color: rgb(var(--v-theme-on-surface));
   border: 1px solid rgba(var(--v-border-color), var(--v-border-opacity));
   box-shadow: 0 2px 8px rgba(0, 0, 0, 0.2);
+}
+/* Response time: a taller track; each hour a column with a min-max band and an average tick */
+.history-row .rtt-track {
+  height: 44px;
+  background: rgba(var(--v-border-color), calc(var(--v-border-opacity) * 0.6));
+}
+.rtt-column {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+}
+.rtt-column.rtt-loss {
+  background: rgba(var(--v-theme-warning), 0.22);
+}
+.rtt-column.rtt-down {
+  background: rgba(var(--v-theme-error), 0.35);
+}
+.rtt-band,
+.swatch.rtt-band-swatch {
+  background: rgba(var(--v-theme-primary), 0.35);
+}
+.rtt-band {
+  position: absolute;
+  left: 15%;
+  right: 15%;
+  border-radius: 1px;
+}
+.rtt-avg {
+  position: absolute;
+  left: 0;
+  right: 0;
+  height: 2px;
+  background: rgb(var(--v-theme-primary-text));
+}
+.rtt-clipped {
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: 3px;
+  background: rgb(var(--v-theme-primary-text));
+}
+.swatch.rtt-loss-swatch {
+  background: rgba(var(--v-theme-warning), 0.5);
 }
 @media (max-width: 599.98px) {
   .history-label {

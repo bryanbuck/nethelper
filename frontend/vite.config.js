@@ -64,6 +64,12 @@ export default defineConfig(({ mode }) => {
           target: proxyTarget,
           changeOrigin: true,
           secure: false
+        },
+        // Metrics for monitoring tools (like the nginx configs' /metrics block).
+        '^/metrics(/inventory|/check)?$': {
+          target: proxyTarget,
+          changeOrigin: true,
+          secure: false
         }
       }
     },

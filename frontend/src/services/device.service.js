@@ -28,6 +28,16 @@ class DeviceService {
     }
   }
 
+  /** Ping availability per calendar month in `tz` (GET /devices/:id/availability). */
+  async getDeviceAvailability(id, params = {}) {
+    try {
+      const response = await api.get(`/devices/${id}/availability`, { params })
+      return response.data.data
+    } catch (error) {
+      throw handleApiError(error, 'fetching device availability')
+    }
+  }
+
   /**
    * What else holds this device's IP address:
    * { ip, mac, macFrom ('neighbor' or a cloud integration's name), sameMac, sources: [{ key, label, status, items }] }.

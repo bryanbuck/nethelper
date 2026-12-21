@@ -56,6 +56,7 @@ const RESTRICTED_READS = [
 
 // Operator-level actions that only admins may take.
 const ADMIN_ONLY = [
+  'PUT /settings/monitoring',
   'DELETE /devices/:deviceId',
   'DELETE /devices/groups/:groupId',
   'POST /settings/cloud-integrations',

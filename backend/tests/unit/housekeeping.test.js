@@ -14,6 +14,8 @@ const mockPrisma = {
   auditLog: { findMany: jest.fn(async () => []), deleteMany: jest.fn(async ({ where }) => ({ count: where.id.in.length })) },
 };
 jest.mock('../../src/config/database', () => ({ getPrisma: () => mockPrisma }));
+const mockPingRollup = { prune: jest.fn(async () => ({ pingHours: 7 })) };
+jest.mock('../../src/services/ping-rollup.service', () => mockPingRollup);
 
 const { HousekeepingService, STALE_RUN_MS, INTERRUPTED } = require('../../src/services/housekeeping.service');
 
@@ -88,4 +90,10 @@ test('the daily run includes the audit prune', async () => {
   mockPrisma.auditLog.findMany.mockResolvedValueOnce([{ id: 'a' }]);
   const result = await service.run(NOW);
   expect(result.audit).toEqual({ toolCalls: 1 });
+});
+
+it('prunes the hourly ping history as its own step', async () => {
+  const result = await service.run(NOW);
+  expect(mockPingRollup.prune).toHaveBeenCalledWith(NOW);
+  expect(result.pingHistory).toEqual({ pingHours: 7 });
 });

@@ -6,6 +6,11 @@
  * declares one; a token (later an LLM provider config) lists the classes it
  * may use, and tools outside them are not offered at all.
  *   inventory  device names, models, platforms, status, alerts, activity
+ *   metrics    scrape GET /metrics (services/metrics/metrics.service.js):
+ *              device status, ping, backup and alert figures, as Prometheus
+ *              text for a monitoring tool; on its own it offers no MCP tool,
+ *              and no other class opens /metrics, so a token kept in a
+ *              scraper's config is good for nothing else
  *   network    topology, neighbors, VLANs/VXLAN, port state, PoE, STP
  *   identity   who is on the network: client MACs, IPs, hostnames, usernames
  *   config     configuration text and diffs, always scrubbed of secrets
@@ -14,10 +19,10 @@
  * Credentials and secrets are in no class: no tool returns them.
  */
 
-const DATA_CLASSES = ['inventory', 'network', 'identity', 'config'];
+const DATA_CLASSES = ['inventory', 'metrics', 'network', 'identity', 'config'];
 
 // What a user may pick for their own token; config is added by an admin.
-const SELF_SERVICE_DATA_CLASSES = ['inventory', 'network', 'identity'];
+const SELF_SERVICE_DATA_CLASSES = ['inventory', 'metrics', 'network', 'identity'];
 
 // Roles that may read config contents (the same gate as backup content).
 const CONFIG_ROLES = ['admin', 'operator'];

@@ -1306,6 +1306,31 @@
           "response": []
         },
         {
+          "name": "GET /devices/:deviceId/availability",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/devices/:deviceId/availability",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "devices",
+                ":deviceId",
+                "availability"
+              ],
+              "variable": [
+                {
+                  "key": "deviceId",
+                  "value": ""
+                }
+              ]
+            }
+          },
+          "response": []
+        },
+        {
           "name": "GET /devices/:deviceId/address-lookup",
           "request": {
             "method": "GET",
@@ -3969,6 +3994,51 @@
                 "port-clients",
                 "clients"
               ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "GET /settings/monitoring",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/settings/monitoring",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "settings",
+                "monitoring"
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "PUT /settings/monitoring",
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/settings/monitoring",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "settings",
+                "monitoring"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{}"
             }
           },
           "response": []
