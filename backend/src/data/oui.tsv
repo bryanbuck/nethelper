@@ -3,7 +3,7 @@
 # IEEE does not assert copyright in the public listing or restrict its distribution; it asks users to
 # obtain it from IEEE and update it regularly. Regenerate with `npm run oui:update` (scripts/update-oui.js).
 # downloaded: 2026-12-21
-# entries: 54198 (MA-L 40203, MA-M 6672, MA-S 7326)
+# entries: 54200 (MA-L 40204, MA-M 6672, MA-S 7327)
 000000	Xerox
 000001	Xerox
 000002	Xerox
@@ -18988,6 +18988,7 @@
 2C4DDE	Tecno Mobile
 2C4E7D	Chunghua Intelligent Network Equipment
 2C4F52	Cisco
+2C4F8B	GN
 2C5089	Shenzhen Kaixuan Visual Technology
 2C52AF	Huawei
 2C532B	TCT mobile
@@ -37031,6 +37032,7 @@
 8C1F645BD	MPT-Service project
 8C1F645BE	Benchmark Electronics
 8C1F645BF	SUS
+8C1F645C1	CreevX
 8C1F645C3	R3Vox
 8C1F645C4	Cooltera
 8C1F645C5	Active Research
@@ -40726,7 +40728,7 @@
 98415C	Nintendo
 984246	SOL Industry PTE
 984265	Sagemcom Broadband
-9842AB	GN Hearing
+9842AB	GN
 9842F5	Apple
 9843DA	Intertech
 9843FA	Intel
@@ -43041,7 +43043,7 @@ A8A5E2	MSF-Vathauer Antriebstechnik
 A8A648	Qingdao Hisense Communications
 A8A668	ZTE
 A8A795	Hon Hai Precision Ind
-A8A913	GN Hearing
+A8A913	GN
 A8AA7C	Huawei
 A8AB18	Tuya Smart
 A8ABB5	Apple
@@ -47686,7 +47688,7 @@ CC874A	Nokia
 CC8826	LG Innotek
 CC88C7	Hewlett Packard Enterprise
 CC895E	Huawei
-CC896C	GN Hearing
+CC896C	GN
 CC89FD	Nokia
 CC8A84	Huawei
 CC8C17	Itel Mobile
