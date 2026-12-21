@@ -84,6 +84,7 @@
             <v-icon size="small" icon="mdi-timer-outline" class="mr-1" />
             Response time
             <div class="text-caption text-medium-emphasis">up to {{ rttScaleMs }} ms</div>
+            <div v-if="rttBucketHours > 1" class="text-caption text-medium-emphasis">{{ rttBucketHours }} h columns</div>
           </div>
           <div class="history-track rtt-track">
             <div
@@ -91,7 +92,7 @@
               :key="p.point.at"
               class="rtt-column"
               :class="`rtt-${p.col.state}`"
-              :style="span(p.point.at, new Date(p.point.at).getTime() + HOUR_MS)"
+              :style="span(p.point.at, new Date(p.point.at).getTime() + p.point.spanMs)"
               @mousemove="showTip($event, rttTipLines(p.point))"
             >
               <div v-if="p.col.band" class="rtt-band" :style="{ bottom: `${p.col.band.bottom}%`, height: `${p.col.band.height}%` }" />
@@ -169,7 +170,7 @@
         <span v-if="hasRemoved" class="legend"><i class="swatch state-removed" /> Removed from the cloud</span>
         <span class="legend"><i class="swatch state-unknown" /> No data</span>
         <template v-if="hasResponseTime">
-          <span class="legend"><i class="swatch rtt-band-swatch" /> Response time, min to max</span>
+          <span class="legend"><i class="swatch rtt-band-swatch" /> {{ rttBucketHours > 1 ? `Response time, range of hourly averages per ${rttBucketHours} h` : 'Response time, min to max' }}</span>
           <span class="legend"><i class="swatch rtt-loss-swatch" /> Some pings lost</span>
         </template>
         <span class="legend"><i class="line backup" /> Backup</span>
@@ -230,7 +231,7 @@ import {
   HISTORY_RANGES, DAY_MS, MIN_SPAN_MS, MAX_SPAN_MS, MAX_BACK_MS,
   clampView, zoomView, panView, endsNow, presetFor, covers, fetchWindow, niceTicks,
 } from '@/models/history-view'
-import { HOUR_MS, rttScale, rttColumn, rttLines, rttTotals, msText } from '@/models/ping-history'
+import { HOUR_MS, rttScale, rttColumn, rttLines, rttTotals, rttBucketMs, rttGroup, msText } from '@/models/ping-history'
 
 const props = defineProps({
   device: { type: Object, required: true }
@@ -514,11 +515,17 @@ const visibleMarkers = computed(() => (history.value?.markers || []).filter((m) 
 const hasResponseTime = computed(() => Boolean(history.value?.responseTime?.length))
 const rttInView = computed(() => (history.value?.responseTime || [])
   .filter((p) => overlaps(p.at, new Date(p.at).getTime() + HOUR_MS)))
-const rttScaleMs = computed(() => rttScale(rttInView.value))
-const visibleRtt = computed(() => rttInView.value.map((point) => ({ point, col: rttColumn(point, rttScaleMs.value) })))
+// A wide view folds hours into wider columns (models/ping-history.js rttGroup).
+const rttBucket = computed(() => rttBucketMs(end.value - start.value))
+const rttBucketHours = computed(() => rttBucket.value / HOUR_MS)
+const rttColumns = computed(() => rttGroup(rttInView.value, rttBucket.value))
+const rttScaleMs = computed(() => rttScale(rttColumns.value))
+const visibleRtt = computed(() => rttColumns.value.map((point) => ({ point, col: rttColumn(point, rttScaleMs.value) })))
 const rttTipLines = (point) => {
   const from = new Date(point.at)
-  return [`Response time, ${fmt(from)} – ${format(new Date(from.getTime() + HOUR_MS), 'HH:mm')}`, ...rttLines(point)]
+  const to = new Date(from.getTime() + (point.spanMs || HOUR_MS))
+  const sameDay = from.toDateString() === to.toDateString()
+  return [`Response time, ${fmt(from)} – ${sameDay ? format(to, 'HH:mm') : fmt(to)}`, ...rttLines(point)]
 }
 
 const pct = (t) => {

@@ -6,7 +6,7 @@
         <div>
           <h1 class="text-h4 font-weight-bold">System Status</h1>
           <p class="text-body-2 text-medium-emphasis mb-0">
-            How this NetHelper server is doing. Charts cover the last hour the server has kept in memory.
+            How this NetHelper server is doing. Charts cover the last hour the server has kept in memory; the chart buttons show hourly totals over days.
           </p>
         </div>
         <v-spacer />
@@ -101,6 +101,14 @@
                           :width="140"
                           :height="28"
                         />
+                        <v-btn
+                          icon="mdi-chart-bar"
+                          variant="text"
+                          size="x-small"
+                          :aria-label="`${c.name}: API calls over time`"
+                          title="API calls over time"
+                          @click="openTrend('cloud', cloudTrendKey(c.integrationId), `${c.name}: API calls`)"
+                        />
                       </div>
                       <div class="text-caption mt-1" :class="c.health.state === 'ok' ? 'text-medium-emphasis' : `text-${cloudHealth(c.health.state).color}`">
                         {{ c.health.reason }}
@@ -180,8 +188,8 @@
                 </v-row>
                 <div v-if="Array.isArray(clouds) && clouds.length" class="text-caption text-medium-emphasis mt-2">
                   Calls this server made to each cloud in the last hour, and the request quota the cloud reported on its last reply.
-                  When a cloud says its quota is used up, NetHelper holds calls to it until the quota resets. Counts are kept in
-                  memory and start over when the server restarts.
+                  When a cloud says its quota is used up, NetHelper holds calls to it until the quota resets. The last hour is
+                  kept in memory and starts over when the server restarts; the chart button shows hourly totals kept in the database.
                 </div>
               </v-card-text>
             </v-card>
@@ -503,6 +511,14 @@
                         </span>
                       </span>
                       <span v-else-if="job.intervalMs" class="text-body-2 text-medium-emphasis text-no-wrap">every {{ formatSpan(job.intervalMs) }}</span>
+                      <v-btn
+                        icon="mdi-chart-bar"
+                        variant="text"
+                        size="x-small"
+                        :aria-label="`${job.label}: runs over time`"
+                        title="Runs over time"
+                        @click="openTrend('job', job.name, `${job.label}: runs`)"
+                      />
                     </div>
                     <v-progress-linear
                       v-if="job.last && job.last.utilization != null && !job.last.manual"
@@ -519,7 +535,8 @@
                   </div>
                   <div class="text-caption text-medium-emphasis">
                     How long each recurring job's last run took against the time between runs. A run that would overlap
-                    the one before is skipped. History is kept in memory and starts over when the server restarts.
+                    the one before is skipped. The last day is kept in memory and starts over when the server restarts;
+                    the chart button shows hourly totals kept in the database.
                   </div>
                 </template>
               </v-card-text>
@@ -569,6 +586,12 @@
         </v-row>
       </template>
     </v-container>
+    <SystemTrendDialog
+      v-model="trend.open"
+      :kind="trend.kind"
+      :trend-key="trend.key"
+      :title="trend.title"
+    />
   </div>
 </template>
 
@@ -578,12 +601,13 @@ import { useSystemStore } from '@/stores/system'
 import { useWebSocket } from '@/composables/useWebSocket'
 import LiveSparkline from '@/components/devices/LiveSparkline.vue'
 import UpdateStatusCard from '@/components/system/UpdateStatusCard.vue'
+import SystemTrendDialog from '@/components/system/SystemTrendDialog.vue'
 import {
   formatBytes, formatDuration, formatNumber, formatPercent, formatMs,
   perMinute, peakOf, share, queueLabel, STREAM_STATE_COLORS,
   pingMode, formatSeconds, formatShare, shareColor, pingHeadroomText, pingTrendText,
   formatSpan, jobNote, slowQueryNote,
-  cloudHealth, quotaInfo, quotaSharedNote, cloudCallsText, cloudContextsText
+  cloudHealth, quotaInfo, quotaSharedNote, cloudCallsText, cloudContextsText, cloudTrendKey
 } from '@/models/system'
 import { cloudProviderLabel } from '@/models/vendors'
 import { timeAgo } from '@/models/activity'
@@ -605,6 +629,12 @@ const clouds = computed(() => slow.value?.cloudIntegrations ?? null)
 const ping = computed(() => (subsystems.value?.error ? subsystems.value : subsystems.value?.pingMonitor))
 // Recurring background work (run timing); absent on a backend older than this page.
 const jobs = computed(() => (subsystems.value?.error ? null : subsystems.value?.jobs || null))
+// The hourly trend dialog (GET /system/history), one at a time.
+const trend = ref({ open: false, kind: 'cloud', key: null, title: '' })
+function openTrend(kind, key, title) {
+  trend.value = { open: true, kind, key, title }
+}
+
 const pingModeNow = computed(() => ping.value?.running?.mode || ping.value?.last?.mode)
 
 // A section whose source failed shows why, in place of its numbers.

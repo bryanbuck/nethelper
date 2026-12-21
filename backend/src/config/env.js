@@ -119,6 +119,8 @@ const schema = Joi.object({
   // Hourly ping rows per device (ping-rollup.service.js), deleted by housekeeping after this.
   // Bounded on purpose: NetHelper keeps no long-term history (MULTI_VENDOR_ROADMAP.md §8l).
   PING_HISTORY_RETENTION_DAYS: Joi.number().integer().min(1).max(400).default(90),
+  // Hourly cloud API call and job-run rows (system-rollup.service.js) for System Status trends.
+  SYSTEM_HISTORY_RETENTION_DAYS: Joi.number().integer().min(1).max(400).default(90),
   // Daily anonymous check of the public release list (services/update-check.service.js).
   UPDATE_CHECK_ENABLED: Joi.string().valid('true', 'false').default('true'),
 

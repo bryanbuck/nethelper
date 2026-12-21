@@ -9,7 +9,7 @@ import { vi } from 'vitest'
 import deviceService from '@/services/device.service'
 import { useAuthStore } from '@/stores/auth'
 import {
-  rttScale, rttColumn, rttLines, rttTotals, monthUptimeInfo, monthRows, browserTimeZone,
+  rttScale, rttColumn, rttLines, rttTotals, monthUptimeInfo, monthRows, browserTimeZone, rttBucketMs, rttGroup, HOUR_MS
 } from '@/models/ping-history'
 
 vi.mock('@/composables/useWebSocket', () => ({ useWebSocket: () => ({ on: vi.fn(), off: vi.fn() }) }))
@@ -161,5 +161,56 @@ describe('monthly availability card', () => {
     expect(failed.text()).toContain('Server unreachable')
     expect(failed.findAll('button').some((b) => b.text() === 'Retry')).toBe(true)
     failed.unmount()
+  })
+})
+
+describe('grouping hours on a wide view', () => {
+  const T = Date.parse('2026-12-01T00:00:00Z')
+  const hour = (i, extra) => ({ at: new Date(T + i * HOUR_MS).toISOString(), checks: 60, answered: 60, offline: 0, lossPct: 0, minMs: 1, avgMs: 3, maxMs: 5, ...extra })
+
+  it('keeps hours up to a week and folds wider views into whole-hour columns', () => {
+    expect(rttBucketMs(7 * 24 * HOUR_MS)).toBe(HOUR_MS)
+    expect(rttBucketMs(30 * 24 * HOUR_MS)).toBe(3 * HOUR_MS)
+    expect(rttBucketMs(90 * 24 * HOUR_MS)).toBe(12 * HOUR_MS)
+    expect(rttBucketMs(400 * 24 * HOUR_MS)).toBe(24 * HOUR_MS)
+  })
+
+  it('adds checks, keeps the extremes, weighs the average by replies and spans the hourly averages', () => {
+    const points = [hour(0), hour(1, { answered: 30, lossPct: 50, avgMs: 9, maxMs: 40 }), hour(2, { checks: 60, answered: 0, offline: 60, lossPct: 100, minMs: null, avgMs: null, maxMs: null }), hour(12)]
+    const [first, second] = rttGroup(points, 12 * HOUR_MS)
+    expect(first).toMatchObject({
+      at: new Date(T).toISOString(), spanMs: 12 * HOUR_MS, hours: 3, checks: 180, answered: 90, offline: 60,
+      minMs: 1, maxMs: 40, avgLowMs: 3, avgHighMs: 9, avgMs: 5, lossPct: 50
+    })
+    expect(second).toMatchObject({ hours: 1, avgMs: 3 })
+  })
+
+  it('draws a grouped column from its lowest to highest hourly average, on a scale from those', () => {
+    const [g] = rttGroup([hour(0, { maxMs: 400 }), hour(1, { avgMs: 7, maxMs: 300 })], 6 * HOUR_MS)
+    expect(rttScale([g])).toBe(10)
+    const col = rttColumn(g, 10)
+    expect(col.band).toEqual({ bottom: 30, height: 40 })
+    expect(col.clipped).toBe(false)
+    expect(rttLines(g)).toContain('Hourly averages 3 ms to 7 ms over 2 hours')
+  })
+
+  it('leaves one-hour columns as they are, with their span', () => {
+    expect(rttGroup([hour(0)], HOUR_MS)).toEqual([{ ...hour(0), spanMs: HOUR_MS }])
+  })
+})
+
+describe('a grouped column with an hour of no reply', () => {
+  const T = Date.parse('2026-12-01T00:00:00Z')
+  it('stays "down" so a short outage is not lost in a wide column, band still drawn', () => {
+    const pts = [
+      { at: new Date(T).toISOString(), checks: 60, answered: 60, offline: 0, lossPct: 0, minMs: 1, avgMs: 3, maxMs: 5 },
+      { at: new Date(T + HOUR_MS).toISOString(), checks: 60, answered: 0, offline: 60, lossPct: 100, minMs: null, avgMs: null, maxMs: null }
+    ]
+    const [g] = rttGroup(pts, 12 * HOUR_MS)
+    expect(g.downHours).toBe(1)
+    const col = rttColumn(g, 5)
+    expect(col.state).toBe('down')
+    expect(col.band).not.toBeNull()
+    expect(rttLines(g)).toContain('No reply at all in 1 of 2 hours')
   })
 })

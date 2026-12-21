@@ -266,3 +266,97 @@ export function cloudContextsText(contexts, limit = 6) {
     .map((c) => `${c.context.replace(/_/g, ' ')} ${formatNumber(c.calls)}${c.errors ? ` (${formatNumber(c.errors)} failed)` : ''}`)
     .join(' · ') + (rest > 0 ? ` · ${rest} more` : '')
 }
+
+// ---- Trends from the hourly rollups (GET /system/history) ----
+
+export const TREND_RANGES = [
+  { value: '24h', label: '24 h', spanMs: 24 * 3600e3, bucketMs: 3600e3 },
+  { value: '7d', label: '7 days', spanMs: 7 * 24 * 3600e3, bucketMs: 6 * 3600e3 },
+  { value: '30d', label: '30 days', spanMs: 30 * 24 * 3600e3, bucketMs: 24 * 3600e3 },
+  { value: '90d', label: '90 days', spanMs: 90 * 24 * 3600e3, bucketMs: 24 * 3600e3 }
+]
+
+// The key the server files the env-var Central fallback under (no integration id).
+export const ENV_CLOUD_KEY = 'env'
+export const cloudTrendKey = (integrationId) => integrationId ?? ENV_CLOUD_KEY
+
+/**
+ * Hourly points folded into the range's buckets (hours for 24 h, 6 hours for
+ * 7 days, days beyond), every bucket present from `from` to `to`, empty ones
+ * with `empty: true`. Buckets are aligned to UTC. Pure.
+ */
+export function trendBuckets(points, { range, from, to }) {
+  const def = TREND_RANGES.find((r) => r.value === range) || TREND_RANGES[0]
+  const size = def.bucketMs
+  const start = Math.floor(Date.parse(from) / size) * size
+  const end = Date.parse(to)
+  const buckets = []
+  for (let at = start; at <= end; at += size) {
+    buckets.push({ at: new Date(at).toISOString(), count: 0, ok: 0, failed: 0, limited: 0, overruns: 0, minMs: null, maxMs: null, msSum: 0, msCount: 0, empty: true })
+  }
+  for (const p of points || []) {
+    const i = Math.floor((Date.parse(p.at) - start) / size)
+    const b = buckets[i]
+    if (!b) continue
+    b.empty = false
+    b.count += p.count || 0
+    b.ok += p.ok || 0
+    b.failed += p.failed || 0
+    b.limited += p.limited || 0
+    b.overruns += p.overruns || 0
+    if (p.minMs != null) b.minMs = b.minMs == null ? p.minMs : Math.min(b.minMs, p.minMs)
+    if (p.maxMs != null) b.maxMs = b.maxMs == null ? p.maxMs : Math.max(b.maxMs, p.maxMs)
+    // avgMs is per timed call or run; weigh it by the hour's count.
+    if (p.avgMs != null) {
+      const n = p.count || 1
+      b.msSum += p.avgMs * n
+      b.msCount += n
+    }
+  }
+  return buckets.map(({ msSum, msCount, ...b }) => ({ ...b, avgMs: msCount ? Math.round(msSum / msCount) : null }))
+}
+
+/** Totals over the points shown (calls or runs). Pure. */
+export function trendTotals(points) {
+  const t = { count: 0, ok: 0, failed: 0, limited: 0, overruns: 0, maxMs: null, avgMs: null }
+  let sum = 0
+  let n = 0
+  for (const p of points || []) {
+    t.count += p.count || 0
+    t.ok += p.ok || 0
+    t.failed += p.failed || 0
+    t.limited += p.limited || 0
+    t.overruns += p.overruns || 0
+    if (p.maxMs != null) t.maxMs = t.maxMs == null ? p.maxMs : Math.max(t.maxMs, p.maxMs)
+    if (p.avgMs != null) {
+      sum += p.avgMs * (p.count || 1)
+      n += p.count || 1
+    }
+  }
+  if (n) t.avgMs = Math.round(sum / n)
+  return t
+}
+
+/** One line under a cloud integration's trend. Pure. */
+export function cloudTrendText(totals) {
+  if (!totals.count) return 'No calls in this period.'
+  const parts = [`${formatNumber(totals.count)} calls`]
+  const failed = totals.failed + totals.limited
+  parts.push(failed ? `${formatNumber(failed)} failed (${formatShare(failed / totals.count)})` : 'none failed')
+  if (totals.limited) parts.push(`${formatNumber(totals.limited)} rate-limited`)
+  if (totals.avgMs != null) parts.push(`${formatMs(totals.avgMs)} average`)
+  return parts.join(' · ')
+}
+
+/** One line under a job's trend. Pure. */
+export function jobTrendText(totals, intervalMs) {
+  if (!totals.count && !totals.limited) return 'No runs in this period.'
+  const parts = [`${formatNumber(totals.count)} runs`]
+  if (totals.failed) parts.push(`${formatNumber(totals.failed)} failed`)
+  if (totals.overruns) parts.push(`${formatNumber(totals.overruns)} over the interval`)
+  if (totals.limited) parts.push(`${formatNumber(totals.limited)} skipped`)
+  if (totals.avgMs != null) parts.push(`${formatSpan(totals.avgMs)} average`)
+  if (totals.maxMs != null) parts.push(`longest ${formatSpan(totals.maxMs)}`)
+  if (intervalMs) parts.push(`every ${formatSpan(intervalMs)}`)
+  return parts.join(' · ')
+}
