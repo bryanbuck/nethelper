@@ -4,6 +4,10 @@ All notable changes to NetHelper. Versions follow [Semantic Versioning](https://
 
 ## [Unreleased]
 
+## [0.9.3-beta.1] — 2026-12-21
+
+The first beta of 0.9.3: metrics for Prometheus, Zabbix and Nagios-style tools, hourly response time and availability history, System Status trends, and service checks that test whether a service answers (web pages, certificates, DNS, NTP, RADIUS and more), with history and sign-in. Installs on 0.9.2 are not told about it (the update notice offers betas only to installs already running one).
+
 ### Added
 - **Metrics for Prometheus, Zabbix and other monitoring tools.** NetHelper now publishes what it knows at `/metrics`, in the Prometheus text format: each device's status, ping, cloud status, last config backup and last config change, open alerts and wired clients, alerts by rule, and cloud integration syncs. Admin tokens also get NetHelper's own health: scheduled jobs, ping sweeps, queues, application backups. Your monitoring tool keeps the history and the alert rules. It reads with an API token that has the new **Metrics** class (**Settings → MCP Access**), which any role can give its own token, limited to device groups if you like. The token dialog shows ready-made Prometheus, Zabbix and curl setups. Guide: [`docs/METRICS.md`](docs/METRICS.md).
 - **Response time and availability history.** NetHelper now keeps each device's ping results per hour for 90 days (`PING_HISTORY_RETENTION_DAYS`): the History tab has a Response time lane (min to max, average, lost pings) and the device Overview an "Availability by month" card, for network gear and watched devices alike. One row per device per hour; nothing per port. Zoomed out past a week, the lane draws wider columns (3 hours at 30 days, 12 at 90) showing the range of hourly averages, and a column with an hour of no reply at all stays red.
