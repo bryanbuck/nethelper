@@ -181,6 +181,33 @@
                 <v-list-item v-bind="itemProps" :subtitle="item.raw.subtitle" />
               </template>
             </v-select>
+            <!-- A pin on the switch port (the port note's expected device): the
+                 port.expected-client rule then reports it moved or missing -->
+            <template v-if="pin">
+              <v-switch
+                :model-value="pin.pinned"
+                color="primary"
+                label="Alert when it leaves its port"
+                hide-details
+                class="mt-4"
+                :disabled="!canEdit || savingPin || pin.otherMac"
+                :loading="savingPin"
+                @update:model-value="setPin"
+              />
+              <div class="text-caption text-medium-emphasis">
+                <template v-if="pin.otherMac">
+                  Port {{ pin.portName }} on {{ pin.switchName }} expects another device ({{ pin.otherMac }}).
+                  Change that on the switch's <router-link :to="portLink" class="text-primary">Ports tab</router-link>.
+                </template>
+                <template v-else-if="pin.pinned">
+                  Pinned to {{ pin.switchName }} port {{ pin.portName }}: an alert opens when a read finds it missing there
+                  (rule "Expected device missing from its port").
+                </template>
+                <template v-else>
+                  Pins it to {{ pin.switchName }} port {{ pin.portName }} (a port note anyone can see on the Ports tab).
+                </template>
+              </div>
+            </template>
           </v-card-text>
         </v-card>
       </v-col>
@@ -214,6 +241,7 @@ import { useWebSocket } from '@/composables/useWebSocket'
 import { timeAgo, durationLabel, DEFAULT_ACTIVITY_CATEGORIES } from '@/models/activity'
 import { categoryInfo, uptimeInfo, announcedAs, moveInfo, addressUnknownInfo, ALERT_DELAY_OPTIONS, delayToPicker, pickerToDelay, alertDelayInfo } from '@/models/watched-devices'
 import { poeChip } from '@/models/port-clients'
+import portsService from '@/services/ports.service'
 
 const props = defineProps({
   device: { type: Object, required: true },
@@ -278,6 +306,36 @@ const windows = computed(() => [['24h', 'Last 24 hours'], ['7d', 'Last 7 days'],
   const data = context.value.availability?.[key] || null
   return { key, label, data, info: uptimeInfo(data) }
 }))
+
+// Pinning needs a port it is on now; a port expecting another MAC is left to the Ports tab
+const pin = computed(() => {
+  const c = connectedTo.value
+  if (!c || c.state === 'gone') return null
+  return {
+    pinned: c.pinned === true,
+    otherMac: c.expectedMac && !c.pinned ? c.expectedMac : null,
+    switchName: c.deviceName,
+    portName: c.portLabel || c.port
+  }
+})
+const savingPin = ref(false)
+async function setPin(enabled) {
+  const c = connectedTo.value
+  if (!c) return
+  savingPin.value = true
+  try {
+    await portsService.setNote(c.deviceId, c.port, {
+      expectedMac: enabled ? props.device.macAddress : '',
+      portLabel: c.portLabel || c.port
+    })
+    context.value = { ...context.value, connectedTo: { ...c, pinned: enabled, expectedMac: enabled ? props.device.macAddress : null } }
+    notifications.showSuccess(enabled ? `Pinned to ${c.deviceName} port ${c.portLabel || c.port}` : 'Pin removed')
+  } catch (e) {
+    notifications.showError(e.userMessage || 'Could not change the pin')
+  } finally {
+    savingPin.value = false
+  }
+}
 
 const savingAlert = ref(false)
 async function setDelay(value) {

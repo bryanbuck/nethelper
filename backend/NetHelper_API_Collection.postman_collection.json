@@ -753,6 +753,34 @@
           "response": []
         },
         {
+          "name": "POST /devices/watch-category",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/devices/watch-category",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "devices",
+                "watch-category"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"ids\": [\n    \"<uuid>\"\n  ],\n  \"category\": \"printer\"\n}"
+            },
+            "description": "Required: ids, category."
+          },
+          "response": []
+        },
+        {
           "name": "POST /devices/ping",
           "request": {
             "method": "POST",
@@ -2832,6 +2860,11 @@
                 },
                 {
                   "key": "vendor",
+                  "value": "",
+                  "disabled": true
+                },
+                {
+                  "key": "watchedCategory",
                   "value": "",
                   "disabled": true
                 },

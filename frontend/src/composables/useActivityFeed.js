@@ -17,9 +17,9 @@ function categoryOfEvent(type = '') {
  * a refetch of the newest page when the socket reports something it shows.
  * Per view rather than a store: the dashboard card and the page show
  * different slices at once.
- * @param {{ categories: Ref<string[]>, deviceId?: Ref<string|null>, vendor?: Ref<string|null>, limit?: number }} filters
+ * @param {{ categories: Ref<string[]>, deviceId?: Ref<string|null>, vendor?: Ref<string|null>, watchedCategory?: Ref<string|null>, limit?: number }} filters
  */
-export function useActivityFeed({ categories, deviceId = ref(null), vendor = ref(null), limit = 50 }) {
+export function useActivityFeed({ categories, deviceId = ref(null), vendor = ref(null), watchedCategory = ref(null), limit = 50 }) {
   const items = ref([])
   const nextBefore = ref(null)
   const loading = ref(false)
@@ -31,6 +31,7 @@ export function useActivityFeed({ categories, deviceId = ref(null), vendor = ref
     categories: categories.value,
     deviceId: deviceId.value,
     vendor: vendor.value,
+    watchedCategory: watchedCategory.value,
     limit,
   })
 
@@ -120,7 +121,7 @@ export function useActivityFeed({ categories, deviceId = ref(null), vendor = ref
     off('cloud:alarms', onCloudAlarms)
   })
 
-  watch([categories, deviceId, vendor], load, { deep: true, immediate: true })
+  watch([categories, deviceId, vendor, watchedCategory], load, { deep: true, immediate: true })
 
   return { items, nextBefore, loading, loadingMore, error, load, loadMore }
 }

@@ -179,6 +179,15 @@ class DeviceController {
     }
   }
 
+  async setWatchedCategory(req, res, next) {
+    try {
+      const result = await deviceService.setWatchedCategory(req.body.ids, req.body.category);
+      res.json({ success: true, data: result });
+    } catch (error) {
+      next(error);
+    }
+  }
+
   async setPingEnabled(req, res, next) {
     try {
       const result = await deviceService.setPingEnabled(req.body.ids, req.body.enabled);

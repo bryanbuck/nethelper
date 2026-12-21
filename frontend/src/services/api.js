@@ -3,6 +3,7 @@ import router from '@/router'
 import { THEME_STORAGE_KEY } from '@/utils/theme-preference'
 import { clearActivityLog } from '@/utils/activity-log-storage'
 import { LAST_VIEW_PREFIX } from '@/models/device-view'
+import { LAST_WATCHED_VIEW_PREFIX } from '@/models/watched-view'
 
 // Create axios instance with base configuration
 const api = axios.create({
@@ -14,10 +15,11 @@ const api = axios.create({
 })
 
 // On an unrecoverable auth failure, drop everything stored for the session but
-// keep display preferences: the theme and each user's last Devices view (keyed
+// keep display preferences: the theme and each user's last Devices and Watched views (keyed
 // by user id, no secrets). The status bar's activity log (sessionStorage)
 // belongs to the session too.
-const isPreference = (key) => key === THEME_STORAGE_KEY || key.startsWith(LAST_VIEW_PREFIX)
+const isPreference = (key) =>
+  key === THEME_STORAGE_KEY || key.startsWith(LAST_VIEW_PREFIX) || key.startsWith(LAST_WATCHED_VIEW_PREFIX)
 const clearSessionStorage = () => {
   const kept = []
   for (let i = 0; i < localStorage.length; i++) {

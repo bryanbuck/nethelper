@@ -192,6 +192,16 @@ describe('create, update and list', () => {
     expect(await deviceService.setOfflineAlerts(['c1'])).toEqual({ updated: 0 });
   });
 
+  test('bulk category touches only watched devices in another category', async () => {
+    mockPrisma.device.updateMany.mockResolvedValueOnce({ count: 2 });
+    expect(await deviceService.setWatchedCategory(['p1', 'p2', 's1'], 'printer')).toEqual({ updated: 2 });
+    const call = mockPrisma.device.updateMany.mock.calls.at(-1)[0];
+    expect(call.where).toEqual({
+      id: { in: ['p1', 'p2', 's1'] }, type: 'endpoint', OR: [{ category: { not: 'printer' } }, { category: null }],
+    });
+    expect(call.data.category).toBe('printer');
+  });
+
   test('network gear never keeps an alert delay', async () => {
     await deviceService.createDevice({ name: 'sw', type: 'switch', ipAddress: '10.0.0.2', alertDelaySeconds: 0 });
     expect(mockPrisma.device.create.mock.calls.at(-1)[0].data.alertDelaySeconds).toBeUndefined();
@@ -493,6 +503,18 @@ describe('connected to', () => {
     expect(await watched.connectedTo(printer())).toMatchObject({
       deviceId: 's1', deviceName: 'sw-1', port: '1/1/5', vlan: 20, state: 'present', poe: { state: 'delivering' }, noteLabel: 'Front desk',
     });
+  });
+
+  test('says whether the port is pinned to this device', async () => {
+    mockPrisma.portClient.findMany.mockResolvedValue([sighting()]);
+    mockPrisma.portReadState.findMany.mockResolvedValue([]);
+    const mac = printer().macAddress;
+    mockPrisma.portNote.findFirst.mockResolvedValue({ label: null, location: null, expectedMac: mac.toUpperCase() });
+    expect(await watched.connectedTo(printer())).toMatchObject({ pinned: true, expectedMac: mac.toUpperCase() });
+    mockPrisma.portNote.findFirst.mockResolvedValue({ label: null, location: null, expectedMac: '00:00:5e:00:53:99' });
+    expect(await watched.connectedTo(printer())).toMatchObject({ pinned: false, expectedMac: '00:00:5e:00:53:99' });
+    mockPrisma.portNote.findFirst.mockResolvedValue(null);
+    expect(await watched.connectedTo(printer())).toMatchObject({ pinned: false, expectedMac: null });
   });
 
   test('no MAC or no sighting is null', async () => {

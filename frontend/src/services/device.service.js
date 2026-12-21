@@ -146,6 +146,15 @@ class DeviceService {
     }
   }
 
+  async setWatchedCategory(ids, category) {
+    try {
+      const response = await api.post('/devices/watch-category', { ids, category })
+      return response.data.data
+    } catch (error) {
+      throw handleApiError(error, 'changing the category')
+    }
+  }
+
   async getDevices(params = {}) {
     try {
       const response = await api.get('/devices', { params })

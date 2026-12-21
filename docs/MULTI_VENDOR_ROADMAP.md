@@ -215,7 +215,7 @@ A `Device` row is either network gear or a watched device (`type: endpoint`: pri
 - `device.service.js` `applyDeviceClass` forces vendor `other`, no platform, direct, no cloud, credential or serial on every create and update.
 - **Code that handles every device decides**: network operations filter by type in the query or refuse with `CapabilityError`.
 - Its alert is `device.watched-offline`, opt-in per device (`alertWhenOffline`, optional `alertDelaySeconds`); it never raises `device.offline`.
-- Everything known beyond ping is read from other features' data by MAC, never collected for it (`watched-device.service.js`): where it is plugged in (`connectedTo`), its address following its MAC (`followAddresses`), its MAC when added without one (`learnMacs`), and its port moves (`recordMoves`, event `connection.moved`).
+- Everything known beyond ping is read from other features' data by MAC, never collected for it (`watched-device.service.js`): where it is plugged in (`connectedTo`, with whether that port's note pins it: `pinned`, so the Overview's pin reuses `port.expected-client` rather than a rule of its own), its address following its MAC (`followAddresses`), its MAC when added without one (`learnMacs`), and its port moves (`recordMoves`, event `connection.moved`).
 
 ## 8i. AI access: the tool registry and the MCP server
 

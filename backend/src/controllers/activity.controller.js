@@ -12,6 +12,7 @@ class ActivityController {
         categories: toList(req.query.categories),
         deviceId: req.query.deviceId || null,
         vendor: req.query.vendor || null,
+        watchedCategory: req.query.watchedCategory || null,
         before: req.query.before || null,
         limit: req.query.limit,
       });

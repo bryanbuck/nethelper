@@ -83,6 +83,22 @@
                   />
                 </v-list>
               </v-menu>
+              <v-menu>
+                <template #activator="{ props: menuProps }">
+                  <v-btn v-bind="menuProps" variant="outlined" size="small" prepend-icon="mdi-shape-outline" append-icon="mdi-menu-down" :loading="categoryBusy">
+                    Category
+                  </v-btn>
+                </template>
+                <v-list density="compact">
+                  <v-list-item
+                    v-for="option in categories"
+                    :key="option.value"
+                    :title="option.title"
+                    :prepend-icon="option.icon"
+                    @click="setCategory(selected, option.value)"
+                  />
+                </v-list>
+              </v-menu>
               <v-btn variant="outlined" size="small" prepend-icon="mdi-folder-plus-outline" @click="groupDialog = true">Group</v-btn>
             </div>
           </div>
@@ -195,6 +211,7 @@
 
 <script setup>
 import { ref, computed, watch, onUnmounted } from 'vue'
+import { useRoute, useRouter } from 'vue-router'
 import { debounce } from 'lodash-es'
 import deviceService from '@/services/device.service'
 import { useAuthStore } from '@/stores/auth'
@@ -204,6 +221,10 @@ import { usePhoneColumns } from '@/composables/usePhoneColumns'
 import { DeviceStatusInfo, displayStatus } from '@/models/Device'
 import { timeAgo } from '@/models/activity'
 import { categoryInfo, categoryOptions, uptimeInfo, connectedText, ALERT_DELAY_OPTIONS, alertDelayInfo, pickerToDelay } from '@/models/watched-devices'
+import {
+  WATCHED_VIEW_QUERY_KEYS, defaultWatchedView, normalizeWatchedView, watchedViewToQuery, watchedViewFromQuery,
+  hasWatchedViewQuery, sameWatchedView, readLastWatchedView, writeLastWatchedView
+} from '@/models/watched-view'
 import ActionButton from '@/components/common/ActionButton.vue'
 import WatchDeviceDialog from './WatchDeviceDialog.vue'
 import DeviceGroupMembershipDialog from './DeviceGroupMembershipDialog.vue'
@@ -220,14 +241,60 @@ const loading = ref(false)
 const error = ref('')
 const selected = ref([])
 
-const page = ref(1)
-const itemsPerPage = ref(25)
-const sortBy = ref([])
-const search = ref('')
-const searchInput = ref('')
-const status = ref(null)
-const category = ref(null)
+// The view (status, category, search, sort, page, page size) lives in the
+// URL while this list shows and is remembered per user (models/watched-view.js):
+// a bare /devices?class=watched reopens the last one.
+const route = useRoute()
+const router = useRouter()
+const userId = authStore.user?.id || null
+const startView = hasWatchedViewQuery(route.query)
+  ? watchedViewFromQuery(route.query)
+  : (readLastWatchedView(userId) || defaultWatchedView())
+
+const page = ref(startView.page)
+const itemsPerPage = ref(startView.itemsPerPage)
+const sortBy = ref(startView.sortBy)
+const search = ref(startView.search)
+const searchInput = ref(startView.search)
+const status = ref(startView.status)
+const category = ref(startView.category)
 const categories = categoryOptions()
+
+const currentView = () => normalizeWatchedView({
+  status: status.value,
+  category: category.value,
+  search: search.value,
+  sortBy: sortBy.value,
+  page: page.value,
+  itemsPerPage: itemsPerPage.value
+})
+const syncUrl = () => {
+  const view = currentView()
+  writeLastWatchedView(userId, view)
+  if (route.path !== '/devices' || route.query.class !== 'watched') return
+  const rest = Object.fromEntries(Object.entries(route.query).filter(([k]) => !WATCHED_VIEW_QUERY_KEYS.includes(k)))
+  const query = { ...rest, ...watchedViewToQuery(view) }
+  if (JSON.stringify(query) !== JSON.stringify(route.query)) router.replace({ query })
+}
+watch([status, category, search, sortBy, page, itemsPerPage], syncUrl, { deep: true, immediate: true })
+
+// Follow the URL when it changes under us (back/forward, a pasted link)
+let applying = false
+watch(() => route.query, (query) => {
+  if (route.path !== '/devices' || query.class !== 'watched' || !hasWatchedViewQuery(query)) return
+  const next = watchedViewFromQuery(query)
+  if (sameWatchedView(next, currentView())) return
+  // Only a status/category change triggers the watcher that resets the page
+  applying = next.status !== status.value || next.category !== category.value
+  status.value = next.status
+  category.value = next.category
+  search.value = next.search
+  searchInput.value = next.search
+  sortBy.value = next.sortBy
+  itemsPerPage.value = next.itemsPerPage
+  page.value = next.page
+  load()
+})
 
 const statCards = [
   { key: 'online', status: 'online', label: 'Online', color: 'success', icon: 'mdi-check-circle' },
@@ -271,6 +338,11 @@ async function load() {
     if (mine !== seq) return
     rows.value = response.data || []
     total.value = response.pagination?.total ?? rows.value.length
+    // A remembered or linked page past the end: go to the last one
+    if (!rows.value.length && total.value > 0 && page.value > 1 && itemsPerPage.value > 0) {
+      page.value = Math.max(1, Math.ceil(total.value / itemsPerPage.value))
+      return
+    }
     if (response.summary) summary.value = response.summary
     selected.value = selected.value.filter((id) => rows.value.some((r) => r.id === id))
     error.value = ''
@@ -290,6 +362,11 @@ const selectStatus = (value) => {
   status.value = value && status.value !== value ? value : null
 }
 watch([status, category], () => {
+  // A view applied from the URL keeps its page
+  if (applying) {
+    applying = false
+    return
+  }
   page.value = 1
   load()
 })
@@ -337,6 +414,21 @@ async function setDelay(ids, value) {
     notifications.showError(e.userMessage || 'Could not change the alert delay')
   } finally {
     alertsBusy.value = false
+  }
+}
+
+const categoryBusy = ref(false)
+async function setCategory(ids, value) {
+  categoryBusy.value = true
+  try {
+    const { updated } = await deviceService.setWatchedCategory(ids, value)
+    notifications.showSuccess(`Category "${categoryInfo(value).label}" for ${updated} device${updated === 1 ? '' : 's'}`)
+    // The category filter may now leave rows out: reload rather than patch
+    load()
+  } catch (e) {
+    notifications.showError(e.userMessage || 'Could not change the category')
+  } finally {
+    categoryBusy.value = false
   }
 }
 
