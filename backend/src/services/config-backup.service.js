@@ -87,14 +87,14 @@ class ConfigBackupService {
 
   /**
    * Declare the schedule to run-stats.js: its runs are timed and can raise
-   * `job.overrun`. Not `job.stalled`: a cron's gaps are uneven (weekdays
-   * only), so "three intervals without a run" would misfire.
+   * `job.overrun`, and `job.stalled` after three of its own cron firings pass
+   * without a finished run (a cron's gaps are uneven, so not three intervals).
    */
   expectSchedule(schedule) {
     runStats.expect(this.runStatsJob(schedule.id), {
       label: `Config backup schedule "${schedule.name}"`,
       intervalMs: this.scheduleIntervalMs(schedule),
-      stallAlert: false,
+      cron: { expression: schedule.cronExpression, timezone: schedule.timezone || 'UTC' },
     });
   }
 

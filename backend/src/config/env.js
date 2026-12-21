@@ -21,6 +21,33 @@ const PLACEHOLDER_SECRETS = new Set([
 ]);
 
 const MIN_SECRET_LENGTH = 32;
+
+// winston's npm levels (LOG_LEVEL and the per-area levels below).
+const LOG_LEVELS = ['error', 'warn', 'info', 'http', 'verbose', 'debug', 'silly'];
+// utils/debug-logger.js ServiceCategory, the areas SERVICE_LOG_LEVELS and
+// DEBUG_SERVICES name (kept here so validation loads before any logger;
+// tests/unit/env.test.js checks the two agree).
+const LOG_AREAS = ['AUTH', 'ARUBA_CENTRAL', 'DEVICE', 'AUTOMATION', 'NOTIFICATION', 'DATABASE', 'WEBSOCKET', 'API', 'MIDDLEWARE', 'JOBS', 'REDIS'];
+
+const listItems = (value) => String(value).split(',').map((s) => s.trim()).filter(Boolean);
+
+/** DEBUG_SERVICES: comma-separated areas (case ignored, as debug-logger.js reads them). */
+function logAreaList(value, helpers) {
+  const unknown = listItems(value).filter((area) => !LOG_AREAS.includes(area.toUpperCase()));
+  if (unknown.length) return helpers.message(`{{#label}} names unknown areas (${unknown.join(', ')}); known: ${LOG_AREAS.join(', ')}`);
+  return value;
+}
+
+/** SERVICE_LOG_LEVELS: comma-separated AREA:level pairs. */
+function logAreaLevels(value, helpers) {
+  for (const item of listItems(value)) {
+    const [area, level, extra] = item.split(':').map((s) => s.trim());
+    if (!area || !level || extra !== undefined) return helpers.message(`{{#label}} entry "${item}" is not AREA:level`);
+    if (!LOG_AREAS.includes(area.toUpperCase())) return helpers.message(`{{#label}} names an unknown area (${area}); known: ${LOG_AREAS.join(', ')}`);
+    if (!LOG_LEVELS.includes(level.toLowerCase())) return helpers.message(`{{#label}} gives ${area} an unknown level (${level}); levels: ${LOG_LEVELS.join(', ')}`);
+  }
+  return value;
+}
 const SECRET_KEYS = ['JWT_SECRET', 'JWT_REFRESH_SECRET', 'ENCRYPTION_KEY'];
 
 const schema = Joi.object({
@@ -63,7 +90,10 @@ const schema = Joi.object({
   METRICS_CHECK_RATE_LIMIT_MAX: Joi.number().integer().min(1).default(600),
   METRICS_CACHE_SECONDS: Joi.number().integer().min(0).max(300).default(15),
 
-  LOG_LEVEL: Joi.string().valid('error', 'warn', 'info', 'http', 'verbose', 'debug', 'silly').default('info'),
+  LOG_LEVEL: Joi.string().valid(...LOG_LEVELS).default('info'),
+  // Per-area log levels (ARUBA_CENTRAL:debug,AUTH:warn) and the areas logged at all (empty: every area).
+  SERVICE_LOG_LEVELS: Joi.string().allow('').custom(logAreaLevels).default(''),
+  DEBUG_SERVICES: Joi.string().allow('').custom(logAreaList).default(''),
   // File logging (utils/log-transports.js), off by default: logs go to stdout,
   // where journald or Docker's logging driver keeps and rotates them.
   LOG_FILES: Joi.string().valid('true', 'false').default('false'),
@@ -76,6 +106,8 @@ const schema = Joi.object({
   APP_BACKUP_TIMEOUT_MS: Joi.number().integer().min(10000).optional(),
   // Git mirror over SSH: where the remote's host key is remembered.
   BACKUP_GIT_KNOWN_HOSTS: Joi.string().optional(),
+  // Milliseconds one git command of the mirror may take.
+  BACKUP_GIT_TIMEOUT_MS: Joi.number().integer().min(1000).default(60000),
 
   // Live port/PoE state (services/live/). Intervals in milliseconds.
   LIVE_MONITOR_ENABLED: Joi.string().valid('true', 'false').default('true'),
@@ -99,6 +131,13 @@ const schema = Joi.object({
   // false = Docker's bridge network (set by deploy/docker-compose.yml): discovery
   // can't see the server's own subnets, so a scan must name them.
   HOST_NETWORK: Joi.boolean().default(true),
+  // Milliseconds one nmap run of a discovery scan may take.
+  DISCOVERY_SCAN_TIMEOUT: Joi.number().integer().min(10000).default(300000),
+  // Direct device sessions: the SSH CLI transport and Junos NETCONF (timeouts in milliseconds, both transports).
+  SSH_PORT: Joi.number().port().default(22),
+  NETCONF_PORT: Joi.number().port().default(830),
+  SSH_CONNECT_TIMEOUT: Joi.number().integer().min(1000).default(15000),
+  SSH_COMMAND_TIMEOUT: Joi.number().integer().min(1000).default(45000),
   AUDIT_TOOL_CALL_RETENTION_DAYS: Joi.number().integer().min(1).default(90),
   CHECK_EVENT_RETENTION_DAYS: Joi.number().integer().min(1).default(90),
   // A database query at least this long (ms) counts as slow on System Status.
@@ -112,6 +151,14 @@ const schema = Joi.object({
   DEVICE_SESSION_LIMIT: Joi.number().integer().min(1).max(16).default(2),
   DEVICE_SESSION_MAX_WAIT_MS: Joi.number().integer().min(1000).default(120000),
   DEVICE_API_STATUS_MIN_INTERVAL_MS: Joi.number().integer().min(0).default(60000),
+  // ICMP monitoring (services/ping-monitor.service.js): interval in milliseconds,
+  // the reply timeout in seconds (each ping), devices pinged at once, and
+  // consecutive failed sweeps before a device is offline.
+  PING_MONITOR_ENABLED: Joi.string().valid('true', 'false').default('true'),
+  PING_MONITOR_INTERVAL: Joi.number().integer().min(5000).default(60000),
+  PING_MONITOR_TIMEOUT: Joi.number().integer().min(1).max(30).default(2),
+  PING_MONITOR_BATCH_SIZE: Joi.number().integer().min(1).max(500).default(20),
+  PING_MONITOR_FAILURE_THRESHOLD: Joi.number().integer().min(1).max(20).default(3),
   // A ping sweep that would outlast its interval loosens its own rules (services/ping-sweep-plan.js),
   // up to this many pings at once on the loosest (unset: twice PING_MONITOR_BATCH_SIZE).
   PING_MONITOR_ADAPTIVE: Joi.string().valid('true', 'false').default('true'),
@@ -134,6 +181,12 @@ const schema = Joi.object({
   CLOUD_ALARM_RETENTION_DAYS: Joi.number().integer().min(1).default(30),
   // Push streams from clouds that offer one (Mist WebSocket; services/cloud/).
   CLOUD_STREAM_ENABLED: Joi.string().valid('true', 'false').default('true'),
+  // Legacy: one Aruba Central integration from the environment, used while no
+  // cloud integration exists (cloud-provider-factory.js envArubaIntegration).
+  ARUBA_CENTRAL_BASE_URL: Joi.string().uri({ scheme: ['https', 'http'] }).allow('').optional(),
+  ARUBA_CENTRAL_CLIENT_ID: Joi.string().allow('').optional(),
+  ARUBA_CENTRAL_CLIENT_SECRET: Joi.string().allow('').optional(),
+  ARUBA_CENTRAL_WORKSPACE_ID: Joi.string().allow('').optional(),
 
   // Alert notifications by email (services/notification.service.js). Only
   // SMTP_HOST is required; SMTP_USER/SMTP_PASS for a server that needs a login.
@@ -214,4 +267,4 @@ function validateEnv(env = process.env) {
   return problems;
 }
 
-module.exports = { validateEnv, secretProblems, PLACEHOLDER_SECRETS };
+module.exports = { validateEnv, secretProblems, PLACEHOLDER_SECRETS, LOG_AREAS };

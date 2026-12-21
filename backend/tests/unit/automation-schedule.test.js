@@ -137,3 +137,19 @@ test('syncAll drops stale automation repeatables (not backup ones) and re-regist
   expect(mockQueue.removeRepeatableByKey).not.toHaveBeenCalledWith('k-backup');
   expect(mockQueue.add).toHaveBeenCalledTimes(1);
 });
+
+test('a schedule is declared to run-stats with its cron, and forgotten when it goes', async () => {
+  const runStats = require('../../src/services/run-stats');
+  scheduled('a1', { schedule: '0 2 * * 1-5', timezone: 'America/Chicago' });
+  const schedule = await service.sync('a1');
+  const name = service.runStatsJob(schedule.id);
+  const declared = runStats.conditions().find((c) => c.name === name);
+  expect(declared).toMatchObject({
+    label: 'Automation schedule "a1"', cron: { expression: '0 2 * * 1-5', timezone: 'America/Chicago' }, overrunAlert: false, stallAlert: true,
+  });
+  expect(declared.intervalMs).toBeGreaterThan(0);
+
+  mockAutomations.get('a1').active = false;
+  await service.sync('a1');
+  expect(runStats.conditions().find((c) => c.name === name)).toBeUndefined();
+});

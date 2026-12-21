@@ -165,13 +165,16 @@ class HealthWatchService {
       if (job.stallAlert && job.stalled) {
         keepStalled.push(job.name);
         const since = job.lastFinishedAt ? `since ${job.lastFinishedAt}` : 'since NetHelper started';
+        const cadence = job.cron
+          ? `its schedule (${job.cron.expression}, ${job.cron.timezone}) has come round ${require('./run-stats').STALLED_INTERVALS} times`
+          : `it should run every ${duration(job.intervalMs)}`;
         await alertService.raise('job.stalled', {
           ...subject,
           title: `${job.label} has stopped running`,
           message: job.runningSince
-            ? `A run that started at ${job.runningSince} has not finished, and none has finished ${since} (it should run every ${duration(job.intervalMs)}). Restarting the backend ends a stuck run.`
-            : `No run has finished ${since}; it should run every ${duration(job.intervalMs)}. Check that Redis is reachable and the queue is not paused (System Status), then restart the backend.`,
-          data: { job: job.name, intervalMs: job.intervalMs, lastFinishedAt: job.lastFinishedAt, runningSince: job.runningSince },
+            ? `A run that started at ${job.runningSince} has not finished, and none has finished ${since} (${cadence}). Restarting the backend ends a stuck run.`
+            : `No run has finished ${since}; ${cadence}. Check that Redis is reachable and the queue is not paused (System Status), then restart the backend.`,
+          data: { job: job.name, intervalMs: job.intervalMs, cron: job.cron, lastFinishedAt: job.lastFinishedAt, runningSince: job.runningSince },
         }, { bump: false });
       }
     }

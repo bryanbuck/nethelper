@@ -13,7 +13,7 @@ The environment covers only what has to be known at startup: secrets, connection
 - **Bare metal**: `/etc/nethelper/backend.env`. Start from `deploy/systemd/backend.env.example` (or `nethelper-admin init-env`), never `backend/.env.example`, which is for development. The systemd unit sets the paths and bind address.
 - **Development**: `backend/.env` and `frontend/.env`.
 
-`backend/src/config/env.js` validates most of these at startup: a missing required value always stops the server, and a weak or placeholder secret stops it in production (a warning in development). The ping monitor, SSH/NETCONF, discovery, `BACKUP_GIT_TIMEOUT_MS`, the per-area log settings and the legacy `ARUBA_CENTRAL_*` variables are not validated: a value that isn't a number falls back to the default.
+`backend/src/config/env.js` validates these at startup: a missing required value or a value it can't use (a word where a number goes, a number out of range, an unknown log area) always stops the server with a message naming the variable, and a weak or placeholder secret stops it in production (a warning in development).
 
 ## Backend
 

@@ -238,6 +238,45 @@ function rewriteSelection(selection, sourceIds, targetId) {
   return { ...selection, deviceIds };
 }
 
+/**
+ * An automation graph (Automation.elements) with merged device ids replaced in
+ * every node's config (`deviceIds` lists, a `deviceId` value), or null when
+ * nothing names a merged device. Header values and the rest stay as stored.
+ */
+function rewriteElementDeviceIds(elements, sourceIds, targetId) {
+  if (!Array.isArray(elements)) return null;
+  let changed = false;
+  const next = elements.map((el) => {
+    const config = el?.data?.config;
+    if (!config || typeof config !== 'object') return el;
+    const patch = {};
+    if (Array.isArray(config.deviceIds) && config.deviceIds.some((id) => sourceIds.includes(id))) {
+      patch.deviceIds = [...new Set(config.deviceIds.map((id) => (sourceIds.includes(id) ? targetId : id)))];
+    }
+    if (typeof config.deviceId === 'string' && sourceIds.includes(config.deviceId)) patch.deviceId = targetId;
+    if (!Object.keys(patch).length) return el;
+    changed = true;
+    return { ...el, data: { ...el.data, config: { ...config, ...patch } } };
+  });
+  return changed ? next : null;
+}
+
+/**
+ * A saved Network Map layout (MapLayout.positions, keyed by graph node id
+ * `device:<id>`) with the merged devices' positions gone; the kept device
+ * takes the first source's position when it had none. null when unchanged.
+ */
+function rewriteLayoutPositions(positions, sourceIds, targetId) {
+  if (!positions || typeof positions !== 'object') return null;
+  const sourceKeys = sourceIds.map((id) => `device:${id}`).filter((k) => k in positions);
+  if (!sourceKeys.length) return null;
+  const next = { ...positions };
+  const targetKey = `device:${targetId}`;
+  if (!(targetKey in next)) next[targetKey] = positions[sourceKeys[0]];
+  for (const k of sourceKeys) delete next[k];
+  return next;
+}
+
 class DeviceMergeService {
   async findDuplicateGroups() {
     const devices = await getPrisma().device.findMany({
@@ -341,6 +380,7 @@ class DeviceMergeService {
     const stateMonitor = require('./live/state-monitor.service');
     for (const id of ids) await stateMonitor.forget(id);
 
+    let automationsChanged = 0;
     const merged = await prisma.$transaction(async (tx) => {
       // serial is unique: free it on the sources before the target takes it.
       await tx.device.updateMany({ where: { id: { in: ids } }, data: { serial: null } });
@@ -366,6 +406,24 @@ class DeviceMergeService {
       // Port notes move (or fold into the target's note for the same port);
       // port client sightings cascade away and are rebuilt by the next read.
       await mergePortNotes(tx, ids, targetId, new Map(sources.map((s) => [s.id, s.name])));
+      // A sighting on another switch that says its client moved to a merged
+      // switch names the kept one (PortClient.goneDetail { deviceId, port }).
+      await tx.$executeRaw`
+        UPDATE "PortClient"
+        SET "goneDetail" = jsonb_set("goneDetail"::jsonb, '{deviceId}', to_jsonb(${targetId}::text))
+        WHERE "goneDetail"->>'deviceId' = ANY(${ids}::text[])`;
+      // Manual/Schedule triggers that name a merged device run on the kept one.
+      for (const a of await tx.automation.findMany({ select: { id: true, elements: true } })) {
+        const elements = rewriteElementDeviceIds(a.elements, ids, targetId);
+        if (!elements) continue;
+        await tx.automation.update({ where: { id: a.id }, data: { elements } });
+        automationsChanged++;
+      }
+      // Saved map positions follow the kept device.
+      for (const layout of await tx.mapLayout.findMany({ select: { scope: true, positions: true } })) {
+        const positions = rewriteLayoutPositions(layout.positions, ids, targetId);
+        if (positions) await tx.mapLayout.update({ where: { scope: layout.scope }, data: { positions } });
+      }
       for (const s of scheduleUpdates) {
         await tx.backupSchedule.update({ where: { id: s.id }, data: { deviceSelection: s.deviceSelection } });
       }
@@ -386,7 +444,10 @@ class DeviceMergeService {
       fields: Object.keys(data),
       groups: groupIds.length,
       schedules: scheduleUpdates.length,
+      automations: automationsChanged,
     });
+    // The trigger service caches automation graphs (as after an edit; the cron is unchanged).
+    if (automationsChanged) require('./automation/trigger.service').invalidate(); // eslint-disable-line global-require
 
     alertService.emitUpdated([]).catch(() => {});
     // Unwritten hourly ping tallies of the sources go to the target.
@@ -413,3 +474,5 @@ module.exports.mergePingHours = mergePingHours;
 module.exports.groupDuplicates = groupDuplicates;
 module.exports.mergedFields = mergedFields;
 module.exports.rewriteSelection = rewriteSelection;
+module.exports.rewriteElementDeviceIds = rewriteElementDeviceIds;
+module.exports.rewriteLayoutPositions = rewriteLayoutPositions;

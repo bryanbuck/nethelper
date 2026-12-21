@@ -98,6 +98,17 @@ const FINGERPRINT_PORTS = '22,80,443,4343,8080,8443';
 
 const CIDR_REGEX = /^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})\/(\d{1,2})$/;
 
+const ipToNumber = (ip) => ip.split('.').reduce((acc, o) => (acc << 8) + Number(o), 0) >>> 0;
+
+/** Whether an IPv4 address lies inside a CIDR (`10.1.2.0/24`). */
+function ipInCidr(ip, cidr) {
+  const [base, prefixStr] = String(cidr).split('/');
+  const prefix = Number(prefixStr);
+  if (!/^\d+\.\d+\.\d+\.\d+$/.test(ip || '') || !base || !(prefix >= 0 && prefix <= 32)) return false;
+  const mask = prefix === 0 ? 0 : (~0 << (32 - prefix)) >>> 0;
+  return ((ipToNumber(ip) & mask) >>> 0) === ((ipToNumber(base) & mask) >>> 0);
+}
+
 /** Why bulk Watch couldn't add one host, in words for the result list. */
 function watchFailure(error) {
   if (error.code === 'device-exists') return 'Already in the inventory';
@@ -337,11 +348,22 @@ class DiscoveryService {
       );
       const localBySerial = new Map(localDevices.map((d) => [d.serial, d]));
 
+      const missingContext = {
+        localSubnets: this.getLocalSubnets().map((s) => s.subnet),
+        collectionOn: [...hosts.values()].some((h) => !h.macAddress) ? await this.portCollectionOn() : true,
+      };
+
       let vendorCount = 0;
       const records = [];
       for (const host of hosts.values()) {
-        const mac = this.normalizeMac(host.macAddress);
+        let mac = this.normalizeMac(host.macAddress);
         const central = mac ? cloudByMac.get(mac) : cloudByIp.get(host.ipAddress) || null;
+        // A routed host matched by IP takes the MAC the cloud reports for it
+        if (!mac && central?.macAddress) {
+          mac = central.macAddress;
+          host.macAddress = mac;
+          host.macSource = 'cloud';
+        }
         // A cloud's inventory names the vendor outright; the OUI is a guess.
         const matchedVendor = central?.vendor || host.matchedVendor || null;
         if (matchedVendor) vendorCount++;
@@ -364,7 +386,9 @@ class DiscoveryService {
           ipAddress: host.ipAddress,
           subnet: host.subnet || null,
           macAddress: mac,
-          vendor: (central && VENDOR_LABELS[central.vendor]) || host.vendor,
+          macSource: mac ? host.macSource || null : null,
+          macMissing: this.macMissingReason(host, missingContext),
+          vendor: (central && VENDOR_LABELS[central.vendor]) || host.vendor || this.lookupVendor(mac),
           hostname: host.hostname || null,
           matchedVendor,
           openPorts: host.openPorts || [],
@@ -452,6 +476,7 @@ class DiscoveryService {
       const macMatch = /^MAC Address: ([0-9A-Fa-f:]{17})(?: \((.+)\))?/.exec(line);
       if (macMatch && current) {
         current.macAddress = macMatch[1];
+        current.macSource = 'nmap';
         if (macMatch[2] && macMatch[2] !== 'Unknown') current.vendor = macMatch[2];
       }
     }
@@ -469,7 +494,10 @@ class DiscoveryService {
         const match = /^(\d+\.\d+\.\d+\.\d+)\s.*lladdr\s+([0-9a-f:]{17})/i.exec(line);
         if (!match) continue;
         const host = hosts.get(match[1]);
-        if (host && !host.macAddress) host.macAddress = match[2];
+        if (host && !host.macAddress) {
+          host.macAddress = match[2];
+          host.macSource = 'neighbor-table';
+        }
       }
     } catch (error) {
       logger.warn('Could not read neighbor table for MAC enrichment:', error.message);
@@ -479,17 +507,55 @@ class DiscoveryService {
   /**
    * Fill MACs the neighbor table couldn't (hosts on another subnet) from Port
    * Identity: the MAC a switch sees on the host's IP right now, when only one
-   * does (watched-device.service macsByIp). Best effort.
+   * does (watched-device.service macCandidatesByIp). A host several MACs
+   * answer for is marked `macShared` and left without one. Best effort.
    */
   async enrichFromPortClients(hosts) {
     try {
       const missing = [...hosts.values()].filter((h) => !h.macAddress).map((h) => h.ipAddress);
       if (!missing.length) return;
-      const byIp = await require('./watched-device.service').macsByIp(missing);
-      for (const [ip, mac] of byIp) hosts.get(ip).macAddress = mac;
+      const byIp = await require('./watched-device.service').macCandidatesByIp(missing);
+      for (const [ip, macs] of byIp) {
+        const host = hosts.get(ip);
+        if (!host) continue;
+        if (macs.size === 1) {
+          host.macAddress = [...macs][0];
+          host.macSource = 'port-identity';
+        } else if (macs.size > 1) {
+          host.macShared = true;
+        }
+      }
     } catch (error) {
       logger.warn('Could not read Port Identity for MAC enrichment:', error.message);
     }
+  }
+
+  /**
+   * Whether Port Identity collection runs (Settings → Data collection and
+   * PORT_CLIENTS_ENABLED). Assumed on when the setting can't be read.
+   */
+  async portCollectionOn() {
+    try {
+      const config = require('./ports/port-client-config.service');
+      return config.effective(await config.getRow()).enabled;
+    } catch (error) {
+      logger.debug('Could not read the Port Identity setting:', error.message);
+      return true;
+    }
+  }
+
+  /**
+   * Why a host came back without a MAC (constants/discovery.js
+   * MAC_MISSING_REASONS), or null when it has one.
+   * @param {object} host  the scan's host entry
+   * @param {{ localSubnets: string[], collectionOn: boolean }} context
+   */
+  macMissingReason(host, { localSubnets, collectionOn }) {
+    if (host.macAddress) return null;
+    if (host.macShared) return 'several-macs';
+    if (!this.seesHostNetwork()) return 'bridge-network';
+    if (localSubnets.some((cidr) => ipInCidr(host.ipAddress, cidr))) return 'no-arp-entry';
+    return collectionOn ? 'routed' : 'collection-off';
   }
 
   /**
@@ -563,6 +629,7 @@ class DiscoveryService {
           const mac = this.normalizeMac(device.macAddress);
           const entry = {
             serial: device.serial,
+            macAddress: mac,
             deviceName: device.name,
             deviceType: device.type,
             model: device.model,

@@ -12,6 +12,7 @@
  * `job.overrun` and `job.stalled` alerts; `stats()` feeds System Status.
  */
 const { SweepHistory, overrunStreak, OVERRUN_STREAK, HOUR_MS } = require('./ping-sweep-stats');
+const { CronExpressionParser } = require('cron-parser');
 const logger = require('../utils/logger');
 
 // A job with no finished run for this many intervals has stalled (it stopped
@@ -73,12 +74,38 @@ class RunStats {
   /**
    * Declare a recurring job, so a run that never comes is noticed. Call it
    * where the repeatable job is scheduled, again when its interval changes.
+   * A cron job passes `cron: { expression, timezone }` too: its gaps are
+   * uneven (weekdays only, the first of the month), so it is stalled after
+   * STALLED_INTERVALS of its own firings rather than of `intervalMs`.
    */
-  expect(name, { label, intervalMs, overrunAlert = true, stallAlert = true } = {}) {
+  expect(name, { label, intervalMs, cron = null, overrunAlert = true, stallAlert = true } = {}) {
     const job = this.job(name);
-    if (!job.expected || job.intervalMs !== intervalMs) job.expectedAt = this.now();
-    Object.assign(job, { label: label || job.label, intervalMs: intervalMs || null, overrunAlert, stallAlert, expected: true });
+    const cronKey = cron ? `${cron.expression}|${cron.timezone || 'UTC'}` : null;
+    if (!job.expected || job.intervalMs !== intervalMs || job.cronKey !== cronKey) job.expectedAt = this.now();
+    Object.assign(job, {
+      label: label || job.label, intervalMs: intervalMs || null, cron: cron || null, cronKey, overrunAlert, stallAlert, expected: true,
+    });
     return job;
+  }
+
+  /**
+   * When a quiet job counts as stalled: STALLED_INTERVALS intervals after
+   * `quietSince`, or for a cron job its STALLED_INTERVALS-th firing after
+   * it; either way at least STALLED_MIN_MS, plus the last run's duration for
+   * a cron job (a long run that started at its firing isn't late yet). null
+   * when a cron expression no longer parses.
+   */
+  stalledAt(job, quietSince) {
+    if (!job.cron) return quietSince + Math.max(STALLED_INTERVALS * job.intervalMs, STALLED_MIN_MS);
+    try {
+      const cron = CronExpressionParser.parse(job.cron.expression, { tz: job.cron.timezone || 'UTC', currentDate: new Date(quietSince) });
+      let firing = null;
+      for (let i = 0; i < STALLED_INTERVALS; i++) firing = cron.next().toDate().getTime();
+      const grace = Math.max(STALLED_MIN_MS, job.history.last()?.durationMs || 0);
+      return Math.max(firing + grace, quietSince + STALLED_MIN_MS);
+    } catch {
+      return null;
+    }
   }
 
   /**
@@ -183,16 +210,17 @@ class RunStats {
       else if (overrunStreak(scheduled)) overrun = 'raise';
 
       const quietSince = Math.max(job.lastFinishedAt || 0, job.expectedAt, this.startedAt);
-      const stalledAfterMs = Math.max(STALLED_INTERVALS * job.intervalMs, STALLED_MIN_MS);
+      const stalledAt = this.stalledAt(job, quietSince);
       out.push({
         name: job.name,
         label: job.label,
         intervalMs: job.intervalMs,
+        cron: job.cron,
         overrunAlert: job.overrunAlert,
         stallAlert: job.stallAlert,
         overrun,
         last,
-        stalled: now - quietSince > stalledAfterMs,
+        stalled: stalledAt !== null && now > stalledAt,
         quietMs: now - quietSince,
         lastFinishedAt: job.lastFinishedAt ? new Date(job.lastFinishedAt).toISOString() : null,
         runningSince: job.running ? new Date(job.running.startedAt).toISOString() : null,

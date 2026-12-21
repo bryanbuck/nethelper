@@ -1,4 +1,5 @@
-const { validateEnv } = require('../../src/config/env');
+const { validateEnv, LOG_AREAS } = require('../../src/config/env');
+const { Services } = require('../../src/utils/debug-logger');
 
 const STRONG = {
   DATABASE_URL: 'postgresql://u:p@db/nethelper',
@@ -38,5 +39,44 @@ describe('config/env validateEnv', () => {
 
   test('rejects an unknown NODE_ENV', () => {
     expect(() => validateEnv({ ...STRONG, NODE_ENV: 'staging' })).toThrow(/NODE_ENV/);
+  });
+
+  test('validates the ping, SSH/NETCONF, discovery and git settings with the code defaults', () => {
+    const env = { ...STRONG };
+    validateEnv(env);
+    expect(env).toMatchObject({
+      PING_MONITOR_ENABLED: 'true', PING_MONITOR_INTERVAL: '60000', PING_MONITOR_TIMEOUT: '2',
+      PING_MONITOR_BATCH_SIZE: '20', PING_MONITOR_FAILURE_THRESHOLD: '3',
+      SSH_PORT: '22', NETCONF_PORT: '830', SSH_CONNECT_TIMEOUT: '15000', SSH_COMMAND_TIMEOUT: '45000',
+      DISCOVERY_SCAN_TIMEOUT: '300000', BACKUP_GIT_TIMEOUT_MS: '60000',
+      SERVICE_LOG_LEVELS: '', DEBUG_SERVICES: '',
+    });
+    expect(env.ARUBA_CENTRAL_BASE_URL).toBeUndefined();
+  });
+
+  test.each([
+    ['PING_MONITOR_TIMEOUT', '2000'], // milliseconds by mistake: the timeout is in seconds
+    ['PING_MONITOR_ENABLED', 'yes'],
+    ['PING_MONITOR_INTERVAL', '60s'],
+    ['PING_MONITOR_BATCH_SIZE', '0'],
+    ['SSH_PORT', '70000'],
+    ['NETCONF_PORT', 'netconf'],
+    ['SSH_COMMAND_TIMEOUT', '45'],
+    ['DISCOVERY_SCAN_TIMEOUT', 'abc'],
+    ['BACKUP_GIT_TIMEOUT_MS', '-1'],
+    ['DEBUG_SERVICES', 'AUTH,CENTRAL'],
+    ['SERVICE_LOG_LEVELS', 'AUTH:loud'],
+    ['SERVICE_LOG_LEVELS', 'AUTH'],
+    ['ARUBA_CENTRAL_BASE_URL', 'us1.api.central.arubanetworks.com'],
+  ])('a bad %s (%s) stops startup, naming it', (key, value) => {
+    expect(() => validateEnv({ ...STRONG, [key]: value })).toThrow(key);
+  });
+
+  test('accepts log areas and levels in any case', () => {
+    expect(() => validateEnv({ ...STRONG, DEBUG_SERVICES: 'auth, Device', SERVICE_LOG_LEVELS: 'aruba_central:DEBUG,AUTH:warn' })).not.toThrow();
+  });
+
+  test('the log areas match debug-logger.js', () => {
+    expect([...LOG_AREAS].sort()).toEqual(Object.values(Services).sort());
   });
 });
