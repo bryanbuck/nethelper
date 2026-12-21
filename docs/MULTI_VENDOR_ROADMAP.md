@@ -109,7 +109,7 @@ AOS-CX yields both from one REST session (`/configs/running-config` as `text/pla
 
 ### Restore (not built; direction)
 
-Planned for 0.9.3 or later; safety model and phases are item 20 in `ROADMAP_AND_TODO.md`. It will be a `restore` operation in the matrix, **only** where the apply is atomic with rollback: Junos NETCONF (`load-configuration` + `commit confirmed`) and direct AOS-CX REST (`PUT /fullconfigs/running-config` after a checkpoint). Refused for `managementMode: cloud` or `cloudManaged`. An SSH paste stays a human action (not atomic; a half-applied config can lock NetHelper out). Cloud writes (editing Central profiles or Mist templates) are a separate feature, deferred until guard rails of equal strength exist.
+Tabled on 2026-12-21 while NetHelper stays read-only; safety model and phases are item 20 in `ROADMAP_AND_TODO.md`. If built, it will be a `restore` operation in the matrix, **only** where the apply is atomic with rollback: Junos NETCONF (`load-configuration` + `commit confirmed`) and direct AOS-CX REST (`PUT /fullconfigs/running-config` after a checkpoint). Refused for `managementMode: cloud` or `cloudManaged`. An SSH paste stays a human action (not atomic; a half-applied config can lock NetHelper out). Cloud writes (editing Central profiles or Mist templates) are a separate feature, deferred until guard rails of equal strength exist.
 
 ## 8c. Live port and PoE state
 

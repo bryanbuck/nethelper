@@ -15,6 +15,7 @@ const { isEnabled } = require('./graph');
 const { parseSchedule } = require('./nodes');
 const { resolveTargets } = require('./targets');
 const { queueRuns } = require('./runs');
+const runStats = require('../run-stats');
 
 const JOB_NAME = 'scheduled';
 const JOB_PREFIX = 'automation-schedule-';
@@ -52,6 +53,33 @@ class AutomationScheduleService {
     return `${JOB_PREFIX}${scheduleId}`;
   }
 
+  /** A schedule's name in run-stats.js (its cron ticks; the runs they queue are Executions). */
+  runStatsJob(scheduleId) {
+    return `automation-schedule:${scheduleId}`;
+  }
+
+  /**
+   * Declare the schedule's ticks to run-stats.js, so a schedule that stops
+   * firing raises `job.stalled` after three of its own firings. No overrun
+   * alert: a tick only queues runs.
+   */
+  expectSchedule(schedule, name) {
+    let intervalMs = null;
+    try {
+      const cron = parseSchedule({ schedule: schedule.cronExpression, timezone: schedule.timezone });
+      const first = cron.next().toDate().getTime();
+      intervalMs = cron.next().toDate().getTime() - first;
+    } catch {
+      return; // the trigger's validation already refused it; nothing to watch
+    }
+    runStats.expect(this.runStatsJob(schedule.id), {
+      label: `Automation schedule "${name}"`,
+      intervalMs,
+      cron: { expression: schedule.cronExpression, timezone: schedule.timezone || 'UTC' },
+      overrunAlert: false,
+    });
+  }
+
   /** The schedule an automation should have now ({ cronExpression, timezone, config }), or null. */
   desired(automation) {
     if (!automation.active || !automation.enabled) return null;
@@ -87,6 +115,7 @@ class AutomationScheduleService {
       ? await prisma.schedule.update({ where: { id: keep.id }, data })
       : await prisma.schedule.create({ data: { automationId, ...data } });
     await this.register(schedule);
+    this.expectSchedule(schedule, automation.name);
     logger.info(`Automation "${automation.name}" scheduled (${schedule.cronExpression} ${schedule.timezone})`);
     return schedule;
   }
@@ -108,6 +137,7 @@ class AutomationScheduleService {
   }
 
   async unregister(schedule) {
+    runStats.forget(this.runStatsJob(schedule.id));
     await getQueue().removeRepeatable(JOB_NAME, {
       cron: schedule.cronExpression,
       tz: schedule.timezone,

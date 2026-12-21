@@ -40,7 +40,7 @@ const mockIdentity = { resolve: jest.fn(async () => null) };
 jest.mock('../../src/services/device-identity.service', () => mockIdentity);
 
 const deviceMerge = require('../../src/services/device-merge.service');
-const { groupDuplicates, mergedFields, rewriteSelection, MergeError } = deviceMerge;
+const { groupDuplicates, mergedFields, rewriteSelection, rewriteElementDeviceIds, rewriteLayoutPositions, MergeError } = deviceMerge;
 const deviceService = require('../../src/services/device.service');
 
 const direct = (over = {}) => ({
@@ -155,6 +155,35 @@ describe('rewriteSelection', () => {
   });
 });
 
+describe('rewriteElementDeviceIds', () => {
+  const trigger = (config) => ({ id: 'n1', type: 'trigger', data: { label: 'Run', triggerType: 'schedule', config } });
+  it('replaces merged ids in node configs and keeps the rest as stored', () => {
+    const elements = [
+      trigger({ cron: '0 * * * *', deviceIds: ['a', 'b', 'c'] }),
+      { id: 'n2', type: 'action', data: { config: { deviceId: 'b', headers: [{ name: 'X', value: 'enc:zzz' }] } } },
+      { id: 'e1', source: 'n1', target: 'n2' },
+    ];
+    const next = rewriteElementDeviceIds(elements, ['b'], 'a');
+    expect(next[0].data.config).toEqual({ cron: '0 * * * *', deviceIds: ['a', 'c'] });
+    expect(next[1].data.config).toEqual({ deviceId: 'a', headers: [{ name: 'X', value: 'enc:zzz' }] });
+    expect(next[2]).toBe(elements[2]);
+  });
+  it('returns null when no node names a merged device', () => {
+    expect(rewriteElementDeviceIds([trigger({ deviceIds: ['x'] })], ['b'], 'a')).toBeNull();
+    expect(rewriteElementDeviceIds(null, ['b'], 'a')).toBeNull();
+  });
+});
+
+describe('rewriteLayoutPositions', () => {
+  it('drops merged positions; the kept device takes one when it had none', () => {
+    expect(rewriteLayoutPositions({ 'device:b': { x: 5, y: 6 }, 'device:c': { x: 1, y: 1 } }, ['b'], 'a'))
+      .toEqual({ 'device:a': { x: 5, y: 6 }, 'device:c': { x: 1, y: 1 } });
+    expect(rewriteLayoutPositions({ 'device:a': { x: 0, y: 0 }, 'device:b': { x: 5, y: 6 } }, ['b'], 'a'))
+      .toEqual({ 'device:a': { x: 0, y: 0 } });
+    expect(rewriteLayoutPositions({ 'device:c': { x: 1, y: 1 } }, ['b'], 'a')).toBeNull();
+  });
+});
+
 describe('merge', () => {
   it('frees the serial first, re-points history, deletes sources, then updates the target', async () => {
     mockPrisma.device.findMany.mockResolvedValue([direct(), cloud()]);
@@ -185,6 +214,35 @@ describe('merge', () => {
     expect(merged.serial).toBe('SG123');
     expect(mockMonitor.forget).toHaveBeenCalledWith('d-cloud');
     expect(mockMonitor.setAlwaysOn).toHaveBeenCalled();
+  });
+
+  it('re-points moved-client sightings, automation triggers and map positions', async () => {
+    mockPrisma.device.findMany.mockResolvedValue([direct(), cloud()]);
+    mockPrisma.backupSchedule.findMany.mockResolvedValue([]);
+    mockRows.set('d-direct', direct());
+    mockTxRows.automation = [
+      { id: 'a1', elements: [{ id: 't', data: { triggerType: 'manual', config: { deviceIds: ['d-cloud'] } } }] },
+      { id: 'a2', elements: [{ id: 't', data: { triggerType: 'manual', config: { deviceIds: ['other'] } } }] },
+    ];
+    mockTxRows.mapLayout = [{ scope: 'all', positions: { 'device:d-cloud': { x: 3, y: 4 } } }];
+    const triggers = require('../../src/services/automation/trigger.service');
+    const invalidate = jest.spyOn(triggers, 'invalidate');
+    try {
+      await deviceMerge.merge('d-direct', ['d-cloud']);
+    } finally {
+      delete mockTxRows.automation;
+      delete mockTxRows.mapLayout;
+    }
+    const raw = calls.filter(([op]) => op === '$executeRaw').map(([, c]) => c);
+    const gone = raw.find((c) => /"goneDetail"/.test(c.sql));
+    expect(gone.values).toEqual(['d-direct', ['d-cloud']]);
+    const autoUpdates = calls.filter(([op]) => op === 'automation.update').map(([, a]) => a);
+    expect(autoUpdates).toHaveLength(1);
+    expect(autoUpdates[0].where).toEqual({ id: 'a1' });
+    expect(autoUpdates[0].data.elements[0].data.config.deviceIds).toEqual(['d-direct']);
+    expect(calls.find(([op]) => op === 'mapLayout.update')[1])
+      .toEqual({ where: { scope: 'all' }, data: { positions: { 'device:d-direct': { x: 3, y: 4 } } } });
+    expect(invalidate).toHaveBeenCalled();
   });
 
   it('takes the serial and MAC the cloud confirms, with no choice needed', async () => {

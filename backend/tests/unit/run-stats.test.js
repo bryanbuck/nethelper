@@ -170,3 +170,44 @@ test('turning a job off and on during a run keeps the overlap guard', async () =
   stats.forget('refreshStatuses');
   expect(stats.jobs.has('refreshStatuses')).toBe(false);
 });
+
+describe('cron jobs: stalled after three of their own firings', () => {
+  const at = (iso) => Date.parse(iso);
+  // T0 is Friday 2026-11-13 12:00 UTC; the schedule runs at 02:00 on weekdays.
+  function cronSetup() {
+    const clock = { at: T0 };
+    const stats = new RunStats({ now: () => clock.at });
+    stats.expect('config-backup:s1', {
+      label: 'Config backup schedule "Nightly"', intervalMs: 24 * 60 * MIN, cron: { expression: '0 2 * * 1-5', timezone: 'UTC' },
+    });
+    const condition = () => stats.conditions().find((c) => c.name === 'config-backup:s1');
+    return { clock, stats, condition };
+  }
+
+  test('a weekend gap is not a stall', () => {
+    const { clock, condition } = cronSetup();
+    clock.at = at('2026-11-16T12:00:00Z'); // Monday noon: three 24 h intervals, one firing
+    expect(condition().stalled).toBe(false);
+    clock.at = at('2026-11-18T02:05:00Z'); // Wednesday's firing, within the grace
+    expect(condition().stalled).toBe(false);
+    clock.at = at('2026-11-18T02:11:00Z');
+    expect(condition()).toMatchObject({ stalled: true, cron: { expression: '0 2 * * 1-5', timezone: 'UTC' } });
+  });
+
+  test('a finished run starts the count again, with its duration as grace', async () => {
+    const { clock, stats, condition } = cronSetup();
+    clock.at = at('2026-11-16T02:00:00Z');
+    await stats.track('config-backup:s1', {}, async () => { clock.at += 30 * MIN; });
+    clock.at = at('2026-11-19T02:20:00Z'); // Thursday: third firing after Monday's run, inside 30 min
+    expect(condition().stalled).toBe(false);
+    clock.at = at('2026-11-19T02:31:00Z');
+    expect(condition().stalled).toBe(true);
+  });
+
+  test('a cron that no longer parses never counts as stalled', () => {
+    const { clock, stats, condition } = cronSetup();
+    stats.expect('config-backup:s1', { label: 'x', intervalMs: 60 * MIN, cron: { expression: 'not a cron', timezone: 'UTC' } });
+    clock.at += 365 * 24 * 60 * MIN;
+    expect(condition().stalled).toBe(false);
+  });
+});

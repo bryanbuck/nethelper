@@ -36,7 +36,8 @@ Checks that need real equipment, a real host or a browser. Each names the item t
 
 | Version | Feature | Item |
 |---|---|---|
-| 0.9.3 or later | Config restore and rollback (direct AOS-CX and Junos first); metrics for monitoring tools and hourly ping history (added 2026-12-19, moved from 0.9.4 on 2026-12-20) | 20, 27 |
+| 0.9.3 | Metrics for monitoring tools and hourly ping history (added 2026-12-19, moved from 0.9.4 on 2026-12-20) | 27 |
+| Tabled | Config restore and rollback (direct AOS-CX and Junos first): tabled 2026-12-21 while NetHelper stays read-only | 20 |
 | 0.9.4 or later | Compliance and drift engine | 10 |
 | 1.0.0 or later | Scale-out (several backend instances) | 12 |
 | 1.0.0 | Automation engine GA | 3b |
@@ -53,9 +54,7 @@ Checks that need real equipment, a real host or a browser. Each names the item t
 
 **Deferred past 0.9.1** (release review, 2026-12-07):
 - ⏳ **Device trust**: pin each device's SSH host key and AOS-CX/NETCONF certificate on first contact (like the SFTP destination's host key) and refuse a change until an operator accepts it. Today an operator can point a device at another address and its linked credential goes there (`SECURITY.md` "Device trust").
-- ⏳ Device merge leftovers: `PortClient.goneDetail.deviceId`, device ids in automation trigger configs and Network Map layout keys still name a merged-away device.
 - ⏳ Upgrade commands: bare metal runs `npm ci` as root in the downloaded tree; no signal traps (an interrupt between the two moves leaves no tree at the path); relative bind mounts in `docker-compose.override.yml` aren't carried over; `nethelper-admin restore` wants the archive before `--dry-run`.
-- ⏳ 16 environment variables are read straight from `process.env`, outside the Joi schema in `config/env.js` (the ping monitor, SSH/NETCONF ports and timeouts, discovery, `BACKUP_GIT_TIMEOUT_MS`, per-area log levels, `ARUBA_CENTRAL_*`): a bad value silently becomes the default.
 
 ## Backlog
 
@@ -113,7 +112,7 @@ Checks that need real equipment, a real host or a browser. Each names the item t
 
 ### 4–5c. Discovery, backups, direct devices, multi-vendor
 ✅ Built 2026-07 and shipped in `v0.9.0-beta.1`: Discovery, scheduled config backups and the Git mirror, direct devices over SSH, the AOS-CX Central-management probe, the vendor abstraction (Mist, Junos NETCONF). Later: Meraki as a preview (`v0.9.1-beta.4`), Cisco IOS over SSH (0.9.1), and config backup over SSH for a cloud-managed switch (`Device.sshConfigBackup`, opt-in per switch, AOS-S under Central; checked on Lab-Core 2026-12-12, in `0.9.2-beta.2`). Architecture: `MULTI_VENDOR_ROADMAP.md`.
-- ⏳ **Discovery: where each MAC came from** (target `0.9.3`, decided 2026-12-19; needs a migration): record per discovered host which source gave its MAC (nmap, the host's ARP table, Port Identity) and show it in the results, and for a host without one say why (on a routed subnet whose router NetHelper doesn't read, or the backend in Docker's bridge network). Also take the MAC from a cloud match by IP, which today names the vendor and serial but leaves the MAC empty. Today `enrichFromNeighborTable`/`enrichFromPortClients` fill `DiscoveredDevice.macAddress` without a trace. Background: `docs/INSTALL.md` "Network access and discovery" (management VLAN layout, the three MAC sources).
+- ✅ **Discovery: where each MAC came from** (built 2026-12-21 for `0.9.3-beta.2`): each scanned host records which source gave its MAC (`DiscoveredDevice.macSource`: the sweep, the server's ARP table, Port Identity, a cloud match by IP, which now fills in the MAC) and, without one, why (`macMissing`: routed, Port Identity off, several MACs on the address, Docker's bridge network, no ARP entry); the results' MAC column shows both. ⏳ Run a scan on the lab (a routed VLAN, a cloud AP matched by IP) and in a bridged Docker install.
 - ⏳ Cloud configuration writes (Central profiles, Mist templates): deferred, not rejected (decided 2026-11-12); revisit only after restore (item 20) has run on devices without incident, with guard rails of equal strength.
 - ⏳ Git mirror: browse or restore from a commit in the UI (`GET /backups/:id/history` already returns the log); `git gc`/shallow-clone tuning for large fleets. Config backups still write a new file every run even when nothing changed.
 - ⏳ S3-compatible and NFS export targets.
@@ -185,7 +184,7 @@ Not started. **Target 1.0.0 or later**; start when a concrete fleet-size need ap
 - ⏳ Push a note's label to the port description: NetHelper's first device write, design first.
 
 ### 20. Config restore and rollback
-Not started. **Target 0.9.3 or later.** The first write path, so the largest blast radius: plan and review before code. Direction: `MULTI_VENDOR_ROADMAP.md` §8b. Scope first: direct AOS-CX (REST) and Junos (NETCONF), the two transports with an atomic apply and rollback.
+Not started. **Tabled** (decided 2026-12-21): NetHelper stays read-only for now, so no write path is planned; the design below is kept for when that changes. The first write path, so the largest blast radius: plan and review before code. Direction: `MULTI_VENDOR_ROADMAP.md` §8b. Scope first: direct AOS-CX (REST) and Junos (NETCONF), the two transports with an atomic apply and rollback.
 - **Safety model** (each a requirement): preview the diff against a fresh read of the device; a verified pre-restore backup; atomic with a way back (Junos `commit confirmed` then confirm after a reachability check; AOS-CX checkpoint before `PUT /fullconfigs/running-config`, rolled back if the device stops answering); refuse a config that drops the management address, the account or the transport where detectable; admin-only, audited, with an alert on a failed or rolled-back restore.
 - **Hard refusals**: cloud-managed devices; platforms without an atomic apply (AOS-S, IOS paste) until a safe mechanism is designed; redacted artifacts (cloud scope bundles), and a backup missing hierarchies unless the omission is shown.
 - **Phases**: (1) preview and pre-restore backup, no write; (2) Junos; (3) AOS-CX; (4) an automation node with approval, and compliance's "restore baseline"; (5) later IOS (`configure replace` with `reload in`), AOS-S, cloud writes.
@@ -199,11 +198,10 @@ Not started. **Target 0.9.3 or later.** The first write path, so the largest bla
 
 ### 22. Ping monitor: sweep metrics, capacity, adaptive rules
 ✅ In `v0.9.1-beta.3`; ping off per device in `v0.9.1-beta.4`. Run on an isolated stack with 300 of 324 devices silent: every sweep stayed under the 60 s interval.
-- ⏳ History is lost on restart (the capacity alert then waits 6 h); the ping variables aren't in `config/env.js` or Settings; Bull's spacing of an overrunning sweep is measured but untested against a real queue; sub-second timeouts (`ping -W` fractions depend on the iputils version).
+- ⏳ History is lost on restart (the capacity alert then waits 6 h); the ping variables aren't in Settings (validated at startup since `0.9.3-beta.2`); Bull's spacing of an overrunning sweep is measured but untested against a real queue; sub-second timeouts (`ping -W` fractions depend on the iputils version).
 
 ### 23. Scale guards
 ✅ Three batches in `v0.9.1-beta.3`: the decrypt cache, run timing and the overlap guard, the self-health watch, bounds on outbound work, measured indexes and batched prunes, housekeeping, slow-query stats, shared alert summaries, notification digests, batched status broadcasts. The Redis-down check passed 2026-11-29.
-- ⏳ `job.stalled` doesn't cover config backup or automation schedules (a cron's gaps are uneven).
 - ⏳ A statement timeout per path (a global one would cut the prunes and the app-backup dump short).
 - ⏳ Not exercised at runtime: `job.overrun`, `system.event-loop`, `system.db-connections`, `live.capacity`.
 - Looked at and left: the ping sweep's row write per device, the hourly sync rewriting every device, whole-fleet responses (`GET /devices` without `limit`, the topology graph). Port Identity's fleet search is three sequential scans (about 0.5 s at 150k sightings); only `pg_trgm` indexes would help.

@@ -14,6 +14,7 @@
 const { getPrisma } = require('../config/database');
 const engine = require('../services/automation/engine');
 const scheduleService = require('../services/automation/schedule.service');
+const runStats = require('../services/run-stats');
 const logger = require('../utils/logger');
 
 function emit(event, payload) {
@@ -85,6 +86,7 @@ async function runAutomation({ automationId, executionId, deviceId, alertId, con
 
 module.exports = (queue) => {
   queue.process('run', 2, (job) => runAutomation(job.data));
-  queue.process('scheduled', (job) => scheduleService.fire(job.data.scheduleId));
+  // Ticks are timed so a schedule that stops firing raises job.stalled.
+  queue.process('scheduled', (job) => runStats.track(scheduleService.runStatsJob(job.data.scheduleId), {}, () => scheduleService.fire(job.data.scheduleId)));
 };
 module.exports.runAutomation = runAutomation;

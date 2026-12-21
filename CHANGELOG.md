@@ -4,6 +4,21 @@ All notable changes to NetHelper. Versions follow [Semantic Versioning](https://
 
 ## [Unreleased]
 
+### Added
+- **Discovery says where each MAC came from.** In a scan's results, the MAC column shows its source (the sweep, the NetHelper server's ARP table, Port Identity, or a cloud), and for a host without a MAC an explanation of why: on a routed subnet no switch NetHelper reads knows it, Port Identity is turned off, switches see several MACs on that address, or NetHelper runs in Docker's bridge network. Scans taken before this version show neither.
+- **Automation schedules on System Status.** Each scheduled automation now appears under Scheduled work, and like config backup schedules it raises **Scheduled work stopped** when its schedule stops firing.
+
+### Changed
+- **A host matched in a cloud by IP gets its MAC.** On a routed subnet, Discovery used to take only the vendor, type, name and serial from the matching cloud device; it now takes its MAC too, so the host also matches an inventory device by MAC.
+- **Scheduled work stopped now covers cron schedules.** Config backup and automation schedules raise that alert once three of their own firings have passed without a finished run (a weekday-only schedule isn't late over the weekend). Until now they never raised it.
+
+### Fixed
+- **Merging devices left references to the merged-away rows.** A Port Identity client that had moved to a merged switch, a Manual or Schedule trigger's device list, and a saved Network Map position now follow the kept device.
+
+### Upgrading
+- One database migration (where each discovered MAC came from), applied automatically when the backend starts.
+- **Settings that were never checked are now checked at startup**: the ping monitor (`PING_MONITOR_*`), `SSH_PORT`, `NETCONF_PORT`, `SSH_CONNECT_TIMEOUT`, `SSH_COMMAND_TIMEOUT`, `DISCOVERY_SCAN_TIMEOUT`, `BACKUP_GIT_TIMEOUT_MS`, `SERVICE_LOG_LEVELS`, `DEBUG_SERVICES` and the legacy `ARUBA_CENTRAL_*`. A value the backend can't use used to fall back to the default without a word; now the backend refuses to start and names the variable. For example `PING_MONITOR_TIMEOUT` is in seconds (1–30), so `2000` is refused. Defaults are unchanged.
+
 ## [0.9.3-beta.1] — 2026-12-21
 
 The first beta of 0.9.3: metrics for Prometheus, Zabbix and Nagios-style tools, hourly response time and availability history, System Status trends, and service checks that test whether a service answers (web pages, certificates, DNS, NTP, RADIUS and more), with history and sign-in. Installs on 0.9.2 are not told about it (the update notice offers betas only to installs already running one).
