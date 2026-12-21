@@ -23,6 +23,7 @@
  */
 
 const net = require('net');
+const { isDeepStrictEqual } = require('util');
 const { Prisma } = require('@prisma/client');
 const { getPrisma } = require('../../config/database');
 const logger = require('../../utils/logger');
@@ -404,8 +405,9 @@ class CheckService {
     const current = await prisma.serviceCheck.findUnique({ where: { id } });
     if (!current) throw new CheckError('Check not found', 404);
     const { data } = await this.normalize(input, current);
+    // PostgreSQL JSONB can return the same parameters in a different key order.
     const targetChanged = ['type', 'host', 'port', 'deviceId'].some((k) => data[k] !== current[k])
-      || JSON.stringify(data.params) !== JSON.stringify(current.params);
+      || !isDeepStrictEqual(data.params, current.params);
     const patch = { ...data };
     if (!data.enabled) Object.assign(patch, { status: 'paused', failures: 0 });
     else if (!current.enabled || targetChanged) {
