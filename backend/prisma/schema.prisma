@@ -654,6 +654,8 @@ model DiscoveredDevice {
   ipAddress        String
   subnet           String? // CIDR of the sweep that found it (null on older scans)
   macAddress       String?
+  macSource        String? // Where the MAC came from: constants/discovery.js MAC_SOURCES
+  macMissing       String? // Why there is none: MAC_MISSING_REASONS (null when macAddress is set)
   vendor           String? // OUI vendor name
   hostname         String?
   matchedVendor    Vendor? // From a cloud inventory match, else the MAC's OUI

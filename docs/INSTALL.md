@@ -173,9 +173,9 @@ MAC addresses, the one thing Discovery can't get from across a router, come from
 |---|---|---|
 | The host's own ARP table, read after each sweep | Hosts on the host's own L2 segments | Bare metal, or Docker with host networking (below) |
 | Port Identity: each switch's MAC and ARP tables and DHCP snooping bindings | Every VLAN your switches carry, with the switch port and VLAN as well | A credential on the switches, and on the device that routes each VLAN (its ARP table pairs MACs with IPs) |
-| Cloud inventories (Central, Mist, Meraki) | Cloud-managed devices, matched by MAC or, on a routed subnet, by IP: vendor, type, name and serial (not the MAC) | An active cloud integration |
+| Cloud inventories (Central, Mist, Meraki) | Cloud-managed devices, matched by MAC or, on a routed subnet, by IP: vendor, type, name, serial and, for a match by IP, the MAC | An active cloud integration |
 
-So a VLAN routed on a device NetHelper doesn't read (a firewall, an unsupported router) gives Port Identity MACs but not their IPs, and Discovery hosts on it come back without a MAC.
+So a VLAN routed on a device NetHelper doesn't read (a firewall, an unsupported router) gives Port Identity MACs but not their IPs, and Discovery hosts on it come back without a MAC. Discovery's results say where each MAC came from (the sweep, the server's ARP table, Port Identity or a cloud), and for a host without one, why: a routed subnet, Port Identity turned off, several MACs on the address, or Docker's bridge network.
 
 **More interfaces or 802.1Q subinterfaces on the host** work too, on bare metal or with host networking: Discovery's auto-detect scans every subnet the host has an address on (Docker, libvirt and other container/VM bridges are left out), and the ARP table covers each of those segments. NetHelper doesn't set these up; configure them in the host's network configuration. Think twice before doing it: a NetHelper host with an address on every user, IoT or guest VLAN bypasses the firewall between them, and it already holds credentials for every switch. A multi-homed Linux host also needs its routing right (return traffic, `rp_filter`, the source address a switch's ACL expects). Port Identity gives the same MAC addresses without either problem.
 

@@ -211,6 +211,35 @@
             <span class="font-weight-medium">{{ item.ipAddress }}</span>
           </template>
 
+          <template #item.macAddress="{ item }">
+            <div v-if="item.macAddress" class="d-flex align-center text-no-wrap">
+              <span>{{ item.macAddress }}</span>
+              <v-icon
+                v-if="macSourceInfo(item)"
+                size="x-small"
+                class="ml-1 text-medium-emphasis"
+                :aria-label="`MAC from ${macSourceInfo(item).label}`"
+              >
+                {{ macSourceInfo(item).icon }}
+                <v-tooltip activator="parent" location="top">
+                  <strong>{{ macSourceInfo(item).label }}.</strong> {{ macSourceInfo(item).tooltip }}
+                </v-tooltip>
+              </v-icon>
+            </div>
+            <div v-else class="d-flex align-center text-medium-emphasis text-no-wrap">
+              —
+              <v-icon
+                v-if="macMissingInfo(item)"
+                size="x-small"
+                class="ml-1"
+                aria-label="Why there is no MAC"
+              >
+                mdi-help-circle-outline
+                <v-tooltip activator="parent" location="top" max-width="360">{{ macMissingInfo(item) }}</v-tooltip>
+              </v-icon>
+            </div>
+          </template>
+
           <template #item.vendor="{ item }">
             <div class="d-flex align-center">
               <v-icon
@@ -501,6 +530,7 @@ import CheckFormDialog from '@/components/checks/CheckFormDialog.vue'
 import ActionButton from '@/components/common/ActionButton.vue'
 import { cloudProviderLabel } from '@/models/vendors'
 import { inventoryInfo } from '@/models/discovered-inventory'
+import { macSourceInfo, macMissingInfo } from '@/models/discovery-mac'
 import { usePhoneColumns } from '@/composables/usePhoneColumns'
 
 const authStore = useAuthStore()

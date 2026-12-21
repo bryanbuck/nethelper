@@ -210,11 +210,10 @@ function followFromScan(hosts) {
 }
 
 /**
- * MACs switches see on these IPs right now: Map ip -> MAC, only for an IP
- * that exactly one present sighting MAC has (an IP several MACs answer for,
- * e.g. a stale ARP entry beside a new lease, is left out).
+ * Every MAC switches see on these IPs right now (present sightings): Map
+ * ip -> Set of normalized MACs. Discovery tells "one MAC" from "several".
  */
-async function macsByIp(ips) {
+async function macCandidatesByIp(ips) {
   const wanted = [...new Set((ips || []).filter((ip) => ip && ip !== '0.0.0.0'))];
   if (!wanted.length) return new Map();
   const rows = await getPrisma().portClient.findMany({
@@ -228,6 +227,16 @@ async function macsByIp(ips) {
     if (!seen.has(r.ip)) seen.set(r.ip, new Set());
     seen.get(r.ip).add(mac);
   }
+  return seen;
+}
+
+/**
+ * MACs switches see on these IPs right now: Map ip -> MAC, only for an IP
+ * that exactly one present sighting MAC has (an IP several MACs answer for,
+ * e.g. a stale ARP entry beside a new lease, is left out).
+ */
+async function macsByIp(ips) {
+  const seen = await macCandidatesByIp(ips);
   return new Map([...seen].filter(([, macs]) => macs.size === 1).map(([ip, macs]) => [ip, [...macs][0]]));
 }
 
@@ -391,5 +400,5 @@ function groupAddresses(pairs) {
 
 module.exports = {
   connectedTo, connections, watchedByMac, followAddresses, followFromPortClients, followFromScan, bestSighting, groupAddresses,
-  macsByIp, learnMacs, locations, recordMoves, lastMove, addressesWanted,
+  macsByIp, macCandidatesByIp, learnMacs, locations, recordMoves, lastMove, addressesWanted,
 };
