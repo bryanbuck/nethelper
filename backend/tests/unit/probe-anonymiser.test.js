@@ -6,7 +6,7 @@
 jest.mock('../../src/config/database', () => ({ connectDatabase: jest.fn(), disconnectDatabase: jest.fn(), getPrisma: jest.fn() }));
 jest.mock('../../src/config/redis', () => ({ connectRedis: jest.fn(), disconnectRedis: jest.fn() }));
 
-const { Anonymiser, merakiNames } = require('../../scripts/probe-cloud');
+const { Anonymiser, merakiNames, merakiPlan } = require('../../scripts/probe-cloud');
 
 describe('probe Anonymiser', () => {
   test('Meraki network ids, serials and the org id are replaced in values and inside paths, consistently', () => {
@@ -91,5 +91,69 @@ describe('probe Anonymiser', () => {
     expect(alert.id).toBe(alert.cursor);
     expect(String(alert.scope.devices[0].nodeId)).toBe(out['network-1-linkLayer'].nodes[0].derivedId);
     expect(out['network-1-linkLayer'].nodes[1].derivedId).toBe(`unknown-${out['network-1-linkLayer'].nodes[0].derivedId}-1`);
+  });
+
+  test('LLDP/CDP names of neighbors that aren\'t the org\'s own devices are replaced (2026-12-09)', () => {
+    const captured = [
+      { file: 'devices', data: [{ serial: 'Q2HP-ABCD-1234', name: 'esw-hall' }] },
+      { file: 'switch-1-ports-statuses', data: [
+        { portId: '7', lldp: { systemName: 'acme-core-sw01', systemDescription: 'Aruba JL660A' } },
+        { portId: '2', lldp: { systemName: 'Meraki MS220-8P - esw-hall' }, cdp: { deviceId: '0c8ddb000001' } },
+      ] },
+      { file: 'switch-ports-discovery', data: { items: [{ ports: [{ portId: '8', lldp: [{ name: 'System name', value: 'acme-core-sw01' }], cdp: [{ name: 'Device ID', value: 'acme-router' }] }] }] } },
+    ];
+    const a = new Anonymiser();
+    merakiNames(a, captured);
+    for (const { data } of captured) a.learn(data);
+    const out = Object.fromEntries(captured.map(({ file, data }) => [file, a.walk(data)]));
+    expect(JSON.stringify(out)).not.toMatch(/acme|esw-hall/);
+    const statuses = out['switch-1-ports-statuses'];
+    expect(statuses[0].lldp.systemName).toBe(out['switch-ports-discovery'].items[0].ports[0].lldp[0].value); // one name, one replacement
+    expect(statuses[0].lldp.systemDescription).toBe('Aruba JL660A'); // a model isn't a name
+    expect(statuses[1].lldp.systemName).toBe('Meraki MS220-8P - Device 1');
+  });
+
+  test('the switch event log loses client descriptions', () => {
+    const captured = [
+      { file: 'network-1-events-switch', data: { events: [{ type: 'port_status', clientDescription: 'kitchen-printer', deviceName: 'esw-hall' }] } },
+      { file: 'devices', data: [{ serial: 'Q2HP-ABCD-1234', name: 'esw-hall' }] },
+    ];
+    const a = new Anonymiser();
+    merakiNames(a, captured);
+    for (const { data } of captured) a.learn(data);
+    const text = JSON.stringify(captured.map(({ data }) => a.walk(data)));
+    expect(text).not.toMatch(/kitchen-printer|esw-hall/);
+  });
+});
+
+describe('probe merakiPlan', () => {
+  test('reads each switch\'s port statuses, org device statuses, the switch event log, 14 days of resolved alerts and the redirect check', async () => {
+    const calls = [];
+    const probe = jest.fn(async (name, endpoint, params = {}, options = {}) => {
+      calls.push({ name, endpoint, params, getter: Boolean(options.getter) });
+      if (name === 'networks') return [{ id: 'L_1', productTypes: ['switch', 'wireless'] }];
+      if (name === 'devices') {
+        return [
+          { serial: 'Q2HP-AAAA-0001', productType: 'switch' },
+          { serial: 'Q2HP-AAAA-0002', productType: 'switch' },
+          { serial: 'Q3AL-AAAA-0003', productType: 'wireless' },
+        ];
+      }
+      return null;
+    });
+    const provider = { orgPath: '/organizations/1', orgId: '1', baseUrl: 'https://api.meraki.com/api/v1', integration: { credentials: {} } };
+    await merakiPlan(provider, probe, new Anonymiser());
+    const byName = Object.fromEntries(calls.map((c) => [c.name, c]));
+
+    expect(byName['switch-1-ports-statuses'].endpoint).toBe('/devices/Q2HP-AAAA-0001/switch/ports/statuses');
+    expect(byName['switch-2-ports-statuses'].endpoint).toBe('/devices/Q2HP-AAAA-0002/switch/ports/statuses');
+    expect(byName['switch-3-ports-statuses']).toBeUndefined();
+    expect(byName['devices-statuses'].endpoint).toBe('/organizations/1/devices/statuses');
+    expect(byName['network-1-events-switch']).toMatchObject({ endpoint: '/networks/L_1/events', params: { productType: 'switch' } });
+    expect(byName['network-1-eventTypes'].endpoint).toBe('/networks/L_1/events/eventTypes');
+    const days = (Date.now() - Date.parse(byName['alerts-resolved'].params.tsStart)) / 86400000;
+    expect(Math.round(days)).toBe(14);
+    // the redirect check is its own GET, run through the probe's recorder
+    expect(byName['redirect-check']).toMatchObject({ endpoint: '/organizations', getter: true });
   });
 });

@@ -96,20 +96,38 @@ Also confirmed: the address lookup (`ip` is a partial match, so NetHelper filter
 
 A device NetHelper has no route to (a remote site's Meraki gear) shows "warning" from failed pings; turn ping off for it so its status is Meraki's alone.
 
+### A week later (2026-12-09)
+
+A second capture, and a week of a NetHelper install collecting from the same organization:
+
+- **Config change detection**: the organization's administrator changed switch port settings and a switch's STP priority during the week. The next backup reported exactly those changes: the switch's snapshot (port mode, name, type, PoE) and the network scope (STP bridge priority). The other devices and scopes came back unchanged. `configurationUpdatedAt` in the device list moved for every device, including those whose settings hadn't changed, so it can't replace a backup's own change check.
+- **Resolved alarms**: a PoE overload (critical) was raised and resolved within minutes. The alarm mirror recorded both, linked to the switch, and the resolved filter returns it.
+- **Status**: no device reported `alerting` all week. `/organizations/{id}/devices/statuses` has `lastReportedAt` per device (for a dormant AP, its last contact), which `availabilities` lacks. The provider doesn't read it yet.
+- **Redirects**: `api.meraki.com` answered `/organizations` itself (200, no redirect to a shard).
+- **Spanning tree** (for 0.9.2): each switch's `/devices/{serial}/switch/ports/statuses` and the org-wide `/switch/ports/statuses/bySwitch` give `spanningTree.statuses` per port. Seen so far: `Forwarding`, `Is edge`, `Is peer-to-peer`, and an empty list on a down port. The per-switch read also has `powerUsageInWh`, LLDP/CDP and `clientCount`. The switch event log (`/networks/{id}/events?productType=switch`) records `stp_port_role_change` (`eventData.old_state`/`new_state`; seen: `disabled`, `designated`, `root`), root elections and port link changes. Its event types include BPDU, root and loop guard. A blocked port hasn't been seen yet.
+
+### A 90-minute capture (2026-12-15)
+
+The same organization, read once a minute for 90 minutes (each switch's port statuses, the org-wide port statuses, device availabilities and statuses, active alerts, the switch event log, wired clients). No loop or guard test took place, so every port still reported only forwarding states. Two facts for reading switch ports:
+
+- **Lag**: a port's change reached the switch event log about four minutes before the port status reads showed it. A reader built on the port status reads trails the event log by that much.
+- **PoE**: `powerUsageInWh` is the energy a port delivered over the read's timespan (one day by default; about 200 Wh for an AP, an average near 8 W), not its present draw. Whether a port is delivering power comes from `poe.isAllocated` (true on the AP ports), or from the Wh figure divided by the timespan.
+
 Anonymised replies the provider parses are in `backend/tests/fixtures/meraki-live/` (no client data), tested by `tests/unit/meraki-live.test.js`. Every Meraki request is in the call ledger, so System Status shows the integration's calls and health.
 
 ## Still open
 
 Each needs another organization (a tester's `probe-cloud.js` capture is enough):
 
-1. **Status**: is `alerting` really "up"? What does a never-connected spare report? `availabilities` has no last-seen time, so an online device is stamped "seen now" and an offline one keeps its previous time.
+1. **Status**: is `alerting` really "up"? (Not seen in a week.) What does a never-connected spare report? `availabilities` has no last-seen time, so an online device is stamped "seen now" and an offline one keeps its previous time. `devices/statuses` has `lastReportedAt`, which the provider could read instead.
 2. **Appliances, stacks, templates**: MX uplinks and VLANs in backups; a stack's `switchport` in client lists; whether configuration templates answer the network endpoints.
-3. **Alerts**: resolved alerts (none in the window), severities beyond critical/warning/informational, which types duplicate NetHelper's own offline detection, and which alert names real organizations raise (Settings → Notifications suggests Cisco's two examples).
+3. **Alerts**: severities beyond critical/warning/informational, which types duplicate NetHelper's own offline detection, and which alert names real organizations raise (Settings → Notifications suggests Cisco's two examples).
 4. **Secrets**: anything secret under a key `utils/config-redact.js` misses (it matches password, passphrase, psk, secret, community string, private key, API key, token).
-5. **Redirects**: whether `api.meraki.com` redirects to a shard (`nNNN.meraki.com`); the key is only sent to hosts on the configured API host's domain.
+5. **Redirects**: whether the other regions' API hosts redirect to a shard (`nNNN.meraki.com`); `api.meraki.com` didn't. The key is only sent to hosts on the configured API host's domain.
 6. **Unassigned inventory**: spares sync as offline devices with no site. Useful or noise?
 7. **Wired clients**: whether `status` stays `Online` while a quiet client is still plugged in; the short-page behavior above in a larger organization.
-8. **Firmware upgrades**: the probe captures the organization's upgrade history and each network's current, available and scheduled versions; the app doesn't read them yet. A Firmware Status view of them would come from such captures.
+8. **Spanning tree**: what a blocked or guard-held port reports in `spanningTree.statuses` and the event log (only forwarding ports seen so far). Each switch platform's STP state is built from a captured blocked port.
+9. **Firmware upgrades**: the probe captures the organization's upgrade history and each network's current, available and scheduled versions; the app doesn't read them yet. A Firmware Status view of them would come from such captures.
 
 ## Design notes
 

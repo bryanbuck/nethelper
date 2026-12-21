@@ -27,8 +27,9 @@
  * reads plus candidates for neighbors and events. For Cisco Meraki it covers
  * every endpoint meraki.provider.js reads: the organization, up to three
  * networks, and one switch, access point and appliance, plus the firmware
- * upgrade reads (org history, per device, per network) the provider doesn't
- * make yet (paths are relative to
+ * upgrade reads (org history, per device, per network), each switch's port
+ * statuses, the switch event log, org device statuses and a redirect check,
+ * which the provider doesn't make yet (paths are relative to
  * the API base, e.g. --get /organizations). For Aruba Central there is no
  * built-in set; pass --get paths. Each reply is written twice:
  *   <name>.json       secrets redacted, identifiers kept (for comparing by eye)
@@ -312,10 +313,19 @@ async function merakiPlan(provider, probe, anonymiser) {
   await probe('switch-ports-discovery', `${org}/switch/ports/topology/discovery/byDevice`, { perPage: 20 });
   await probe('switch-ports-bySwitch', `${org}/switch/ports/bySwitch`, { perPage: 50 });
   await probe('switch-ports-statuses', `${org}/switch/ports/statuses/bySwitch`, { perPage: 20 });
+  // Candidates (not read by the provider yet): a last-reported time per device,
+  // and each switch's own port status read (PoE draw, LLDP/CDP, STP per port).
+  await probe('devices-statuses', `${org}/devices/statuses`, { perPage: 1000 });
+  const switches = devices.filter((d) => d?.productType === 'switch').slice(0, 5);
+  for (const [index, sw] of switches.entries()) {
+    await probe(`switch-${index + 1}-ports-statuses`, `/devices/${sw.serial}/switch/ports/statuses`);
+  }
   await probe('alerts-active', `${org}/assurance/alerts`, { active: true, perPage: 300 });
   await probe('alerts-resolved', `${org}/assurance/alerts`, {
-    active: false, resolved: true, perPage: 300, tsStart: new Date(Date.now() - 7 * 24 * 3600 * 1000).toISOString(),
+    active: false, resolved: true, perPage: 300, tsStart: new Date(Date.now() - 14 * 24 * 3600 * 1000).toISOString(),
   });
+  // Does the API host redirect to a shard? Status and Location host only.
+  await probe('redirect-check', '/organizations', {}, { getter: () => merakiRedirectCheck(provider) });
   await probe('alert-types', `${org}/assurance/alerts/taxonomy/types`);
   // Firmware: not read by the provider yet; captured so the feature is built on the real shape.
   await probe('firmware-upgrades', `${org}/firmware/upgrades`, { perPage: 50 });
@@ -348,6 +358,9 @@ async function merakiPlan(provider, probe, anonymiser) {
     // The read Port Identity makes (meraki.provider.js listWiredClients).
     if (hasSwitch(network)) {
       await probe(`${name}-clients-wired`, `${base}/clients`, { perPage: 50, timespan: 3600, recentDeviceConnections: ['Wired'] });
+      // The switch event log (port, STP, PoE events): a candidate history source.
+      await probe(`${name}-events-switch`, `${base}/events`, { productType: 'switch', perPage: 100 });
+      await probe(`${name}-eventTypes`, `${base}/events/eventTypes`);
     }
   }
 
@@ -361,6 +374,30 @@ async function merakiPlan(provider, probe, anonymiser) {
     }
     await probe(`device-${productType}-lldpCdp`, `${base}/lldpCdp`);
   }
+}
+
+/**
+ * One GET of /organizations with redirects off: does the configured API host
+ * answer itself or send the client to a shard? Returns only the status and the
+ * redirect's host (no body, no query, no key). GET only, like every probe call.
+ */
+async function merakiRedirectCheck(provider) {
+  const axios = require('axios');
+  const response = await axios({
+    method: 'GET',
+    url: `${provider.baseUrl}/organizations`,
+    headers: { Authorization: `Bearer ${provider.integration.credentials.apiKey}`, Accept: 'application/json' },
+    timeout: 30000,
+    maxRedirects: 0,
+    validateStatus: () => true,
+  });
+  const location = response.headers?.location;
+  return {
+    apiHost: new URL(provider.baseUrl).hostname,
+    status: response.status,
+    redirected: response.status >= 300 && response.status < 400,
+    locationHost: location ? new URL(location, provider.baseUrl).hostname : null,
+  };
 }
 
 /**
@@ -402,6 +439,10 @@ function merakiNames(anonymiser, captured) {
   for (const data of files(/^network-\d+-clients(-wired)?$/)) {
     list(data).forEach((c) => anonymiser.addLiteral(c?.description, `Client ${++client}`));
   }
+  // The event log names clients by their description too.
+  for (const data of files(/^network-\d+-events-switch$/)) {
+    (data?.events || []).forEach((e) => anonymiser.addLiteral(e?.clientDescription, `Client ${++client}`));
+  }
   // Group policy names are often people ("john", "kids").
   let policy = 0;
   for (const data of files(/^network-\d+-groupPolicies$/)) list(data).forEach((g) => anonymiser.addLiteral(g?.name, `Group policy ${++policy}`));
@@ -410,6 +451,29 @@ function merakiNames(anonymiser, captured) {
   const portName = (p) => anonymiser.addLiteral(p?.name, `Port name ${++port}`);
   for (const sw of list(byFile.get('switch-ports-bySwitch'))) (sw?.ports || []).forEach(portName);
   for (const data of files(/^device-switch-switchPorts$/)) list(data).forEach(portName);
+  // Neighbors that aren't the org's own devices announce typed host names over
+  // LLDP/CDP (an upstream router, another vendor's switch). Meraki's own carry
+  // "Meraki <model> - <device name>", which the device names above cover.
+  const neighbors = new Map();
+  const neighbor = (value) => {
+    if (typeof value !== 'string' || !value.trim() || /^Meraki /.test(value) || /^[0-9a-f]{12}$/i.test(value)) return;
+    if (!neighbors.has(value)) neighbors.set(value, `Neighbor ${neighbors.size + 1}`);
+  };
+  const walk = (node) => {
+    if (Array.isArray(node)) {
+      node.forEach(walk);
+      return;
+    }
+    if (!node || typeof node !== 'object') return;
+    if (node.systemName) neighbor(node.systemName); // per-switch port statuses, /lldpCdp
+    if (node.deviceId) neighbor(node.deviceId); // CDP
+    if (node.name === 'System name' || node.name === 'Device ID') neighbor(node.value); // discovery TLVs
+    Object.values(node).forEach(walk);
+  };
+  for (const { file, data } of captured) {
+    if (/ports-discovery|lldpCdp|ports-statuses|linkLayer/.test(file)) walk(data);
+  }
+  for (const [value, replacement] of neighbors) anonymiser.addName(value, replacement);
 }
 
 /** Write the .anon.json copies and the anonymised summary of a capture. */
@@ -513,10 +577,10 @@ async function main() {
   const summary = [];
   const captured = [];
 
-  const probe = async (name, endpoint, params = {}) => {
+  const probe = async (name, endpoint, params = {}, { getter } = {}) => {
     const file = name.replace(/[^A-Za-z0-9._-]/g, '_');
     try {
-      const data = redactConfigSecrets(await get(provider, endpoint, params));
+      const data = redactConfigSecrets(await (getter ? getter() : get(provider, endpoint, params)));
       fs.writeFileSync(path.join(args.out, `${file}.json`), `${JSON.stringify(data, null, 2)}\n`);
       captured.push({ file, data }); // anonymised at the end, once every literal is known
       const size = Array.isArray(data) ? `${data.length} items` : (Array.isArray(data?.results) ? `${data.results.length} results` : 'object');
@@ -573,4 +637,4 @@ if (require.main === module) {
     });
 }
 
-module.exports = { Anonymiser, merakiNames };
+module.exports = { Anonymiser, merakiNames, merakiPlan };
