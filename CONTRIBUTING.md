@@ -26,6 +26,7 @@ A separate **E2E** workflow (not a required check) installs NetHelper with `depl
 - Docs updated as described in [Keeping docs current](#keeping-docs-current).
 - No secrets, real device configurations, or unanonymized captures. Fixtures marked live are anonymized real captures; new ones must be too.
 - No fabricated data in the UI: charts and stats come from the API.
+- A new Prisma migration sorts after every migration already on `master` when the branch merges: Prisma applies them in name order, and releases must too. A branch that waited while `master` gained newer migrations re-dates its own before merging.
 
 ## Test fixtures from real equipment
 
@@ -62,6 +63,7 @@ And three rules:
 2. Refresh the MAC vendor table from IEEE: `cd backend && npm run oui:update`, then commit `backend/src/data/oui.tsv` if it changed (the diff is the new assignments).
 3. Move the `[Unreleased]` entries in `CHANGELOG.md` under a dated heading for the version: `## [<version>] — <YYYY-MM-DD>`.
 4. Merge to `master`, then tag and push the tag: `git tag v<version> && git push origin v<version>`.
+5. Rebase each branch listed under "Branches in flight" in [`docs/ROADMAP_AND_TODO.md`](docs/ROADMAP_AND_TODO.md) onto the new tag and rerun `npm run ci` in both tiers, and merge any branch that line says goes in right after this release before other work adds migrations.
 
 The tag runs `.github/workflows/release.yml`. It checks that the tag matches `VERSION`, publishes the backend and frontend images to GHCR, and creates a GitHub release with `nethelper-<version>.tar.gz` (the source plus a prebuilt `frontend/dist`) and its checksum, using the version's `CHANGELOG.md` section as the notes. A version with a suffix (`-beta.2`) is marked as a pre-release and doesn't move the `latest` image tag. To try the workflow without publishing, run it by hand from the Actions tab: it builds everything and keeps the tarball as a workflow artifact.
 
