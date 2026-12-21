@@ -168,6 +168,15 @@ describe('restore preflight', () => {
   });
 });
 
+describe('history tables', () => {
+  test('name real models, ping history included', () => {
+    const schema = fs.readFileSync(path.join(__dirname, '../../prisma/schema.prisma'), 'utf8');
+    const models = new Set([...schema.matchAll(/^model (\w+) \{/gm)].map((m) => m[1]));
+    for (const table of appBackup.HISTORY_TABLES) expect(models.has(table)).toBe(true);
+    expect(appBackup.HISTORY_TABLES).toEqual(expect.arrayContaining(['DeviceEvent', 'DevicePingHour']));
+  });
+});
+
 describe('app-backup.service', () => {
   let dir;
 
