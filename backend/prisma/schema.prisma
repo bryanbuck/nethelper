@@ -210,6 +210,12 @@ model Device {
   // watched device is always pinged.
   pingEnabled Boolean @default(true)
 
+  // A watched device's status from its deciding service check (ServiceCheck
+  // decidesStatus; services/checks/device-status.js): up = online, degraded =
+  // warning, down = offline. null = no check decides it (or not yet known):
+  // ping does. effectiveStatus() reads it first; ping stays as context.
+  checkStatus DeviceStatus?
+
   // Always-on live state watch (services/live/state-monitor.service.js):
   // port link/PoE changes become DeviceEvent rows. Read-only, so it is allowed
   // on cloud-managed devices too when they have an IP and a device credential.
@@ -1125,6 +1131,7 @@ model ServiceCheck {
   enabled           Boolean      @default(true)
   alertWhenFailing  Boolean      @default(true)
   alertDelaySeconds Int? // null = the check.failed rule's settle time
+  decidesStatus     Boolean      @default(false) // decides its watched device's status (one per device)
   status            String       @default("unknown") // up | degraded | down | unknown | paused
   failures          Int          @default(0) // consecutive failed runs
   lastCheckedAt     DateTime?

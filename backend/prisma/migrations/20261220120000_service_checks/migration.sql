@@ -1,3 +1,6 @@
+-- AlterTable
+ALTER TABLE "Device" ADD COLUMN "checkStatus" "DeviceStatus";
+
 -- CreateTable
 CREATE TABLE "ServiceCheck" (
     "id" TEXT NOT NULL,
@@ -13,6 +16,7 @@ CREATE TABLE "ServiceCheck" (
     "enabled" BOOLEAN NOT NULL DEFAULT true,
     "alertWhenFailing" BOOLEAN NOT NULL DEFAULT true,
     "alertDelaySeconds" INTEGER,
+    "decidesStatus" BOOLEAN NOT NULL DEFAULT false,
     "status" TEXT NOT NULL DEFAULT 'unknown',
     "failures" INTEGER NOT NULL DEFAULT 0,
     "lastCheckedAt" TIMESTAMP(3),

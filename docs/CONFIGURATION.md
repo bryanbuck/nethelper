@@ -169,7 +169,7 @@ On/off and the interval are also in the app: **Settings → Data collection** (a
 
 ### Service checks
 
-Checks themselves are added on the **Checks** page or a device's Overview (operators and admins).
+Checks themselves are added on the **Checks** page or a watched device's Overview (operators and admins).
 
 | Variable | Default | Notes |
 |---|---|---|

@@ -73,7 +73,7 @@ async function checkDevice(ref, scope) {
     device = await resolveDevice(ref, scope, {
       select: {
         id: true, name: true, ipAddress: true, managementMode: true, pingEnabled: true,
-        pingStatus: true, pingResponseTime: true, cloudStatus: true,
+        pingStatus: true, checkStatus: true, pingResponseTime: true, cloudStatus: true,
       },
     });
   } catch (error) {
@@ -119,7 +119,7 @@ async function checkFleet(scope) {
     prisma.alert.count({ where: { ...via, status: 'acknowledged' } }),
     prisma.device.findMany({
       where: metricsService.scopedDevices(scope),
-      select: { managementMode: true, pingStatus: true, cloudStatus: true },
+      select: { managementMode: true, pingStatus: true, checkStatus: true, cloudStatus: true },
     }),
   ]);
 

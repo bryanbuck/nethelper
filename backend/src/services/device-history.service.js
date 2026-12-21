@@ -6,6 +6,11 @@
  * restarts), plus the hourly ping response time and loss (responseTime,
  * from ping-rollup.service.js).
  *
+ * A watched device whose status a service check decides (checks/device-status.js)
+ * also has a check lane (`check.*` events: online/warning/offline, unknown
+ * while no check decides) and a Status lane: the check where it is known,
+ * else ping. Availability follows that Status lane.
+ *
  * Lanes come only from recorded transitions. Time before a lane's first
  * known state is 'unknown', never guessed: ping states are recorded since
  * 2026-10-22, and events are pruned after DEVICE_EVENT_RETENTION_DAYS.
@@ -108,6 +113,27 @@ function combineSegments(ping, cloud, from, to) {
   return segments;
 }
 
+/**
+ * One lane over another: `primary`'s state wherever it is known, else
+ * `fallback`'s (the Status lane: a deciding check, else ping). Pure.
+ */
+function overlaySegments(primary, fallback, from, to) {
+  const cuts = [...new Set([from, to, ...primary.map((s) => s.from), ...fallback.map((s) => s.from)]
+    .map((d) => new Date(d).getTime()))].sort((a, b) => a - b);
+  const segments = [];
+  for (let i = 0; i < cuts.length - 1; i++) {
+    const t = new Date(cuts[i]);
+    const p = stateAt(primary, t);
+    const fromCheck = p !== undefined && p !== 'unknown';
+    const state = fromCheck ? p : (stateAt(fallback, t) ?? 'unknown');
+    const source = fromCheck ? 'check' : 'ping';
+    const last = segments[segments.length - 1];
+    if (last && last.state === state && last.source === source) last.to = new Date(cuts[i + 1]);
+    else segments.push({ from: t, to: new Date(cuts[i + 1]), state, source });
+  }
+  return segments;
+}
+
 async function laneEvents(deviceId, prefix, from, to) {
   const prisma = getPrisma();
   const [prior, events] = await Promise.all([
@@ -126,10 +152,12 @@ async function laneEvents(deviceId, prefix, from, to) {
 }
 
 /**
- * Availability over ping segments: the share of the time with a known state
- * that the device answered. Time with no ping data ('unknown': before the
- * first recorded state, or while not pinged) counts for neither side, so
- * uptimePct is null when nothing is known. Pure.
+ * Availability over status segments: the share of the time with a known state
+ * that the device answered. Time with no data ('unknown': before the first
+ * recorded state, or while not pinged) counts for neither side, so uptimePct
+ * is null when nothing is known. 'warning' (a deciding check's degraded: it
+ * answered, slowly or not as expected) counts as up; ping lanes never hold
+ * it. Pure.
  */
 function availabilityOf(segments) {
   let upMs = 0;
@@ -137,7 +165,7 @@ function availabilityOf(segments) {
   let outages = 0;
   for (const s of segments) {
     const ms = new Date(s.to) - new Date(s.from);
-    if (s.state === 'online') upMs += ms;
+    if (s.state === 'online' || s.state === 'warning') upMs += ms;
     else if (s.state === 'offline') {
       downMs += ms;
       outages += 1;
@@ -148,19 +176,12 @@ function availabilityOf(segments) {
 }
 
 /**
- * Ping availability of several devices per window (any of RANGES; default 24h, 7d, 30d),
- * from the same ping.* events as the History tab (monthly figures from the
- * hourly ping history are ping-rollup.service.js months()).
- * @returns {Promise<Map<string, Object<string, {uptimePct, outages, downMs, knownMs}>>>}
+ * Each device's events with one prefix since `earliest`, and its last one before.
+ * @returns {Promise<{priorOf: Map, eventsOf: Map}>}
  */
-async function availability(deviceIds, ranges = AVAILABILITY_RANGES, now = new Date()) {
-  const out = new Map();
-  const ids = [...new Set(deviceIds)];
-  const windows = ranges.filter((r) => RANGES[r]);
-  if (!ids.length || !windows.length) return out;
+async function fleetLaneEvents(ids, prefix, earliest, now) {
   const prisma = getPrisma();
-  const earliest = new Date(now.getTime() - Math.max(...windows.map((r) => RANGES[r])));
-  const where = { deviceId: { in: ids }, type: { startsWith: 'ping.' } };
+  const where = { deviceId: { in: ids }, type: { startsWith: prefix } };
   const [priors, events] = await Promise.all([
     // Each device's state going into the longest window
     prisma.deviceEvent.findMany({
@@ -181,12 +202,37 @@ async function availability(deviceIds, ranges = AVAILABILITY_RANGES, now = new D
     if (!eventsOf.has(e.deviceId)) eventsOf.set(e.deviceId, []);
     eventsOf.get(e.deviceId).push(e);
   }
+  return { priorOf, eventsOf };
+}
+
+/**
+ * Availability of several devices per window (any of RANGES; default 24h, 7d, 30d),
+ * from the same events as the History tab's Status: a deciding service
+ * check's `check.*` where it knows, else `ping.*` (monthly figures from the
+ * hourly ping history are ping-rollup.service.js months()).
+ * @returns {Promise<Map<string, Object<string, {uptimePct, outages, downMs, knownMs}>>>}
+ */
+async function availability(deviceIds, ranges = AVAILABILITY_RANGES, now = new Date()) {
+  const out = new Map();
+  const ids = [...new Set(deviceIds)];
+  const windows = ranges.filter((r) => RANGES[r]);
+  if (!ids.length || !windows.length) return out;
+  const earliest = new Date(now.getTime() - Math.max(...windows.map((r) => RANGES[r])));
+  const [ping, check] = await Promise.all([
+    fleetLaneEvents(ids, 'ping.', earliest, now),
+    fleetLaneEvents(ids, 'check.', earliest, now),
+  ]);
   for (const id of ids) {
-    const own = eventsOf.get(id) || [];
     const entry = {};
+    const hasCheck = check.priorOf.has(id) || check.eventsOf.has(id);
     // buildSegments folds events before a window's start into its starting state
     for (const r of windows) {
-      entry[r] = availabilityOf(buildSegments(own, priorOf.get(id) || null, 'ping.', new Date(now.getTime() - RANGES[r]), now));
+      const from = new Date(now.getTime() - RANGES[r]);
+      const pingSegments = buildSegments(ping.eventsOf.get(id) || [], ping.priorOf.get(id) || null, 'ping.', from, now);
+      const segments = hasCheck
+        ? overlaySegments(buildSegments(check.eventsOf.get(id) || [], check.priorOf.get(id) || null, 'check.', from, now), pingSegments, from, now)
+        : pingSegments;
+      entry[r] = availabilityOf(segments);
     }
     out.set(id, entry);
   }
@@ -214,9 +260,11 @@ async function getHistory(deviceId, query = {}) {
       where: { deviceId, type: { startsWith: 'cloud.' } },
       select: { id: true },
     }));
-  const [ping, cloud, backups, priorBackup, restarts, responseTime] = await Promise.all([
+  const [ping, cloud, check, backups, priorBackup, restarts, responseTime] = await Promise.all([
     laneEvents(deviceId, 'ping.', from, to),
     hasCloud ? laneEvents(deviceId, 'cloud.', from, to) : null,
+    // A deciding service check, now or within the window (check.* events)
+    laneEvents(deviceId, 'check.', from, to),
     prisma.configBackup.findMany({
       where: { deviceId, createdAt: { gte: from, lte: to }, status: { in: ['success', 'failed'] } },
       orderBy: { createdAt: 'asc' },
@@ -258,6 +306,19 @@ async function getHistory(deviceId, query = {}) {
     });
     lanes.push({ key: 'combined', label: 'Combined', segments: combineSegments(pingSegments, cloudSegments, from, to) });
   }
+  let statusSegments = pingSegments;
+  if (check.prior || check.events.length) {
+    const checkSegments = buildSegments(check.events, check.prior, 'check.', from, to);
+    const named = [...check.events].reverse().find((e) => e.data?.checkName) || (check.prior?.data?.checkName ? check.prior : null);
+    lanes.push({
+      key: 'check',
+      label: named ? `Check: ${named.data.checkName}` : 'Check',
+      segments: checkSegments,
+      events: check.events.map((e) => ({ at: e.occurredAt, state: e.type.slice(6), data: e.data })),
+    });
+    statusSegments = overlaySegments(checkSegments, pingSegments, from, to);
+    lanes.push({ key: 'status', label: 'Status', segments: statusSegments });
+  }
 
   // A backup that found a change brackets it: the config changed on the
   // device some time after the previous successful backup.
@@ -284,9 +345,9 @@ async function getHistory(deviceId, query = {}) {
   for (const r of restarts) markers.push({ kind: 'restart', at: r.occurredAt, source: r.source });
   markers.sort((a, b) => new Date(a.at) - new Date(b.at));
 
-  return { from, to, lanes, markers, availability: availabilityOf(pingSegments), responseTime };
+  return { from, to, lanes, markers, availability: availabilityOf(statusSegments), responseTime };
 }
 
 module.exports = {
-  getHistory, resolveWindow, buildSegments, combineSegments, availability, availabilityOf, HistoryError, RANGES,
+  getHistory, resolveWindow, buildSegments, combineSegments, overlaySegments, availability, availabilityOf, HistoryError, RANGES,
 };

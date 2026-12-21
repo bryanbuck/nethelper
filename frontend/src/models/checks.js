@@ -157,7 +157,9 @@ export function blankCheck(type = 'http', deviceId = null) {
     failuresToDown: DEFAULT_FAILURES_TO_DOWN,
     enabled: true,
     alertWhenFailing: true,
-    alertDelaySeconds: null
+    alertDelaySeconds: null,
+    // Decides its watched device's status (one check per device)
+    decidesStatus: false
   }
 }
 

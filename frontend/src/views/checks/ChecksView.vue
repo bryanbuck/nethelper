@@ -97,6 +97,7 @@
               {{ item.device.name }}
             </router-link>
             <span v-else class="text-medium-emphasis">Standalone</span>
+            <div v-if="item.device && item.decidesStatus" class="text-caption text-medium-emphasis">Decides its status</div>
           </template>
           <template #[`item.lastResult`]="{ item }">
             <span :class="{ 'text-medium-emphasis': !item.lastResult }">{{ item.lastResult || (item.enabled ? 'Waiting for the first run' : 'Turned off') }}</span>
@@ -141,7 +142,7 @@
               <template v-if="status || type || search">No checks match.</template>
               <template v-else>
                 No checks yet. Add one to know when a DNS server stops answering, a portal page stops loading
-                or a certificate is about to expire. A check can belong to a device or stand alone.
+                or a certificate is about to expire. A check can belong to a watched device or stand alone.
               </template>
             </div>
           </template>

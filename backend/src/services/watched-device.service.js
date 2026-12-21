@@ -121,7 +121,7 @@ async function watchedByMac(macs) {
   if (!wanted.size) return new Map();
   const rows = await getPrisma().device.findMany({
     where: { type: WATCHED_TYPE, macAddress: { not: null } },
-    select: { id: true, name: true, macAddress: true, pingStatus: true, cloudStatus: true, managementMode: true },
+    select: { id: true, name: true, macAddress: true, pingStatus: true, checkStatus: true, cloudStatus: true, managementMode: true },
   });
   const out = new Map();
   for (const d of rows) {

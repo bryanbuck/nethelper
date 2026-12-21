@@ -66,7 +66,7 @@
               <thead>
                 <tr>
                   <th>Period</th>
-                  <th>Answered ping</th>
+                  <th>{{ upLabel }}</th>
                   <th>Outages</th>
                   <th>Time offline</th>
                 </tr>
@@ -74,13 +74,17 @@
               <tbody>
                 <tr v-for="w in windows" :key="w.key">
                   <td>{{ w.label }}</td>
-                  <td data-label="Answered ping" :class="`text-${w.info.color} font-weight-medium`">{{ w.info.text }}</td>
+                  <td :data-label="upLabel" :class="`text-${w.info.color} font-weight-medium`">{{ w.info.text }}</td>
                   <td data-label="Outages">{{ w.data?.knownMs ? w.data.outages : '—' }}</td>
                   <td data-label="Time offline">{{ w.data?.downMs ? durationLabel(w.data.downMs) : '—' }}</td>
                 </tr>
               </tbody>
             </v-table>
-            <p class="text-caption text-medium-emphasis mt-2 mb-0">
+            <p v-if="device.checkStatus" class="text-caption text-medium-emphasis mt-2 mb-0">
+              This device's status comes from a check (marked "Decides status" under Checks): while it decides,
+              availability follows it, and ping is only context. Time with no data is left out, never counted as up.
+            </p>
+            <p v-else class="text-caption text-medium-emphasis mt-2 mb-0">
               From NetHelper's ping checks. Time with no ping data is left out, never counted as up.
             </p>
           </v-card-text>
@@ -295,6 +299,8 @@ onUnmounted(() => {
 const category = computed(() => categoryInfo(props.device.category))
 const meta = computed(() => props.device.metadata || {})
 const lastReply = computed(() => props.device.pingLastSeen || null)
+// A deciding service check (Device.checkStatus) replaces ping as the status source.
+const upLabel = computed(() => (props.device.checkStatus ? 'Up' : 'Answered ping'))
 const connectedTo = computed(() => context.value.connectedTo)
 const poe = computed(() => poeChip(connectedTo.value?.poe))
 const announced = computed(() => announcedAs(connectedTo.value?.lldp))

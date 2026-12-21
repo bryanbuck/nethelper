@@ -183,6 +183,8 @@ class PingMonitorService {
           alertWhenOffline: true,
           alertDelaySeconds: true,
           pingEnabled: true,
+          // Set while a service check decides a watched device's status: ping is context then
+          checkStatus: true,
         },
       });
 
@@ -374,7 +376,7 @@ class PingMonitorService {
    * @param {number} currentFailures - Current consecutive failures count
    * @param {string|null} currentStatus - Current ping status
    * @param {Object} [cloud] - the device row: { managementMode, cloudStatus,
-   *   cloudIntegration: { name }, type, alertWhenOffline, alertDelaySeconds }
+   *   cloudIntegration: { name }, type, alertWhenOffline, alertDelaySeconds, checkStatus }
    * @returns {Promise<string>} the new ping status
    */
   async updateDeviceStatus(deviceId, deviceName, alive, responseTime, currentFailures, currentStatus, cloud = {}) {
@@ -385,6 +387,9 @@ class PingMonitorService {
       // only when the device asks for alerts; its history is recorded either way.
       const watched = !isNetworkGear(cloud);
       const offlineRule = watched ? WATCHED_OFFLINE_RULE : 'device.offline';
+      // A watched device whose status a service check decides: ping is context
+      // only, and its offline alert is the check's (services/checks/device-status.js).
+      const checkDecides = watched && Boolean(cloud.checkStatus);
 
       // Calculate new consecutive failures count
       const newConsecutiveFailures = alive ? 0 : currentFailures + 1;
@@ -431,7 +436,7 @@ class PingMonitorService {
         // Emit WebSocket event for real-time UI updates
         this.emitStatusUpdate(deviceId, deviceName, newStatus, responseTime, cloud, updateData.pingLastSeen);
 
-        if (newStatus === 'online') alertService.clear(offlineRule, { subjectKey: deviceId, deviceId });
+        if (newStatus === 'online' && !checkDecides) alertService.clear(offlineRule, { subjectKey: deviceId, deviceId });
         if (newStatus !== 'warning') this.tellLiveMonitor(deviceId, newStatus === 'online');
       }
       await this.recordPingState(deviceId, deviceName, newStatus, currentStatus !== newStatus, device.pingLastSeen);
@@ -440,7 +445,7 @@ class PingMonitorService {
       // already offline when alerting started still gets an alert. Repeats
       // of an open one are no-ops.
       if (newStatus === 'offline' && watched) {
-        if (cloud.alertWhenOffline) {
+        if (cloud.alertWhenOffline && !checkDecides) {
           alertService.raise(WATCHED_OFFLINE_RULE, {
             subjectKey: deviceId,
             deviceId,

@@ -373,7 +373,7 @@ class DeviceService {
     const rows = await getPrisma().device.findMany({
       where: { ipAddress: device.ipAddress, id: { not: device.id } },
       select: {
-        id: true, name: true, serial: true, managementMode: true, pingStatus: true, cloudStatus: true,
+        id: true, name: true, serial: true, managementMode: true, pingStatus: true, checkStatus: true, cloudStatus: true,
         cloudIntegration: { select: { name: true, provider: true } },
       },
       orderBy: { name: 'asc' },
@@ -1028,7 +1028,7 @@ class DeviceService {
               name: true,
               serial: true,
               type: true,
-              pingStatus: true,
+              pingStatus: true, checkStatus: true,
               cloudStatus: true,
               managementMode: true,
             },

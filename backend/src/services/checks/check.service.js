@@ -15,6 +15,11 @@
  * A check whose status is down raises `check.failed` on every run (repeats
  * are no-ops); a TLS check whose certificate is close to expiry raises
  * `check.cert-expiring`. Both only while alertWhenFailing is on.
+ *
+ * Scope (decided 2026-12-20): a check belongs to a watched device or stands
+ * alone; network gear is refused for now (the model keeps deviceId open for
+ * it). One check per watched device may decide the device's status
+ * (`decidesStatus`, device-status.js).
  */
 
 const net = require('net');
@@ -22,6 +27,8 @@ const { Prisma } = require('@prisma/client');
 const { getPrisma } = require('../../config/database');
 const logger = require('../../utils/logger');
 const alertService = require('../alert.service');
+const { isNetworkGear } = require('../../utils/device-platform');
+const deviceStatus = require('./device-status');
 const { runProbe, statusMatcher, oneLine } = require('./probes');
 const {
   CHECK_TYPES, CHECK_TYPE_IDS, CHECK_STATUSES, CHECK_INTERVALS, DEFAULT_INTERVAL, MAX_TIMEOUT_SECONDS,
@@ -267,6 +274,9 @@ class CheckService {
       if (typeof deviceId !== 'string') throw new CheckError('deviceId must be a device id');
       device = await getPrisma().device.findUnique({ where: { id: deviceId }, select: DEVICE_SELECT }).catch(() => null);
       if (!device) throw new CheckError('That device does not exist');
+      if (isNetworkGear(device)) {
+        throw new CheckError('Checks are for watched devices for now. Attach it to a watched device, or give a host and leave the device empty.');
+      }
       deviceId = device.id;
     }
     const host = normalizeHost(pick('host', ''));
@@ -290,10 +300,19 @@ class CheckService {
     if (alertDelaySeconds !== null && !CHECK_ALERT_DELAYS.includes(alertDelaySeconds)) {
       throw new CheckError(`alertDelaySeconds must be null or one of ${CHECK_ALERT_DELAYS.join(', ')}`);
     }
+    const decidesStatus = bool(pick('decidesStatus', false), 'decidesStatus', false);
+    if (decidesStatus && !deviceId) throw new CheckError('Only a check on a watched device can decide the device\'s status');
+    if (decidesStatus) {
+      const other = await getPrisma().serviceCheck.findFirst({
+        where: { deviceId, decidesStatus: true, ...(current && { id: { not: current.id } }) },
+        select: { name: true },
+      });
+      if (other) throw new CheckError(`The check "${other.name}" already decides this device's status. Turn that off on it first.`, 409);
+    }
 
     return {
       data: {
-        name, type, deviceId, host: host || null, port, params, intervalSeconds, timeoutSeconds, failuresToDown, enabled, alertWhenFailing, alertDelaySeconds,
+        name, type, deviceId, host: host || null, port, params, intervalSeconds, timeoutSeconds, failuresToDown, enabled, alertWhenFailing, alertDelaySeconds, decidesStatus,
       },
       device,
     };
@@ -308,6 +327,7 @@ class CheckService {
       include: INCLUDE,
     });
     logger.info(`Check "${row.name}" (${row.type}) created by ${user?.email || 'unknown'}`);
+    if (row.decidesStatus) await deviceStatus.syncDevice(row.deviceId);
     if (row.enabled) this.schedule(row);
     return toPublic(row);
   }
@@ -333,6 +353,10 @@ class CheckService {
     }
     if (!row.enabled || !row.alertWhenFailing || targetChanged) await this.clearAlerts(row);
     else if (current.deviceId !== row.deviceId) await this.clearAlerts(current);
+    if (current.decidesStatus || row.decidesStatus) {
+      await deviceStatus.syncDevice(current.deviceId);
+      if (row.deviceId !== current.deviceId) await deviceStatus.syncDevice(row.deviceId);
+    }
     if (row.enabled && (patch.status === 'unknown')) this.schedule(row);
     this.queueEmit(row);
     return toPublic(row);
@@ -344,13 +368,15 @@ class CheckService {
     if (!row) throw new CheckError('Check not found', 404);
     await prisma.serviceCheck.delete({ where: { id } });
     await this.clearAlerts(row);
+    if (row.decidesStatus) await deviceStatus.syncDevice(row.deviceId);
     this.emit('checks:removed', { ids: [id] });
     return { id };
   }
 
   /** Run an unsaved check once (the form's Test button). Saves nothing. */
   async test(input) {
-    const { data, device } = await this.normalize(input);
+    // A test decides nothing, so it needn't be the device's only deciding check.
+    const { data, device } = await this.normalize({ ...input, decidesStatus: false });
     const result = await this.probe({ ...data, device });
     return { ...result, target: data.host || device?.ipAddress || null };
   }
@@ -454,6 +480,7 @@ class CheckService {
       logger.info(`Check "${check.name}" ${check.status} -> ${status}: ${message}`);
     }
     await this.reportAlerts(check, row, result);
+    if (row.decidesStatus && row.deviceId) await deviceStatus.syncDevice(row.deviceId, { check: row });
     this.queueEmit(row);
     return row;
   }

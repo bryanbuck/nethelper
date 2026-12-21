@@ -106,9 +106,14 @@ describe('deviceService.getDevices', () => {
       for (const cloudStatus of statuses) {
         for (const managementMode of ['cloud', 'direct']) {
           for (const offlineAckedAt of [null, new Date(0)]) {
-            const r = { pingStatus, cloudStatus, managementMode, offlineAckedAt };
-            const hits = groups.map((g, i) => (sql(g, r) === true ? i : -1)).filter((i) => i >= 0);
-            expect([r, hits]).toEqual([r, [expected(r)]]);
+            // checkStatus: a deciding service check (watched devices), NULL otherwise
+            for (const checkStatus of [null, 'online', 'offline', 'warning']) {
+              const r = {
+                pingStatus, cloudStatus, managementMode, offlineAckedAt, checkStatus,
+              };
+              const hits = groups.map((g, i) => (sql(g, r) === true ? i : -1)).filter((i) => i >= 0);
+              expect([r, hits]).toEqual([r, [expected(r)]]);
+            }
           }
         }
       }

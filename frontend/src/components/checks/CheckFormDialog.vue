@@ -42,10 +42,10 @@
                 v-model="form.deviceId"
                 :items="deviceItems"
                 :loading="devicesLoading"
-                label="Device (optional)"
+                label="Watched device (optional)"
                 variant="outlined"
                 clearable
-                hint="Attach it to a device to see it on that device's page, or leave it standalone (an external site, a public resolver)."
+                hint="Attach it to a watched device to see it on that device's page, or leave it standalone (an external site, a public resolver). Network gear can't have checks for now."
                 persistent-hint
               />
             </v-col>
@@ -54,6 +54,13 @@
                 v-model="useDeviceAddress"
                 :label="selectedDevice?.ipAddress ? `Use the device's address (${selectedDevice.ipAddress}; follows it if it changes)` : 'Use the device\'s address (it has none yet)'"
                 hide-details
+                density="compact"
+              />
+              <v-checkbox
+                v-model="form.decidesStatus"
+                label="Use for the device's status"
+                :hint="`This check alone decides whether ${selectedDevice?.name || 'the device'} reads online, warning (Degraded) or offline, for a device that doesn't answer ping. Ping is still shown as context. One check per device.`"
+                persistent-hint
                 density="compact"
               />
             </v-col>
@@ -206,6 +213,11 @@
                 </template>
               </v-select>
             </v-col>
+            <v-col v-if="form.deviceId && form.decidesStatus && form.alertWhenFailing" cols="12">
+              <div class="text-caption text-medium-emphasis">
+                The device's own offline alert follows this check (when the device has offline alerts on), so this check's alert may be one more than you need.
+              </div>
+            </v-col>
             <v-col cols="12">
               <v-switch v-model="form.enabled" color="primary" label="Run this check" density="compact" hide-details />
             </v-col>
@@ -235,6 +247,7 @@
 import { ref, computed, watch } from 'vue'
 import checksService from '@/services/checks.service'
 import { useDevicesStore } from '@/stores/devices'
+import { isNetworkGear } from '@/models/Device'
 import {
   PARAM_DEFAULTS, HTTP_SCHEMES, DNS_RECORD_TYPES, MAX_TIMEOUT_SECONDS, MAX_FAILURES_TO_DOWN, ALERT_DELAY_OPTIONS,
   checkTypeInfo, checkStatusInfo, typeOptions, intervalOptions, defaultPort, parseUrl, blankCheck, delayToPicker, pickerToDelay
@@ -273,7 +286,9 @@ const rules = {
     || `1 to ${MAX_TIMEOUT_SECONDS} seconds, shorter than the interval`
 }
 
+// Watched devices only for now (decided 2026-12-20); the model stays open for network gear.
 const deviceItems = computed(() => devicesStore.devices
+  .filter((d) => !isNetworkGear(d))
   .map((d) => ({ value: d.id, title: d.ipAddress ? `${d.name} (${d.ipAddress})` : d.name, ipAddress: d.ipAddress }))
   .sort((a, b) => a.title.localeCompare(b.title)))
 const selectedDevice = computed(() => devicesStore.devices.find((d) => d.id === form.value.deviceId) || null)
@@ -351,7 +366,8 @@ function payload() {
     failuresToDown: f.failuresToDown,
     enabled: f.enabled,
     alertWhenFailing: f.alertWhenFailing,
-    alertDelaySeconds: pickerToDelay(delay.value)
+    alertDelaySeconds: pickerToDelay(delay.value),
+    decidesStatus: Boolean(f.deviceId && f.decidesStatus)
   }
 }
 

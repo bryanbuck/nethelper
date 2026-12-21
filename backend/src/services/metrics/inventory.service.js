@@ -72,7 +72,7 @@ async function build(access, cls, { resolveScope } = {}) {
       location: true,
       managementMode: true,
       pingEnabled: true,
-      pingStatus: true,
+      pingStatus: true, checkStatus: true,
       cloudStatus: true,
       cloudIntegration: { select: { provider: true, name: true } },
       deviceGroups: { select: { name: true } },

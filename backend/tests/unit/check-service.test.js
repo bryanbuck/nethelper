@@ -7,6 +7,7 @@ const mockPrisma = {
   serviceCheck: {
     findUnique: jest.fn(),
     findMany: jest.fn(async () => []),
+    findFirst: jest.fn(async () => null),
     create: jest.fn(async ({ data }) => ({ id: 'c-new', ...data, device: null })),
     update: jest.fn(async ({ data }) => ({ id: 'c1', ...data })),
     updateMany: jest.fn(async () => ({ count: 1 })),
@@ -19,6 +20,9 @@ jest.mock('../../src/config/database', () => ({ getPrisma: () => mockPrisma }));
 
 const mockAlerts = { raise: jest.fn(async () => null), clear: jest.fn(async () => null) };
 jest.mock('../../src/services/alert.service', () => mockAlerts);
+
+const mockSyncDevice = jest.fn(async () => null);
+jest.mock('../../src/services/checks/device-status', () => ({ syncDevice: (...args) => mockSyncDevice(...args) }));
 
 const mockProbe = jest.fn();
 jest.mock('../../src/services/checks/probes', () => ({
@@ -116,6 +120,65 @@ describe('normalize', () => {
     const retyped = await service.normalize({ type: 'tls' }, current);
     expect(retyped.data.port).toBe(443);
     expect(retyped.data.params).toEqual(normalizeParams('tls', {}));
+  });
+});
+
+describe('scope and the device status option', () => {
+  test('network gear is refused for now; a watched device is fine', async () => {
+    mockPrisma.device.findUnique.mockResolvedValueOnce({ ...DEVICE, type: 'switch' });
+    await expect(service.normalize({ type: 'tcp', name: 'SSH', deviceId: DEVICE.id, port: 22 }))
+      .rejects.toThrow(/watched devices for now/);
+    mockPrisma.device.findUnique.mockResolvedValueOnce(DEVICE);
+    await expect(service.normalize({ type: 'tcp', name: 'Web', deviceId: DEVICE.id, port: 80 })).resolves.toBeTruthy();
+  });
+
+  test('deciding the status needs a device, and one check per device', async () => {
+    await expect(service.normalize({ type: 'tcp', name: 'Alone', host: '10.0.0.9', port: 80, decidesStatus: true }))
+      .rejects.toThrow(/watched device can decide/);
+    mockPrisma.device.findUnique.mockResolvedValue(DEVICE);
+    mockPrisma.serviceCheck.findFirst.mockResolvedValueOnce({ name: 'Web page' });
+    const refused = service.normalize({ type: 'tcp', name: 'Raw port', deviceId: DEVICE.id, port: 9100, decidesStatus: true });
+    await expect(refused).rejects.toMatchObject({ statusCode: 409, message: expect.stringMatching(/"Web page" already decides/) });
+    // On update, the check itself is not "another" one.
+    const { data } = await service.normalize({ decidesStatus: true }, check({ id: 'c7', deviceId: DEVICE.id, host: null, type: 'tcp', port: 9100 }));
+    expect(data.decidesStatus).toBe(true);
+    expect(mockPrisma.serviceCheck.findFirst).toHaveBeenLastCalledWith(expect.objectContaining({
+      where: { deviceId: DEVICE.id, decidesStatus: true, id: { not: 'c7' } },
+    }));
+    mockPrisma.device.findUnique.mockReset();
+  });
+
+  test('a Test run never trips the one-per-device rule', async () => {
+    mockPrisma.device.findUnique.mockResolvedValueOnce(DEVICE);
+    mockPrisma.serviceCheck.findFirst.mockResolvedValue({ name: 'Other' });
+    mockProbe.mockResolvedValueOnce({ outcome: 'up', latencyMs: 3, message: 'open', data: {} });
+    await expect(service.test({ type: 'tcp', name: 'T', deviceId: DEVICE.id, port: 80, decidesStatus: true })).resolves.toMatchObject({ outcome: 'up' });
+    mockPrisma.serviceCheck.findFirst.mockResolvedValue(null);
+  });
+
+  test('a run of a deciding check hands its result to the device; another check does not', async () => {
+    const deciding = check({ deviceId: DEVICE.id, device: DEVICE, host: null, decidesStatus: true });
+    await service.apply(deciding, { outcome: 'down', latencyMs: null, message: 'refused', data: {} });
+    expect(mockSyncDevice).toHaveBeenCalledWith(DEVICE.id, { check: expect.objectContaining({ id: 'c1', decidesStatus: true }) });
+    mockSyncDevice.mockClear();
+    await service.apply(check({ deviceId: DEVICE.id, device: DEVICE, host: null }), { outcome: 'down', latencyMs: null, message: 'refused', data: {} });
+    expect(mockSyncDevice).not.toHaveBeenCalled();
+  });
+
+  test('turning the option off, deleting or moving a deciding check re-syncs the devices', async () => {
+    mockPrisma.device.findUnique.mockResolvedValue(DEVICE);
+    mockPrisma.serviceCheck.findUnique.mockResolvedValueOnce(check({ deviceId: DEVICE.id, host: null, decidesStatus: true }));
+    await service.update('c1', { decidesStatus: false });
+    expect(mockSyncDevice).toHaveBeenCalledWith(DEVICE.id);
+    mockSyncDevice.mockClear();
+    mockPrisma.serviceCheck.findUnique.mockResolvedValueOnce(check({ deviceId: DEVICE.id, host: null, decidesStatus: true }));
+    await service.remove('c1');
+    expect(mockSyncDevice).toHaveBeenCalledWith(DEVICE.id);
+    mockSyncDevice.mockClear();
+    mockPrisma.serviceCheck.findUnique.mockResolvedValueOnce(check({ deviceId: DEVICE.id, host: 'portal.example.test' }));
+    await service.update('c1', { name: 'Renamed' });
+    expect(mockSyncDevice).not.toHaveBeenCalled();
+    mockPrisma.device.findUnique.mockReset();
   });
 });
 

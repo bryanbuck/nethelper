@@ -8,12 +8,19 @@
  *   answers, maybe not this device (a cloud can keep an offline device's old
  *   IP after another device took it; seen with Central on 2026-10-20).
  *
+ * A watched device whose status a service check decides (`checkStatus`, set
+ * by services/checks/device-status.js) shows that check's status: ping is
+ * then context only.
+ *
  * Mirrored by `effectiveStatus` in frontend/src/models/Device.js.
  */
 
 /** One of the DeviceStatus values. */
 function effectiveStatus(device) {
-  const { pingStatus, cloudStatus, managementMode } = device || {};
+  const {
+    pingStatus, cloudStatus, managementMode, checkStatus,
+  } = device || {};
+  if (checkStatus) return checkStatus;
   if (managementMode === 'cloud') {
     if (pingStatus === 'offline' && cloudStatus === 'online') return 'warning';
     if (pingStatus === 'online' && cloudStatus === 'offline') return 'warning';
@@ -26,6 +33,11 @@ const CLOUD_DOWN_PING_UP = { pingStatus: 'online', managementMode: 'cloud', clou
 
 /** A Prisma `where` matching devices whose effectiveStatus() is `status`. */
 function statusWhere(status) {
+  return { OR: [{ checkStatus: status }, { AND: [{ checkStatus: null }, pingThenCloudWhere(status)] }] };
+}
+
+/** statusWhere() for a device no check decides: ping, then the cloud. */
+function pingThenCloudWhere(status) {
   const byPingThenCloud = [
     { pingStatus: status },
     { AND: [{ pingStatus: null }, { cloudStatus: status }] },

@@ -122,7 +122,7 @@ async function latestStateEventIds(prisma) {
   const rows = await prisma.$queryRaw`
     SELECT DISTINCT ON ("deviceId", split_part("type", '.', 1)) "id"
     FROM "DeviceEvent"
-    WHERE "type" LIKE 'ping.%' OR "type" LIKE 'cloud.%'
+    WHERE "type" LIKE 'ping.%' OR "type" LIKE 'cloud.%' OR "type" LIKE 'check.%'
     ORDER BY "deviceId", split_part("type", '.', 1), "occurredAt" DESC`;
   return rows.map((r) => r.id);
 }

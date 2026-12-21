@@ -26,6 +26,7 @@
             <v-list-item-title>
               {{ check.name }}
               <span class="text-caption text-medium-emphasis">· {{ checkTypeLabel(check.type) }} · {{ targetText(check) }}</span>
+              <v-chip v-if="check.decidesStatus" size="x-small" variant="tonal" color="primary" class="ml-1" title="This check decides the device's status">Decides status</v-chip>
             </v-list-item-title>
             <v-list-item-subtitle>
               {{ check.lastResult || (check.enabled ? 'Waiting for the first run' : 'Turned off') }}

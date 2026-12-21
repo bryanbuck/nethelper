@@ -71,7 +71,7 @@
               v-for="(seg, i) in visible(lane.segments)"
               :key="i"
               class="history-segment"
-              :class="[`state-${seg.state}`, lane.key === 'combined' && 'combined']"
+              :class="[`state-${seg.state}`, (lane.key === 'combined' || lane.key === 'status') && 'combined']"
               :style="span(seg.from, seg.to)"
               @mousemove="showTip($event, segmentLines(lane, seg))"
             />
@@ -165,6 +165,7 @@
         <span class="legend"><i class="swatch state-online" /> Online</span>
         <span class="legend"><i class="swatch state-offline" /> Offline</span>
         <span v-if="hasCombined" class="legend"><i class="swatch state-warning" /> They disagree</span>
+        <span v-if="hasCheckLane" class="legend"><i class="swatch state-warning" /> Check degraded</span>
         <span v-if="hasRemoved" class="legend"><i class="swatch state-removed" /> Removed from the cloud</span>
         <span class="legend"><i class="swatch state-unknown" /> No data</span>
         <template v-if="hasResponseTime">
@@ -236,7 +237,8 @@ const props = defineProps({
 })
 
 // HISTORY_RANGES' `short` labels on a phone, so the toggle fits beside the title.
-const LANE_ICONS = { ping: 'mdi-lan-connect', cloud: 'mdi-cloud-outline', combined: 'mdi-set-center' }
+const LANE_ICONS = { ping: 'mdi-lan-connect', cloud: 'mdi-cloud-outline', combined: 'mdi-set-center', check: 'mdi-heart-pulse', status: 'mdi-set-center' }
+const CHECK_STATE_LABELS = { online: 'Up (online)', warning: 'Degraded (warning)', offline: 'Down (offline)' }
 const STATE_LABELS = {
   online: 'Online', offline: 'Offline', warning: 'Warning', maintenance: 'Maintenance', removed: 'Not in this cloud any more', unknown: 'No data'
 }
@@ -322,7 +324,7 @@ const reloadSoon = () => {
   reloadTimer = setTimeout(load, 2000)
 }
 const onDeviceEvent = (e) => {
-  if (e?.deviceId === props.device.id && /^(ping|cloud)\.|^device\.restarted$/.test(e.type)) reloadSoon()
+  if (e?.deviceId === props.device.id && /^(ping|cloud|check)\.|^device\.restarted$/.test(e.type)) reloadSoon()
 }
 const onBackup = (e) => {
   if (e?.deviceId === props.device.id) reloadSoon()
@@ -529,6 +531,7 @@ const span = (from, to) => {
 }
 
 const hasCombined = computed(() => history.value?.lanes.some((l) => l.key === 'combined'))
+const hasCheckLane = computed(() => history.value?.lanes.some((l) => l.key === 'check'))
 const cloudLane = computed(() => history.value?.lanes.find((l) => l.key === 'cloud'))
 const hasRemoved = computed(() => Boolean(cloudLane.value?.segments.some((s) => s.state === 'removed')))
 const laneLabel = (lane) => (lane.key === 'combined' ? 'Both agree?' : lane.label)
@@ -545,6 +548,15 @@ const segmentLines = (lane, seg) => {
     if (seg.reason === 'cloud-only') return [`${cloud} sees it, ping doesn't`, when, 'Up, but NetHelper can\'t reach it.']
     if (seg.state === 'unknown') return ['No data', when]
     return [seg.state === 'online' ? 'Both see it online' : 'Both see it offline', when]
+  }
+  // A watched device's deciding service check, and the status it gave (else ping's)
+  if (lane.key === 'check') {
+    if (seg.state === 'unknown') return ['No check deciding the status (ping decides)', when]
+    return [`${lane.label}: ${CHECK_STATE_LABELS[seg.state] || seg.state}`, when]
+  }
+  if (lane.key === 'status') {
+    if (seg.state === 'unknown') return ['Status: No data', when]
+    return [`Status: ${STATE_LABELS[seg.state] || seg.state}`, when, seg.source === 'check' ? 'From the check' : 'From ping']
   }
   return [`${lane.label}: ${STATE_LABELS[seg.state] || seg.state}`, when]
 }
@@ -629,6 +641,8 @@ const totals = computed(() => {
   const ping = history.value.lanes.find((l) => l.key === 'ping')
   const combined = history.value.lanes.find((l) => l.key === 'combined')
   out.push({ label: 'No ping reply', value: human(sum(ping, (s) => s.state === 'offline')), color: 'error' })
+  const check = history.value.lanes.find((l) => l.key === 'check')
+  if (check) out.push({ label: 'Check down', value: human(sum(check, (s) => s.state === 'offline')), color: 'error' })
   if (combined) {
     const cloud = cloudLane.value?.label || 'cloud'
     out.push({ label: `Ping only (${cloud} offline)`, value: human(sum(combined, (s) => s.reason === 'ping-only')), color: 'warning' })
