@@ -16,6 +16,20 @@ class SystemService {
   }
 
   /**
+   * Hourly trend (admins) of one cloud integration's API calls (kind cloud,
+   * key = integration id or 'env') or one recurring job's runs (kind job,
+   * key = job name); range 24h | 7d | 30d | 90d.
+   */
+  async getHistory({ kind, key, range }) {
+    try {
+      const response = await api.get('/system/history', { params: { kind, key, range } })
+      return response.data.data
+    } catch (error) {
+      throw handleApiError(error, 'loading the trend')
+    }
+  }
+
+  /**
    * The server's last update check (admins): { enabled, current, latest:
    * { version, url, publishedAt } | null, updateAvailable, checkedAt, error }.
    */

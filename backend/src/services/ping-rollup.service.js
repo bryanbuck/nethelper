@@ -13,13 +13,10 @@
  * In memory, single instance, like the ping monitor itself.
  */
 const { getPrisma } = require('../config/database');
-const logger = require('../utils/logger');
+const { HourlyTallies, hourOf, HOUR_MS, DAY_MS } = require('../utils/hourly-tallies');
 
-const HOUR_MS = 3600 * 1000;
-const DAY_MS = 24 * HOUR_MS;
 const FLUSH_MS = 10 * 60 * 1000;
-// Rows per INSERT, and per DELETE in prune().
-const WRITE_CHUNK = 2000;
+// Rows per DELETE in prune().
 const PRUNE_BATCH = 10000;
 const PRUNE_MAX_BATCHES = 500;
 // A tally the database kept refusing is dropped once its hour is this old,
@@ -40,8 +37,6 @@ const retentionDays = () => {
   const n = Number(process.env.PING_HISTORY_RETENTION_DAYS);
   return Number.isInteger(n) && n > 0 ? n : DEFAULT_RETENTION_DAYS;
 };
-
-const hourOf = (at) => Math.floor(new Date(at).getTime() / HOUR_MS) * HOUR_MS;
 
 const emptyTally = (deviceId, hour) => ({
   deviceId, hour, checks: 0, answered: 0, offline: 0, rttMin: null, rttMax: null, rttSum: 0, rttCount: 0,
@@ -105,13 +100,16 @@ function checkTimeZone(tz) {
   return tz;
 }
 
-class PingRollupService {
+class PingRollupService extends HourlyTallies {
   constructor() {
-    this.tallies = new Map(); // `${deviceId}|${hour}` -> tally
-    this.timer = null;
-    this.flushing = null;
-    this.lastFlush = null;
+    super({ name: 'Ping history', flushMs: FLUSH_MS, keepUnwrittenMs: KEEP_UNWRITTEN_MS });
   }
+
+  // eslint-disable-next-line class-methods-use-this
+  keyOf(t) { return `${t.deviceId}|${t.hour}`; }
+
+  // eslint-disable-next-line class-methods-use-this
+  addInto(a, b) { return addInto(a, b); }
 
   /**
    * One check of one device by the ping monitor.
@@ -121,12 +119,7 @@ class PingRollupService {
    */
   record(deviceId, { alive, time = null, offline = false }, at = new Date()) {
     const hour = hourOf(at);
-    const key = `${deviceId}|${hour}`;
-    let tally = this.tallies.get(key);
-    if (!tally) {
-      tally = emptyTally(deviceId, hour);
-      this.tallies.set(key, tally);
-    }
+    const tally = this.tally(`${deviceId}|${hour}`, () => emptyTally(deviceId, hour));
     tally.checks += 1;
     if (alive) {
       tally.answered += 1;
@@ -144,7 +137,7 @@ class PingRollupService {
 
   /** Unwritten tallies of one device (the History tab's newest hour). */
   pendingFor(deviceId) {
-    return [...this.tallies.values()].filter((t) => t.deviceId === deviceId);
+    return this.pending((t) => t.deviceId === deviceId);
   }
 
   /** Devices merged into `targetId`: their unwritten tallies go with them. */
@@ -160,52 +153,7 @@ class PingRollupService {
     }
   }
 
-  /** Put tallies back (a failed write), adding to any newer ones for the same hour. */
-  restore(tallies, now = Date.now()) {
-    let dropped = 0;
-    for (const t of tallies) {
-      if (now - t.hour > KEEP_UNWRITTEN_MS) {
-        dropped += 1;
-        continue;
-      }
-      const key = `${t.deviceId}|${t.hour}`;
-      const current = this.tallies.get(key);
-      if (current) addInto(current, t);
-      else this.tallies.set(key, { ...t });
-    }
-    if (dropped) logger.warn(`Ping history: dropped ${dropped} hourly tally(ies) the database would not take for ${KEEP_UNWRITTEN_MS / HOUR_MS} hours`);
-  }
-
-  /**
-   * Write every tally, adding to rows already there. Rows of devices deleted
-   * since the check are skipped. A failed write keeps the tallies for the
-   * next flush. Never throws; concurrent calls share one write.
-   */
-  flush() {
-    if (this.flushing) return this.flushing;
-    this.flushing = (async () => {
-      const taken = [...this.tallies.values()];
-      this.tallies = new Map();
-      if (!taken.length) return { written: 0 };
-      let written = 0;
-      for (let i = 0; i < taken.length; i += WRITE_CHUNK) {
-        const chunk = taken.slice(i, i + WRITE_CHUNK);
-        try {
-          written += await this.write(chunk);
-        } catch (error) {
-          logger.warn(`Ping history: could not write ${chunk.length} hourly tally(ies): ${error.message}`);
-          this.restore(chunk);
-        }
-      }
-      this.lastFlush = { at: new Date().toISOString(), tallies: taken.length, written };
-      logger.debug(`Ping history: wrote ${written} hourly row(s)`);
-      return { written };
-    })().finally(() => {
-      this.flushing = null;
-    });
-    return this.flushing;
-  }
-
+  /** Rows of devices deleted since the check are skipped. */
   async write(tallies) {
     const prisma = getPrisma();
     const col = (fn) => tallies.map(fn);
@@ -233,21 +181,6 @@ class PingRollupService {
         "rttMax" = GREATEST("DevicePingHour"."rttMax", EXCLUDED."rttMax"),
         "rttSum" = "DevicePingHour"."rttSum" + EXCLUDED."rttSum",
         "rttCount" = "DevicePingHour"."rttCount" + EXCLUDED."rttCount"`;
-  }
-
-  start() {
-    clearInterval(this.timer);
-    this.timer = setInterval(() => this.flush(), FLUSH_MS);
-    this.timer.unref?.();
-  }
-
-  /** Stop the timer and write what is left (shutdown). */
-  async stop() {
-    clearInterval(this.timer);
-    this.timer = null;
-    // A write already running took its tallies before the newest checks.
-    if (this.flushing) await this.flushing;
-    await this.flush();
   }
 
   /**

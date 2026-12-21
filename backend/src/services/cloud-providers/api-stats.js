@@ -80,6 +80,16 @@ class CloudApiStats {
   constructor({ now = () => Date.now() } = {}) {
     this.now = now;
     this.entries = new Map();
+    this.listeners = [];
+  }
+
+  /**
+   * Hear every recorded call (the hourly rollups, system-rollup.service.js).
+   * A listener's error never reaches the caller. Returns the unsubscribe.
+   */
+  onRecord(fn) {
+    this.listeners.push(fn);
+    return () => { this.listeners = this.listeners.filter((l) => l !== fn); };
   }
 
   entry(integration) {
@@ -141,6 +151,12 @@ class CloudApiStats {
 
     const quota = parseQuota(headers, now);
     if (quota) entry.quota = quota;
+
+    for (const listener of this.listeners) {
+      try {
+        listener({ integrationId: entry.integrationId, name: entry.name, provider: entry.provider, outcome, durationMs, at: now });
+      } catch { /* a listener never breaks the call */ }
+    }
   }
 
   forget(integrationId) {

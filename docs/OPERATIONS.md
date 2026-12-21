@@ -253,7 +253,7 @@ Once a minute NetHelper checks itself and raises ordinary alerts (the bell, the 
 
 Notifications for these alerts, and for **Application backup overdue**, bypass the job queue, so they still go out while Redis is down.
 
-A scheduled run that would start while the previous run of the same job is still going is skipped, not run beside it. **System Status → Scheduled work** shows each job's last run against its interval, runs in the last 24 hours, and how many were skipped. The history is kept in memory and starts over when the server restarts, so "stopped" is counted from the restart.
+A scheduled run that would start while the previous run of the same job is still going is skipped, not run beside it. **System Status → Scheduled work** shows each job's last run against its interval, runs in the last 24 hours, and how many were skipped. That view is kept in memory and starts over when the server restarts, so "stopped" is counted from the restart. Each job's chart button shows its hourly totals over up to 90 days (run time against the interval, failures, skipped runs), kept in the database for `SYSTEM_HISTORY_RETENTION_DAYS`; the Cloud integrations card has the same for each integration's API calls.
 
 ## Health probes
 

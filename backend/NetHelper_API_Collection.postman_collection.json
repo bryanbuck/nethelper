@@ -4343,6 +4343,24 @@
           "response": []
         },
         {
+          "name": "GET /system/history",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/system/history",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "system",
+                "history"
+              ]
+            }
+          },
+          "response": []
+        },
+        {
           "name": "GET /system/update",
           "request": {
             "method": "GET",

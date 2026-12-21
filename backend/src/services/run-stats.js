@@ -25,6 +25,25 @@ class RunStats {
     this.now = now;
     this.startedAt = now();
     this.jobs = new Map();
+    this.listeners = [];
+  }
+
+  /**
+   * Hear every finished or skipped run (the hourly rollups,
+   * system-rollup.service.js): `{ name, label, intervalMs, at, record }` or
+   * `{ ..., skipped: true }`. A listener's error never reaches the job.
+   */
+  onRun(fn) {
+    this.listeners.push(fn);
+    return () => { this.listeners = this.listeners.filter((l) => l !== fn); };
+  }
+
+  notify(job, extra) {
+    for (const listener of this.listeners) {
+      try {
+        listener({ name: job.name, label: job.label, intervalMs: job.intervalMs, at: this.now(), ...extra });
+      } catch { /* a listener never breaks the job */ }
+    }
   }
 
   job(name) {
@@ -95,6 +114,7 @@ class RunStats {
     };
     job.history.add(record, now);
     job.lastFinishedAt = now;
+    this.notify(job, { record });
     return record;
   }
 
@@ -119,6 +139,7 @@ class RunStats {
     if (job.running && !manual) {
       job.skipped += 1;
       job.lastSkippedAt = this.now();
+      this.notify(job, { skipped: true });
       return { skipped: true, reason: `the previous ${job.label} run (started ${new Date(job.running.startedAt).toISOString()}) is still going` };
     }
     const run = { startedAt: this.now(), manual };

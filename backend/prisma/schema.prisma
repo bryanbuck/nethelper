@@ -319,6 +319,31 @@ model DevicePingHour {
   @@index([hour])
 }
 
+// Hourly rollups of NetHelper's own work (system-rollup.service.js): cloud API
+// calls per integration and recurring job runs per job, so System Status can
+// show trends past the hour it keeps in memory. Pruned after
+// SYSTEM_HISTORY_RETENTION_DAYS. No relation: an integration's or schedule's
+// history outlives it until the prune.
+model SystemHour {
+  kind       String // cloud | job
+  key        String // integration id ('env': the env-var Central fallback) or job name
+  hour       DateTime // start of the hour (UTC)
+  label      String? // the integration's or job's name when last written
+  count      Int      @default(0) // calls / runs
+  ok         Int      @default(0) // successful calls / runs
+  failed     Int      @default(0) // failed calls (errors) / runs that threw
+  limited    Int      @default(0) // rate-limited calls / skipped runs (the last one still going)
+  overruns   Int      @default(0) // scheduled runs longer than the interval
+  msMin      Int?
+  msMax      Int?
+  msSum      BigInt   @default(0)
+  msCount    Int      @default(0)
+  intervalMs Int? // the job's interval when last written
+
+  @@id([kind, key, hour])
+  @@index([hour])
+}
+
 // A condition raised by one of the built-in rules (constants/alert-rules.js,
 // services/alert.service.js). dedupKey names the rule and its subject.
 // openKey holds the dedupKey while the alert is unresolved and NULL after, so

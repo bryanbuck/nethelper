@@ -1,11 +1,26 @@
 const systemStatusService = require('../services/system-status.service');
 const updateCheckService = require('../services/update-check.service');
+const systemRollup = require('../services/system-rollup.service');
 
 class SystemController {
   async status(req, res, next) {
     try {
       res.json({ success: true, data: await systemStatusService.snapshot() });
     } catch (error) {
+      next(error);
+    }
+  }
+
+  /** Hourly trend of one cloud integration's API calls or one job's runs (system-rollup.service.js). */
+  async history(req, res, next) {
+    try {
+      const { kind, key, range } = req.query;
+      res.json({ success: true, data: await systemRollup.history({ kind, key, range }) });
+    } catch (error) {
+      if (error instanceof systemRollup.SystemRollupError) {
+        res.status(400).json({ success: false, error: error.message });
+        return;
+      }
       next(error);
     }
   }
