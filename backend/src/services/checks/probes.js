@@ -178,6 +178,9 @@ async function tlsCert({ host, port, params, timeoutMs, allowLocal }) {
   let session;
   try {
     session = await new Promise((resolve, reject) => {
+      // Validation off by design (CodeQL alert #22, dismissed): this only reads the
+      // peer certificate and closes without sending data, so it can report an
+      // untrusted one; trust is judged below from socket.authorized.
       const socket = tls.connect({
         host: address, port, servername: name || undefined, rejectUnauthorized: false,
       });
