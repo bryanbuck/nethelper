@@ -100,6 +100,7 @@ const schema = Joi.object({
   // can't see the server's own subnets, so a scan must name them.
   HOST_NETWORK: Joi.boolean().default(true),
   AUDIT_TOOL_CALL_RETENTION_DAYS: Joi.number().integer().min(1).default(90),
+  CHECK_EVENT_RETENTION_DAYS: Joi.number().integer().min(1).default(90),
   // A database query at least this long (ms) counts as slow on System Status.
   SLOW_QUERY_MS: Joi.number().integer().min(1).default(500),
   // System Status page sample interval (milliseconds; the last hour is kept in memory).
@@ -157,6 +158,12 @@ const schema = Joi.object({
   PORT_CLIENT_CONCURRENCY: Joi.number().integer().min(1).max(32).default(4),
   PORT_CLIENT_MISS_LIMIT: Joi.number().integer().min(1).max(10).default(2),
   PORT_CLIENT_RETENTION_DAYS: Joi.number().integer().min(1).default(30),
+
+  // Service checks (services/checks/): how often the sweep looks for due
+  // checks (ms) and how many checks run at once.
+  CHECKS_ENABLED: Joi.string().valid('true', 'false').default('true'),
+  CHECK_SWEEP_INTERVAL: Joi.number().integer().min(5000).max(60000).default(15000),
+  CHECK_CONCURRENCY: Joi.number().integer().min(1).max(64).default(10),
 });
 
 function secretProblems(env) {

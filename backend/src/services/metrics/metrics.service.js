@@ -67,7 +67,7 @@ async function deviceSection(prisma, { scope }) {
       location: true,
       managementMode: true,
       pingEnabled: true,
-      pingStatus: true,
+      pingStatus: true, checkStatus: true,
       pingResponseTime: true,
       pingLastSeen: true,
       cloudStatus: true,

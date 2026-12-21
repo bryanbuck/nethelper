@@ -348,6 +348,11 @@ class DeviceMergeService {
       // Hourly ping rows fold into the target's row for the same hour.
       await mergePingHours(tx, ids, targetId);
       await tx.cloudAlarm.updateMany({ where: { deviceId: { in: ids } }, data: { deviceId: targetId } });
+      // Service checks follow their device (a check on the device's address now uses the kept row's).
+      // One check per device decides its status: the kept row's, so a source's stops deciding.
+      await tx.serviceCheck.updateMany({ where: { deviceId: { in: ids }, decidesStatus: true }, data: { decidesStatus: false } });
+      await tx.serviceCheck.updateMany({ where: { deviceId: { in: ids } }, data: { deviceId: targetId } });
+      await tx.checkEvent.updateMany({ where: { deviceId: { in: ids } }, data: { deviceId: targetId } });
       await alertService.mergeDevices(tx, ids, targetId);
       await tx.execution.updateMany({ where: { deviceId: { in: ids } }, data: { deviceId: targetId } });
       // deviceSerial and file paths stay: they say where each backup's files
@@ -386,6 +391,8 @@ class DeviceMergeService {
     alertService.emitUpdated([]).catch(() => {});
     // Unwritten hourly ping tallies of the sources go to the target.
     pingRollup.moveDevices(ids, targetId);
+    // Its status may now come from a check (or no longer).
+    await require('./checks/device-status').syncDevice(targetId); // eslint-disable-line global-require
 
     // The target may have gained an IP, credential, or always-on monitoring.
     try {

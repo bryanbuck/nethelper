@@ -12,7 +12,7 @@ const mockPingRollup = { hours: jest.fn(async () => []) };
 jest.mock('../../src/services/ping-rollup.service', () => mockPingRollup);
 
 const {
-  getHistory, resolveWindow, buildSegments, combineSegments, availability,
+  getHistory, resolveWindow, buildSegments, combineSegments, overlaySegments, availability, availabilityOf,
 } = require('../../src/services/device-history.service');
 
 const t = (hhmm) => new Date(`2026-10-22T${hhmm}:00Z`);
@@ -157,5 +157,56 @@ describe('getHistory', () => {
     expect(history.lanes.map((l) => l.key)).toEqual(['ping', 'cloud', 'combined']);
     expect(history.lanes[1]).toMatchObject({ label: 'Lab Central', provider: 'aruba_central' });
     expect(history.lanes[1].segments.at(-1)).toMatchObject({ from: t('06:00'), state: 'removed' });
+  });
+});
+
+describe('a service check that decides the status', () => {
+  const seg = (a, b, state) => ({ from: t(a), to: t(b), state });
+
+  test('overlaySegments: the check where it knows, ping elsewhere', () => {
+    const check = [seg('00:00', '04:00', 'unknown'), seg('04:00', '08:00', 'online'), seg('08:00', '10:00', 'offline'), seg('10:00', '12:00', 'unknown')];
+    const ping = [seg('00:00', '06:00', 'online'), seg('06:00', '12:00', 'offline')];
+    expect(overlaySegments(check, ping, from, to)).toEqual([
+      { ...seg('00:00', '04:00', 'online'), source: 'ping' },
+      { ...seg('04:00', '08:00', 'online'), source: 'check' },
+      { ...seg('08:00', '10:00', 'offline'), source: 'check' },
+      { ...seg('10:00', '12:00', 'offline'), source: 'ping' },
+    ]);
+  });
+
+  test('degraded (warning) counts as up in availability', () => {
+    expect(availabilityOf([seg('00:00', '06:00', 'warning'), seg('06:00', '12:00', 'offline')])).toMatchObject({ uptimePct: 50, outages: 1 });
+  });
+
+  const byPrefix = (events) => async ({ where }) => events.filter((e) => e.type.startsWith(where.type.startsWith)
+    && (!where.deviceId?.in || where.deviceId.in.includes(e.deviceId))
+    && (!where.occurredAt?.gte || e.occurredAt >= where.occurredAt.gte));
+  const EVENTS = [
+    { deviceId: 'd1', type: 'ping.offline', occurredAt: t('01:00'), data: {} },
+    { deviceId: 'd1', type: 'check.online', occurredAt: t('02:00'), data: { checkId: 'c1', checkName: 'RTSP' } },
+  ];
+
+  test('getHistory adds the check lane and a Status lane; its availability follows the Status', async () => {
+    mockPrisma.device.findUnique.mockResolvedValue({ id: 'd1', managementMode: 'direct', cloudIntegrationId: null });
+    mockPrisma.deviceEvent.findFirst.mockResolvedValue(null);
+    mockPrisma.deviceEvent.findMany.mockImplementation(byPrefix(EVENTS));
+    mockPrisma.configBackup.findMany.mockResolvedValue([]);
+    mockPrisma.configBackup.findFirst.mockResolvedValue(null);
+    const history = await getHistory('d1', { from: from.toISOString(), to: to.toISOString() });
+    expect(history.lanes.map((l) => l.key)).toEqual(['ping', 'check', 'status']);
+    expect(history.lanes[1].label).toBe('Check: RTSP');
+    expect(history.lanes[2].segments.map((x) => [x.state, x.source])).toEqual([['unknown', 'ping'], ['offline', 'ping'], ['online', 'check']]);
+    // 1 h offline (ping), then 10 h online (the check), of 11 known hours
+    expect(history.availability).toMatchObject({ uptimePct: 90.9, outages: 1 });
+  });
+
+  test('availability() follows the check for devices that have one, ping for the rest', async () => {
+    const now = t('12:00');
+    mockPrisma.deviceEvent.findMany.mockImplementation(async ({ where, distinct }) => (distinct ? [] : byPrefix([
+      ...EVENTS, { deviceId: 'd2', type: 'ping.offline', occurredAt: t('01:00') },
+    ])({ where })));
+    const out = await availability(['d1', 'd2'], ['24h'], now);
+    expect(out.get('d1')['24h']).toMatchObject({ outages: 1, downMs: 3600 * 1000 });
+    expect(out.get('d2')['24h']).toMatchObject({ uptimePct: 0, downMs: 11 * 3600 * 1000 });
   });
 });

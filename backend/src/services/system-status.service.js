@@ -500,6 +500,7 @@ class SystemStatusService {
       // Recurring background work: last run against its interval, skipped runs.
       jobs: require('./run-stats').stats(),
       deviceSessions: require('../utils/device-gate').stats(),
+      checks: require('./checks/check.service').stats(),
     };
   }
 

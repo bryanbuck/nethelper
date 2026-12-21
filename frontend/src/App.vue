@@ -61,6 +61,11 @@ const allNavigationItems = [
     to: '/map'
   },
   {
+    title: 'Checks',
+    icon: 'mdi-heart-pulse',
+    to: '/checks'
+  },
+  {
     title: 'Activity',
     icon: 'mdi-timeline-clock-outline',
     to: '/activity'

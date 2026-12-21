@@ -210,14 +210,20 @@ model Device {
   // watched device is always pinged.
   pingEnabled Boolean @default(true)
 
+  // A watched device's status from its deciding service check (ServiceCheck
+  // decidesStatus; services/checks/device-status.js): up = online, degraded =
+  // warning, down = offline. null = no check decides it (or not yet known):
+  // ping does. effectiveStatus() reads it first; ping stays as context.
+  checkStatus DeviceStatus?
+
   // Always-on live state watch (services/live/state-monitor.service.js):
   // port link/PoE changes become DeviceEvent rows. Read-only, so it is allowed
   // on cloud-managed devices too when they have an IP and a device credential.
-  liveMonitoring Boolean @default(false)
+  liveMonitoring  Boolean @default(false)
   // Port Identity only: also read a cloud-managed switch's own tables (MAC,
   // ARP, DHCP snooping) over SSH with its device credential. Off by default:
   // a cloud-managed device is otherwise never SSHed.
-  sshClientReads Boolean @default(false)
+  sshClientReads  Boolean @default(false)
   // Config backup only: read a cloud-managed switch's running-config over SSH
   // with its device credential (e.g. an AOS-S under Central, whose cloud
   // config endpoint is unverified). Off by default; read-only.
@@ -259,6 +265,8 @@ model Device {
   portRevisions   PortNoteRevision[]
   portClients     PortClient[]
   portReadStates  PortReadState[]
+  serviceChecks   ServiceCheck[]
+  checkEvents     CheckEvent[]
 
   @@index([apiCredentialId])
   @@index([cloudIntegrationId])
@@ -1100,4 +1108,62 @@ model PortReadState {
   updatedAt     DateTime  @updatedAt
 
   @@unique([deviceId, source])
+}
+
+// A service check (constants/checks.js, services/checks/): a user-defined test
+// that a destination answers (TCP port, web page, TLS certificate, DNS, a
+// service greeting, NTP), run from the NetHelper server. Belongs to a device
+// or stands alone; host null = the device's address. Status changes only after
+// failuresToDown failures in a row. Creator kept as a plain column: nothing to
+// hand over on user delete (not in OWNED_MODELS).
+model ServiceCheck {
+  id                String       @id @default(uuid())
+  name              String
+  type              String // tcp | http | tls | dns | banner | ntp
+  device            Device?      @relation(fields: [deviceId], references: [id], onDelete: SetNull)
+  deviceId          String?
+  host              String? // null = the device's address
+  port              Int?
+  params            Json         @default("{}")
+  intervalSeconds   Int          @default(60)
+  timeoutSeconds    Int          @default(10)
+  failuresToDown    Int          @default(2)
+  enabled           Boolean      @default(true)
+  alertWhenFailing  Boolean      @default(true)
+  alertDelaySeconds Int? // null = the check.failed rule's settle time
+  decidesStatus     Boolean      @default(false) // decides its watched device's status (one per device)
+  status            String       @default("unknown") // up | degraded | down | unknown | paused
+  failures          Int          @default(0) // consecutive failed runs
+  lastCheckedAt     DateTime?
+  lastChangedAt     DateTime?
+  lastLatencyMs     Int?
+  lastResult        String? // one line: "HTTP 502", "NXDOMAIN from 10.0.0.53"
+  lastData          Json?
+  createdById       String?
+  createdAt         DateTime     @default(now())
+  updatedAt         DateTime     @updatedAt
+  events            CheckEvent[]
+
+  @@index([deviceId])
+  @@index([status])
+}
+
+// A check's status change (the first run's too, with previous null). Pruned
+// after CHECK_EVENT_RETENTION_DAYS by housekeeping. deviceId is the check's
+// device at the time (re-pointed on merge, kept when the check is detached).
+model CheckEvent {
+  id         String       @id @default(uuid())
+  check      ServiceCheck @relation(fields: [checkId], references: [id], onDelete: Cascade)
+  checkId    String
+  device     Device?      @relation(fields: [deviceId], references: [id], onDelete: SetNull)
+  deviceId   String?
+  status     String
+  previous   String?
+  message    String?
+  latencyMs  Int?
+  occurredAt DateTime     @default(now())
+
+  @@index([checkId, occurredAt])
+  @@index([deviceId, occurredAt])
+  @@index([occurredAt])
 }

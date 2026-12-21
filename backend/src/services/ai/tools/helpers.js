@@ -40,7 +40,7 @@ const DEVICE_SELECT = {
   location: true,
   managementMode: true,
   firmwareVersion: true,
-  pingStatus: true,
+  pingStatus: true, checkStatus: true,
   cloudStatus: true,
   lastSeen: true,
   offlineAckedAt: true,

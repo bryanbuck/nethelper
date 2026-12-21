@@ -122,7 +122,9 @@ export const DeviceStatusInfo = {
  * backend/src/utils/device-status.js.
  */
 export function effectiveStatus(device) {
-  const { pingStatus, cloudStatus, managementMode } = device || {}
+  const { pingStatus, cloudStatus, managementMode, checkStatus } = device || {}
+  // A watched device's deciding service check wins; ping is then context only.
+  if (checkStatus) return checkStatus
   if (managementMode === 'cloud') {
     if (pingStatus === 'offline' && cloudStatus === 'online') return DeviceStatus.WARNING
     if (pingStatus === 'online' && cloudStatus === 'offline') return DeviceStatus.WARNING

@@ -102,7 +102,7 @@ defineTool({
         },
         select: {
           id: true, name: true, type: true, category: true, macAddress: true, ipAddress: true,
-          pingStatus: true, cloudStatus: true, managementMode: true, cloudIntegrationId: true, cloudIntegration: { select: { name: true } },
+          pingStatus: true, checkStatus: true, cloudStatus: true, managementMode: true, cloudIntegrationId: true, cloudIntegration: { select: { name: true } },
         },
         take: 10,
       }),

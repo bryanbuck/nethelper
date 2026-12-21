@@ -17,6 +17,8 @@ export const ALERT_STATUSES = [
 export const ALERT_RULE_LABELS = {
   'device.offline': 'Offline (ping)',
   'device.watched-offline': 'Watched device offline',
+  'check.failed': 'Service check failing',
+  'check.cert-expiring': 'Certificate expiring',
   'ping.sweep-overrun': 'Ping sweeps running long',
   'ping.capacity': 'Ping monitor near capacity',
   'job.overrun': 'Scheduled work running long',

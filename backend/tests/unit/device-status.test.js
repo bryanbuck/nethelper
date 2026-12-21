@@ -44,6 +44,14 @@ describe('effectiveStatus', () => {
     expect(effectiveStatus(cloud({ pingStatus: null, cloudStatus: 'offline' }))).toBe('offline');
     expect(effectiveStatus({})).toBe('offline');
   });
+
+  test('a deciding service check wins over ping (ping is context only)', () => {
+    const watched = { managementMode: 'direct', pingStatus: 'offline', cloudStatus: null };
+    expect(effectiveStatus({ ...watched, checkStatus: 'online' })).toBe('online');
+    expect(effectiveStatus({ ...watched, pingStatus: 'online', checkStatus: 'offline' })).toBe('offline');
+    expect(effectiveStatus({ ...watched, checkStatus: 'warning' })).toBe('warning');
+    expect(effectiveStatus({ ...watched, checkStatus: null })).toBe('offline');
+  });
 });
 
 describe('statusWhere matches effectiveStatus', () => {
@@ -57,7 +65,9 @@ describe('statusWhere matches effectiveStatus', () => {
   const rows = [];
   for (const pingStatus of [null, 'online', 'warning', 'offline']) {
     for (const cloudStatus of ['online', 'offline', 'warning']) {
-      for (const managementMode of ['cloud', 'direct']) rows.push({ pingStatus, cloudStatus, managementMode });
+      for (const managementMode of ['cloud', 'direct']) {
+        for (const checkStatus of [null, 'online', 'warning', 'offline']) rows.push({ pingStatus, cloudStatus, managementMode, checkStatus });
+      }
     }
   }
 
@@ -125,6 +135,18 @@ describe('ping monitor', () => {
     expect(mockPrisma.deviceEvent.create).toHaveBeenCalledWith({ data: expect.objectContaining({
       deviceId: 'd2', type: 'ping.offline', source: 'ping', data: { previous: 'online', lastReply },
     }) });
+  });
+
+  test('a watched device whose status a check decides: ping is recorded, its offline alert left to the check', async () => {
+    const watched = { type: 'endpoint', managementMode: 'direct', alertWhenOffline: true, checkStatus: 'online' };
+    await pingMonitor.updateDeviceStatus('d3', 'Camera', false, null, 2, 'warning', watched);
+    expect(alertService.raise).not.toHaveBeenCalled();
+    expect(mockPrisma.deviceEvent.create).toHaveBeenCalledWith({ data: expect.objectContaining({ deviceId: 'd3', type: 'ping.offline' }) });
+    await pingMonitor.updateDeviceStatus('d3', 'Camera', true, 3, 0, 'offline', watched);
+    expect(alertService.clear).not.toHaveBeenCalled();
+    // Without a deciding check, ping raises it as before.
+    await pingMonitor.updateDeviceStatus('d3', 'Camera', false, null, 2, 'warning', { ...watched, checkStatus: null });
+    expect(alertService.raise).toHaveBeenCalledWith('device.watched-offline', expect.anything(), expect.anything());
   });
 
   test('a blip (warning) records nothing, and a repeat of the last recorded state records nothing', async () => {

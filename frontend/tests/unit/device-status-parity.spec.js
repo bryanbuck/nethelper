@@ -7,12 +7,14 @@ const require = createRequire(import.meta.url)
 const backend = require('../../../backend/src/utils/device-status.js')
 
 describe('effectiveStatus mirrors backend utils/device-status', () => {
-  test('every ping/cloud/mode combination', () => {
+  test('every ping/cloud/mode/check combination', () => {
     for (const pingStatus of [null, 'online', 'warning', 'offline']) {
       for (const cloudStatus of [null, 'online', 'warning', 'offline']) {
         for (const managementMode of ['cloud', 'direct']) {
-          const device = { pingStatus, cloudStatus, managementMode }
-          expect([device, effectiveStatus(device)]).toEqual([device, backend.effectiveStatus(device)])
+          for (const checkStatus of [undefined, null, 'online', 'warning', 'offline']) {
+            const device = { pingStatus, cloudStatus, managementMode, checkStatus }
+            expect([device, effectiveStatus(device)]).toEqual([device, backend.effectiveStatus(device)])
+          }
         }
       }
     }

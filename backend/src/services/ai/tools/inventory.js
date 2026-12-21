@@ -36,7 +36,7 @@ defineTool({
     const [devices, alerts] = await Promise.all([
       prisma.device.findMany({
         where: scope.where,
-        select: { type: true, vendor: true, platform: true, pingStatus: true, cloudStatus: true, managementMode: true, offlineAckedAt: true },
+        select: { type: true, vendor: true, platform: true, pingStatus: true, checkStatus: true, cloudStatus: true, managementMode: true, offlineAckedAt: true },
       }),
       prisma.alert.groupBy({ by: ['severity'], where: { status: UNRESOLVED, ...alertScope(scope) }, _count: { _all: true } }),
     ]);

@@ -38,6 +38,19 @@ const ALERT_RULES = {
     // Small devices sleep and reboot; a short outage is in the History tab, not an alert.
     settleSeconds: 300,
   },
+  'check.failed': {
+    label: 'Service check failing',
+    description: 'A service check (a TCP port, web page, TLS certificate, DNS, service greeting or NTP server, tested from the NetHelper server) failed as many times in a row as the check allows, with alerts on for the check. Clears on the next run that passes.',
+    severity: 'warning',
+    // The check's own "failures before down" already waits; a per-check delay overrides this.
+    settleSeconds: 0,
+  },
+  'check.cert-expiring': {
+    label: 'Certificate expiring',
+    description: 'A TLS certificate check found a certificate with fewer days left than the check warns at. Clears when a renewed certificate is seen (an expired one fails the check instead).',
+    severity: 'warning',
+    settleSeconds: 0,
+  },
   'ping.sweep-overrun': {
     label: 'Ping sweeps running long',
     description: 'Three ping sweeps in a row took longer than the sweep interval, even after the sweep loosened its own rules, so offline devices are noticed late. Clears on the first sweep that finishes in time.',
