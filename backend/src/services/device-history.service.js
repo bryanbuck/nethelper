@@ -6,10 +6,14 @@
  * restarts), plus the hourly ping response time and loss (responseTime,
  * from ping-rollup.service.js).
  *
- * A watched device whose status a service check decides (checks/device-status.js)
- * also has a check lane (`check.*` events: online/warning/offline, unknown
- * while no check decides) and a Status lane: the check where it is known,
- * else ping. Availability follows that Status lane.
+ * Each service check on the device has a lane of its own (CheckEvent:
+ * up/degraded/down/paused, each segment with the result line that started
+ * it) and its hourly latency (`latency`, check-rollup.service.js). A watched
+ * device whose status a check decides (checks/device-status.js) also has a
+ * Status lane: the deciding check where it is known (`check.*` DeviceEvents),
+ * else ping. Availability follows that Status lane. The `check.*` events get
+ * a lane of their own (key `check`) only when no check on the device decides
+ * now (its deciding check was deleted or moved within the window).
  *
  * Lanes come only from recorded transitions. Time before a lane's first
  * known state is 'unknown', never guessed: ping states are recorded since
@@ -19,6 +23,7 @@
 const { getPrisma } = require('../config/database');
 const { effectiveStatus } = require('../utils/device-status');
 const pingRollup = require('./ping-rollup.service');
+const checkRollup = require('./checks/check-rollup.service');
 
 const HOUR_MS = 3600 * 1000;
 const MAX_RANGE_MS = 90 * 24 * HOUR_MS;
@@ -239,6 +244,76 @@ async function availability(deviceIds, ranges = AVAILABILITY_RANGES, now = new D
   return out;
 }
 
+// Checks shown as lanes, at most (a device rarely has more than a few).
+const MAX_CHECK_LANES = 20;
+
+/**
+ * Segments of one check's lane from its status changes (CheckEvent), each
+ * carrying the result line and latency of the event that started it. Pure.
+ * @param {Array<{occurredAt, status, message, latencyMs}>} events - in the window, oldest first
+ * @param {{status, message, latencyMs}|null} prior - the last change before `from`
+ */
+function checkSegments(events, prior, from, to) {
+  const segments = [];
+  let current = prior
+    ? { state: prior.status, message: prior.message || null, latencyMs: prior.latencyMs ?? null }
+    : { state: 'unknown', message: null, latencyMs: null };
+  let start = from;
+  for (const e of events) {
+    const at = new Date(e.occurredAt);
+    const next = { state: e.status, message: e.message || null, latencyMs: e.latencyMs ?? null };
+    if (at <= start) {
+      current = next;
+      continue;
+    }
+    segments.push({ from: start, to: at, ...current });
+    current = next;
+    start = at;
+  }
+  segments.push({ from: start, to, ...current });
+  return segments;
+}
+
+/** One lane per service check on the device, deciding check first. */
+async function checkLanes(deviceId, from, to) {
+  const prisma = getPrisma();
+  const checks = await prisma.serviceCheck.findMany({
+    where: { deviceId },
+    select: {
+      id: true, name: true, type: true, decidesStatus: true, enabled: true,
+    },
+    orderBy: [{ decidesStatus: 'desc' }, { name: 'asc' }],
+    take: MAX_CHECK_LANES,
+  });
+  if (!checks.length) return [];
+  const ids = checks.map((c) => c.id);
+  const select = {
+    checkId: true, occurredAt: true, status: true, message: true, latencyMs: true,
+  };
+  const [events, priors, latency] = await Promise.all([
+    prisma.checkEvent.findMany({
+      where: { checkId: { in: ids }, occurredAt: { gte: from, lte: to } },
+      orderBy: { occurredAt: 'asc' },
+      select,
+    }),
+    Promise.all(ids.map((checkId) => prisma.checkEvent.findFirst({
+      where: { checkId, occurredAt: { lt: from } }, orderBy: { occurredAt: 'desc' }, select,
+    }))),
+    checkRollup.pointsFor(ids, from, to),
+  ]);
+  return checks.map((c, i) => ({
+    key: `check:${c.id}`,
+    kind: 'check',
+    checkId: c.id,
+    label: c.name,
+    type: c.type,
+    decides: c.decidesStatus,
+    enabled: c.enabled,
+    segments: checkSegments(events.filter((e) => e.checkId === c.id), priors[i], from, to),
+    latency: latency.get(c.id) || [],
+  }));
+}
+
 /**
  * @returns {Promise<{from, to, lanes, markers}|null>} null when the device doesn't exist
  */
@@ -260,7 +335,7 @@ async function getHistory(deviceId, query = {}) {
       where: { deviceId, type: { startsWith: 'cloud.' } },
       select: { id: true },
     }));
-  const [ping, cloud, check, backups, priorBackup, restarts, responseTime] = await Promise.all([
+  const [ping, cloud, check, backups, priorBackup, restarts, responseTime, perCheck] = await Promise.all([
     laneEvents(deviceId, 'ping.', from, to),
     hasCloud ? laneEvents(deviceId, 'cloud.', from, to) : null,
     // A deciding service check, now or within the window (check.* events)
@@ -284,6 +359,7 @@ async function getHistory(deviceId, query = {}) {
     // Hourly response time and loss (ping-rollup.service.js); an empty list
     // when the device wasn't pinged in the window.
     pingRollup.hours(deviceId, from, to),
+    checkLanes(deviceId, from, to),
   ]);
 
   const pingSegments = buildSegments(ping.events, ping.prior, 'ping.', from, to);
@@ -306,17 +382,22 @@ async function getHistory(deviceId, query = {}) {
     });
     lanes.push({ key: 'combined', label: 'Combined', segments: combineSegments(pingSegments, cloudSegments, from, to) });
   }
+  lanes.push(...perCheck);
   let statusSegments = pingSegments;
   if (check.prior || check.events.length) {
-    const checkSegments = buildSegments(check.events, check.prior, 'check.', from, to);
-    const named = [...check.events].reverse().find((e) => e.data?.checkName) || (check.prior?.data?.checkName ? check.prior : null);
-    lanes.push({
-      key: 'check',
-      label: named ? `Check: ${named.data.checkName}` : 'Check',
-      segments: checkSegments,
-      events: check.events.map((e) => ({ at: e.occurredAt, state: e.type.slice(6), data: e.data })),
-    });
-    statusSegments = overlaySegments(checkSegments, pingSegments, from, to);
+    const decidingSegments = buildSegments(check.events, check.prior, 'check.', from, to);
+    // The deciding check's own lane shows it; a lane of check.* events only
+    // when no check on the device decides now.
+    if (!perCheck.some((l) => l.decides)) {
+      const named = [...check.events].reverse().find((e) => e.data?.checkName) || (check.prior?.data?.checkName ? check.prior : null);
+      lanes.push({
+        key: 'check',
+        label: named ? `Check: ${named.data.checkName}` : 'Check',
+        segments: decidingSegments,
+        events: check.events.map((e) => ({ at: e.occurredAt, state: e.type.slice(6), data: e.data })),
+      });
+    }
+    statusSegments = overlaySegments(decidingSegments, pingSegments, from, to);
     lanes.push({ key: 'status', label: 'Status', segments: statusSegments });
   }
 
@@ -349,5 +430,5 @@ async function getHistory(deviceId, query = {}) {
 }
 
 module.exports = {
-  getHistory, resolveWindow, buildSegments, combineSegments, overlaySegments, availability, availabilityOf, HistoryError, RANGES,
+  getHistory, resolveWindow, buildSegments, checkSegments, combineSegments, overlaySegments, availability, availabilityOf, HistoryError, RANGES,
 };

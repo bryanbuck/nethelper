@@ -67,8 +67,35 @@
 
         <v-alert v-if="error" type="error" variant="tonal" density="compact" class="mx-4 mb-2">{{ error }}</v-alert>
 
+        <!-- Bulk actions on the selection (POST /checks/bulk) -->
+        <v-slide-y-transition>
+          <v-card-actions v-if="selected.length" class="px-4">
+            <div class="d-flex flex-wrap align-center justify-space-between ga-2 w-100">
+              <span class="font-weight-medium">{{ selected.length }} selected</span>
+              <div class="d-flex flex-wrap align-center ga-2">
+                <v-btn
+                  v-for="a in BULK_BUTTONS"
+                  :key="a.action"
+                  variant="outlined"
+                  size="small"
+                  :color="a.color"
+                  :prepend-icon="a.icon"
+                  :loading="bulkBusy === a.action"
+                  :disabled="Boolean(bulkBusy) && bulkBusy !== a.action"
+                  @click="a.action === 'delete' ? (bulkDelete = true) : bulk(a.action)"
+                >
+                  {{ a.label }}
+                </v-btn>
+                <v-btn variant="text" size="small" @click="selected = []">Clear</v-btn>
+              </div>
+            </div>
+          </v-card-actions>
+        </v-slide-y-transition>
+
         <v-data-table
+          v-model="selected"
           v-model:expanded="expanded"
+          :show-select="canEdit"
           :headers="shownHeaders"
           :items="shown"
           :loading="loading"
@@ -152,6 +179,18 @@
 
     <CheckFormDialog v-model="formOpen" :check="editing" @saved="onSaved" />
 
+    <v-dialog v-model="bulkDelete" max-width="440">
+      <v-card>
+        <v-card-title>Delete {{ selected.length }} check{{ selected.length === 1 ? '' : 's' }}?</v-card-title>
+        <v-card-text>The checks and their status history are removed. Their open alerts resolve.</v-card-text>
+        <v-card-actions>
+          <v-spacer />
+          <v-btn variant="text" @click="bulkDelete = false">Cancel</v-btn>
+          <v-btn color="error" variant="flat" :loading="bulkBusy === 'delete'" @click="bulk('delete')">Delete</v-btn>
+        </v-card-actions>
+      </v-card>
+    </v-dialog>
+
     <v-dialog :model-value="Boolean(toDelete)" max-width="440" @update:model-value="toDelete = null">
       <v-card v-if="toDelete">
         <v-card-title>Delete {{ toDelete.name }}?</v-card-title>
@@ -176,7 +215,7 @@ import { useWebSocket } from '@/composables/useWebSocket'
 import { usePhoneColumns } from '@/composables/usePhoneColumns'
 import { timeAgo } from '@/models/activity'
 import {
-  CHECK_STATUSES, checkStatusInfo, checkTypeInfo, typeOptions, targetText, checkSummary, mergeChecks
+  CHECK_STATUSES, checkStatusInfo, checkTypeInfo, typeOptions, targetText, checkSummary, mergeChecks, bulkResultText
 } from '@/models/checks'
 import ActionButton from '@/components/common/ActionButton.vue'
 import CheckFormDialog from '@/components/checks/CheckFormDialog.vue'
@@ -255,6 +294,7 @@ const onUpdated = (payload) => {
 const onRemoved = (payload) => {
   const ids = payload?.ids || []
   rows.value = rows.value.filter((r) => !ids.includes(r.id))
+  selected.value = selected.value.filter((id) => !ids.includes(id))
 }
 onMounted(() => {
   load()
@@ -294,6 +334,40 @@ async function run(item) {
     const next = new Set(running.value)
     next.delete(item.id)
     running.value = next
+  }
+}
+
+// ---- Bulk actions ----
+const BULK_BUTTONS = [
+  { action: 'run', label: 'Run now', icon: 'mdi-play' },
+  { action: 'pause', label: 'Pause', icon: 'mdi-pause' },
+  { action: 'resume', label: 'Resume', icon: 'mdi-play-pause' },
+  { action: 'alerts-on', label: 'Alerts on', icon: 'mdi-bell-outline' },
+  { action: 'alerts-off', label: 'Alerts off', icon: 'mdi-bell-off-outline' },
+  { action: 'delete', label: 'Delete', icon: 'mdi-delete', color: 'error' }
+]
+const selected = ref([])
+const bulkBusy = ref(null)
+const bulkDelete = ref(false)
+async function bulk(action) {
+  bulkBusy.value = action
+  try {
+    const result = await checksService.bulk(selected.value, action)
+    const message = bulkResultText(result)
+    if (result.skipped.length && !result.done) notifications.showWarning(message)
+    else notifications.showSuccess(message)
+    if (action === 'delete') {
+      const gone = new Set(selected.value.filter((id) => !result.skipped.some((s) => s.id === id)))
+      rows.value = rows.value.filter((r) => !gone.has(r.id))
+      selected.value = []
+      bulkDelete.value = false
+    } else if (action !== 'run') {
+      await load()
+    }
+  } catch (e) {
+    notifications.showError(e.userMessage || 'Could not change the checks')
+  } finally {
+    bulkBusy.value = null
   }
 }
 

@@ -61,22 +61,50 @@
         @keydown="onKey"
       >
         <!-- One row per lane; markers span every row -->
-        <div v-for="lane in history.lanes" :key="lane.key" class="history-row">
-          <div class="history-label">
-            <v-icon size="small" :icon="LANE_ICONS[lane.key] || 'mdi-cloud-outline'" class="mr-1" />
-            {{ laneLabel(lane) }}
+        <template v-for="lane in history.lanes" :key="lane.key">
+          <div class="history-row">
+            <div class="history-label" :title="laneLabel(lane)">
+              <v-icon size="small" :icon="laneIcon(lane)" class="mr-1" />
+              {{ laneLabel(lane) }}
+              <div v-if="lane.decides" class="text-caption text-medium-emphasis">decides status</div>
+            </div>
+            <div class="history-track">
+              <div
+                v-for="(seg, i) in visible(lane.segments)"
+                :key="i"
+                class="history-segment"
+                :class="[lane.kind === 'check' ? checkLaneClass(seg.state) : `state-${seg.state}`, (lane.key === 'combined' || lane.key === 'status') && 'combined']"
+                :style="span(seg.from, seg.to)"
+                @mousemove="showTip($event, segmentLines(lane, seg))"
+              />
+            </div>
           </div>
-          <div class="history-track">
-            <div
-              v-for="(seg, i) in visible(lane.segments)"
-              :key="i"
-              class="history-segment"
-              :class="[`state-${seg.state}`, (lane.key === 'combined' || lane.key === 'status') && 'combined']"
-              :style="span(seg.from, seg.to)"
-              @mousemove="showTip($event, segmentLines(lane, seg))"
-            />
+          <!-- A check's latency per hour, drawn like the Response time lane -->
+          <div v-if="checkStrips[lane.key]" class="history-row">
+            <div class="history-label text-medium-emphasis" :title="`${laneLabel(lane)}: latency, up to ${checkStrips[lane.key].scale} ms`">
+              <!-- One short line on a phone, where the label column is 90px -->
+              <div v-if="xs" class="pl-2 text-caption">≤ {{ checkStrips[lane.key].scale }} ms</div>
+              <template v-else>
+                <div class="pl-6">latency</div>
+                <div class="pl-6 text-caption">up to {{ checkStrips[lane.key].scale }} ms</div>
+              </template>
+            </div>
+            <div class="history-track rtt-track check-latency-track">
+              <div
+                v-for="p in checkStrips[lane.key].columns"
+                :key="p.point.at"
+                class="rtt-column"
+                :class="`rtt-${p.col.state}`"
+                :style="span(p.point.at, new Date(p.point.at).getTime() + p.point.spanMs)"
+                @mousemove="showTip($event, checkLatencyTip(lane, p.point))"
+              >
+                <div v-if="p.col.band" class="rtt-band" :style="{ bottom: `${p.col.band.bottom}%`, height: `${p.col.band.height}%` }" />
+                <div v-if="p.col.avg != null" class="rtt-avg" :style="{ bottom: `${p.col.avg}%` }" />
+                <div v-if="p.col.clipped" class="rtt-clipped" />
+              </div>
+            </div>
           </div>
-        </div>
+        </template>
 
         <!-- Response time per hour (min-max band, average tick) and loss, from the hourly ping history -->
         <div v-if="hasResponseTime" class="history-row">
@@ -167,6 +195,7 @@
         <span class="legend"><i class="swatch state-offline" /> Offline</span>
         <span v-if="hasCombined" class="legend"><i class="swatch state-warning" /> They disagree</span>
         <span v-if="hasCheckLane" class="legend"><i class="swatch state-warning" /> Check degraded</span>
+        <span v-if="hasPausedCheck" class="legend"><i class="swatch state-removed" /> Check paused</span>
         <span v-if="hasRemoved" class="legend"><i class="swatch state-removed" /> Removed from the cloud</span>
         <span class="legend"><i class="swatch state-unknown" /> No data</span>
         <template v-if="hasResponseTime">
@@ -232,6 +261,7 @@ import {
   clampView, zoomView, panView, endsNow, presetFor, covers, fetchWindow, niceTicks,
 } from '@/models/history-view'
 import { HOUR_MS, rttScale, rttColumn, rttLines, rttTotals, rttBucketMs, rttGroup, msText } from '@/models/ping-history'
+import { checkLaneClass, checkLatencyPoint, checkLatencyLines, checkSegmentLines, checkTypeInfo } from '@/models/checks'
 
 const props = defineProps({
   device: { type: Object, required: true }
@@ -330,6 +360,18 @@ const onDeviceEvent = (e) => {
 const onBackup = (e) => {
   if (e?.deviceId === props.device.id) reloadSoon()
 }
+// A check that isn't deciding records no device event: reload when one of
+// this device's checks changes status (its lane's last state differs).
+const onChecksUpdated = (payload) => {
+  const lanes = new Map((history.value?.lanes || []).filter((l) => l.kind === 'check').map((l) => [l.checkId, l]))
+  const changed = (payload?.checks || []).some((c) => {
+    if (c.deviceId !== props.device.id) return false
+    const lane = lanes.get(c.id)
+    return !lane || lane.segments.at(-1)?.state !== c.status
+  })
+  if (changed && range.value) reloadSoon()
+}
+onSocket('checks:updated', onChecksUpdated)
 onSocket('device:event', onDeviceEvent)
 onSocket('backup:completed', onBackup)
 onSocket('backup:failed', onBackup)
@@ -338,6 +380,7 @@ onUnmounted(() => {
   clearTimeout(settleTimer)
   clearInterval(refreshTimer)
   document.removeEventListener('visibilitychange', refreshIfStale)
+  offSocket('checks:updated', onChecksUpdated)
   offSocket('device:event', onDeviceEvent)
   offSocket('backup:completed', onBackup)
   offSocket('backup:failed', onBackup)
@@ -538,7 +581,28 @@ const span = (from, to) => {
 }
 
 const hasCombined = computed(() => history.value?.lanes.some((l) => l.key === 'combined'))
-const hasCheckLane = computed(() => history.value?.lanes.some((l) => l.key === 'check'))
+const hasCheckLane = computed(() => history.value?.lanes.some((l) => l.key === 'check' || l.kind === 'check'))
+const hasPausedCheck = computed(() => history.value?.lanes.some((l) => l.kind === 'check' && visible(l.segments).some((s) => s.state === 'paused')))
+const laneIcon = (lane) => (lane.kind === 'check' ? checkTypeInfo(lane.type).icon : LANE_ICONS[lane.key] || 'mdi-cloud-outline')
+// Per check lane with hourly data in view: its latency columns on their own scale.
+const checkStrips = computed(() => {
+  const out = {}
+  for (const lane of history.value?.lanes || []) {
+    if (lane.kind !== 'check' || !lane.latency?.length) continue
+    const points = lane.latency.map(checkLatencyPoint).filter((p) => overlaps(p.at, new Date(p.at).getTime() + HOUR_MS))
+    if (!points.length) continue
+    const columns = rttGroup(points, rttBucket.value)
+    const scale = rttScale(columns)
+    out[lane.key] = { scale, columns: columns.map((point) => ({ point, col: rttColumn(point, scale) })) }
+  }
+  return out
+})
+const checkLatencyTip = (lane, point) => {
+  const from = new Date(point.at)
+  const to = new Date(from.getTime() + (point.spanMs || HOUR_MS))
+  const sameDay = from.toDateString() === to.toDateString()
+  return [`${lane.label}, ${fmt(from)} – ${sameDay ? format(to, 'HH:mm') : fmt(to)}`, ...checkLatencyLines(point)]
+}
 const cloudLane = computed(() => history.value?.lanes.find((l) => l.key === 'cloud'))
 const hasRemoved = computed(() => Boolean(cloudLane.value?.segments.some((s) => s.state === 'removed')))
 const laneLabel = (lane) => (lane.key === 'combined' ? 'Both agree?' : lane.label)
@@ -555,6 +619,10 @@ const segmentLines = (lane, seg) => {
     if (seg.reason === 'cloud-only') return [`${cloud} sees it, ping doesn't`, when, 'Up, but NetHelper can\'t reach it.']
     if (seg.state === 'unknown') return ['No data', when]
     return [seg.state === 'online' ? 'Both see it online' : 'Both see it offline', when]
+  }
+  if (lane.kind === 'check') {
+    const [first, ...rest] = checkSegmentLines(lane, seg)
+    return [first, when, ...rest]
   }
   // A watched device's deciding service check, and the status it gave (else ping's)
   if (lane.key === 'check') {
@@ -650,6 +718,10 @@ const totals = computed(() => {
   out.push({ label: 'No ping reply', value: human(sum(ping, (s) => s.state === 'offline')), color: 'error' })
   const check = history.value.lanes.find((l) => l.key === 'check')
   if (check) out.push({ label: 'Check down', value: human(sum(check, (s) => s.state === 'offline')), color: 'error' })
+  for (const lane of history.value.lanes.filter((l) => l.kind === 'check')) {
+    const down = sum(lane, (s) => s.state === 'down')
+    if (down) out.push({ label: `${lane.label} down`, value: human(down), color: 'error' })
+  }
   if (combined) {
     const cloud = cloudLane.value?.label || 'cloud'
     out.push({ label: `Ping only (${cloud} offline)`, value: human(sum(combined, (s) => s.reason === 'ping-only')), color: 'warning' })
@@ -869,6 +941,11 @@ const totals = computed(() => {
   color: rgb(var(--v-theme-on-surface));
   border: 1px solid rgba(var(--v-border-color), var(--v-border-opacity));
   box-shadow: 0 2px 8px rgba(0, 0, 0, 0.2);
+}
+/* A check's latency: lower than the Response time lane, under its check */
+.history-row .rtt-track.check-latency-track {
+  height: 26px;
+  margin-top: 0;
 }
 /* Response time: a taller track; each hour a column with a min-max band and an average tick */
 .history-row .rtt-track {

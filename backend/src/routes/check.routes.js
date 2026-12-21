@@ -14,8 +14,12 @@ router.get('/', validateChecks.list, checkController.list);
 // Run an unsaved check once (the form's Test button); saves nothing.
 router.post('/test', authorize('admin', 'operator'), validateChecks.body, checkController.test);
 router.post('/', authorize('admin', 'operator'), validateChecks.body, checkController.create);
+// One action on several checks: { ids, action: pause|resume|alerts-on|alerts-off|run|delete }.
+router.post('/bulk', authorize('admin', 'operator'), checkController.bulk);
 
 router.get('/:checkId', validateChecks.id, checkController.get);
+// Hourly results and latency (range=24h|7d|30d|90d).
+router.get('/:checkId/history', validateChecks.id, checkController.history);
 router.put('/:checkId', authorize('admin', 'operator'), validateChecks.id, validateChecks.body, checkController.update);
 router.delete('/:checkId', authorize('admin', 'operator'), validateChecks.id, checkController.remove);
 router.post('/:checkId/run', authorize('admin', 'operator'), validateChecks.id, checkController.run);

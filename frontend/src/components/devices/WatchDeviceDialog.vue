@@ -14,7 +14,23 @@
         <span>{{ title }}</span>
       </v-card-title>
 
-      <v-card-text>
+      <!-- After watching one device: offer a service check on it -->
+      <template v-if="added">
+        <v-card-text>
+          <v-alert type="success" variant="tonal" density="compact" class="mb-3">Watching {{ added.name }}. NetHelper pings it from now on.</v-alert>
+          <p class="text-body-2">
+            Ping only says it answers. Add a service check to know the service on it works too: its web page loads,
+            its certificate is valid, its mail or SSH greets.
+          </p>
+        </v-card-text>
+        <v-card-actions>
+          <v-spacer />
+          <v-btn variant="text" @click="$emit('update:modelValue', false)">Done</v-btn>
+          <v-btn color="primary" variant="flat" prepend-icon="mdi-heart-plus-outline" @click="checkOpen = true">Add a check</v-btn>
+        </v-card-actions>
+      </template>
+
+      <v-card-text v-if="!added">
         <p class="text-body-2 text-medium-emphasis mb-4">
           A watched device is only pinged: NetHelper keeps its availability over time and where it is plugged in.
           Nothing signs in to it.
@@ -109,12 +125,13 @@
         <v-alert v-if="error" type="error" variant="tonal" density="compact" class="mt-3">{{ error }}</v-alert>
       </v-card-text>
 
-      <v-card-actions>
+      <v-card-actions v-if="!added">
         <v-spacer />
         <v-btn variant="text" :disabled="saving" @click="$emit('update:modelValue', false)">Cancel</v-btn>
         <v-btn color="primary" variant="flat" :loading="saving" @click="save">{{ device ? 'Save' : 'Watch' }}</v-btn>
       </v-card-actions>
     </v-card>
+    <CheckFormDialog v-model="checkOpen" :seed="checkSeed" @saved="onCheckSaved" />
   </v-dialog>
 </template>
 
@@ -123,6 +140,7 @@ import { ref, computed, watch } from 'vue'
 import deviceService from '@/services/device.service'
 import discoveryService from '@/services/discovery.service'
 import { useNotificationsStore } from '@/stores/notifications'
+import CheckFormDialog from '@/components/checks/CheckFormDialog.vue'
 import { WATCHED_TYPE, categoryOptions, guessCategory, ALERT_DELAY_OPTIONS, delayToPicker, pickerToDelay } from '@/models/watched-devices'
 
 const props = defineProps({
@@ -153,6 +171,16 @@ const formRef = ref(null)
 const form = ref({})
 const saving = ref(false)
 const error = ref('')
+// The device just watched (one, not bulk): the dialog then offers a check on it.
+const added = ref(null)
+const checkOpen = ref(false)
+const checkSeed = computed(() => added.value && {
+  deviceId: added.value.id, name: added.value.name, openPorts: props.discovered[0]?.openPorts || []
+})
+const onCheckSaved = (row) => {
+  notifications.showSuccess(`Added the check ${row.name}`)
+  emit('update:modelValue', false)
+}
 
 const bulk = computed(() => !props.device && props.discovered.length > 1)
 const fromDiscovery = computed(() => !props.device && props.discovered.length === 1)
@@ -172,6 +200,7 @@ const rules = {
 watch(() => props.modelValue, (open) => {
   if (!open) return
   error.value = ''
+  added.value = null
   const d = props.device
   const one = props.discovered.length === 1 ? props.discovered[0] : null
   const seed = d || one || props.seed || {}
@@ -218,6 +247,7 @@ async function save() {
       })
       notifications.showSuccess(`Now watching ${response.data.name}`)
       emit('watched', { watched: [response.data], failed: [] })
+      added.value = response.data?.type === WATCHED_TYPE ? response.data : null
     } else {
       const response = await deviceService.createDevice({
         type: WATCHED_TYPE, name: f.name.trim(), category: f.category, ipAddress: f.ipAddress.trim(),
@@ -226,8 +256,9 @@ async function save() {
       })
       notifications.showSuccess(`Now watching ${response.data.name}`)
       emit('watched', { watched: [response.data], failed: [] })
+      added.value = response.data?.type === WATCHED_TYPE ? response.data : null
     }
-    emit('update:modelValue', false)
+    if (!added.value) emit('update:modelValue', false)
   } catch (e) {
     error.value = e.userMessage || e.message || 'Could not save'
   } finally {

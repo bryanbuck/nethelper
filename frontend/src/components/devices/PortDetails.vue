@@ -105,6 +105,16 @@
             >
               Watch
             </v-btn>
+            <v-btn
+              v-if="canEdit && client.state !== 'gone' && (client.watched || client.ip)"
+              icon="mdi-heart-plus-outline"
+              size="x-small"
+              variant="text"
+              class="ml-1"
+              aria-label="Add check"
+              title="Add a service check on this client: a web page, a certificate, a port"
+              @click="$emit('add-check', client)"
+            />
             <div v-if="profileText(client.profile)" class="text-caption text-medium-emphasis">{{ profileText(client.profile) }}</div>
             <div v-if="client.username" class="text-caption text-medium-emphasis">User: {{ client.username }}</div>
             <div v-if="client.lldp?.sysName && client.lldp.sysName !== clientTitle(client)" class="text-caption text-medium-emphasis">
@@ -149,7 +159,7 @@ const props = defineProps({
   port: { type: Object, required: true },
   canEdit: { type: Boolean, default: false }
 })
-defineEmits(['edit', 'watch'])
+defineEmits(['edit', 'watch', 'add-check'])
 
 const watchedColor = (status) => ({ online: 'success', offline: 'error', warning: 'warning' }[status] || undefined)
 

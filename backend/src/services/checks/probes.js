@@ -18,6 +18,7 @@ const dgram = require('dgram');
 const dns = require('dns');
 const http = require('http');
 const https = require('https');
+const crypto = require('crypto');
 const axios = require('axios');
 const { isBlockedAddress } = require('../automation/http-request');
 
@@ -258,14 +259,39 @@ function statusMatcher(spec) {
   return (status) => ranges.some(([lo, hi]) => status >= lo && status <= hi);
 }
 
-/** follow-redirects hook: a redirect to an address literal skips the agents' lookup, so check it here. */
-function redirectGuard(allowLocal) {
+const portOf = (protocol, port) => String(port || (protocol === 'http:' ? 80 : 443));
+
+/**
+ * follow-redirects hook: a redirect to an address literal skips the agents'
+ * lookup, so check it here. A redirect to another host, port or scheme drops
+ * the sign-in headers (`strip`), so a check's password or token never goes
+ * anywhere but where it was set for.
+ */
+function redirectGuard(allowLocal, { origin = null, strip = [] } = {}) {
   return (options) => {
     const target = String(options.hostname || '').replace(/^\[|\]$/g, '');
     if (!allowLocal && (target.toLowerCase() === 'localhost' || (net.isIP(target) && isBlockedAddress(target)))) {
       throw Object.assign(refused(target), { code: 'ADDRESS_REFUSED' });
     }
+    if (!strip.length || !origin) return;
+    const same = target.toLowerCase() === origin.hostname.replace(/^\[|\]$/g, '').toLowerCase()
+      && options.protocol === origin.protocol
+      && portOf(options.protocol, options.port) === portOf(origin.protocol, origin.port);
+    if (same || !options.headers) return;
+    const names = strip.map((n) => n.toLowerCase());
+    for (const key of Object.keys(options.headers)) if (names.includes(key.toLowerCase())) delete options.headers[key];
   };
+}
+
+/** The headers a web page check signs in with (params as revealed, secret in plain). */
+function authHeaders(params) {
+  const secret = params.authSecret || '';
+  switch (params.authType) {
+    case 'basic': return { Authorization: `Basic ${Buffer.from(`${params.authUser || ''}:${secret}`, 'utf8').toString('base64')}` };
+    case 'bearer': return { Authorization: `Bearer ${secret}` };
+    case 'header': return params.authHeader ? { [params.authHeader]: secret } : {};
+    default: return {};
+  }
 }
 
 function urlFor({ host, port, params }) {
@@ -283,6 +309,7 @@ async function web({ host, port, params, timeoutMs, allowLocal }) {
   if (!allowLocal && (bare.toLowerCase() === 'localhost' || (net.isIP(bare) && isBlockedAddress(bare)))) throw refused(bare);
   const url = urlFor({ host, port, params });
   const matches = statusMatcher(params.expectStatus);
+  const auth = authHeaders(params);
   const lookup = lookupFor(allowLocal);
   const started = now();
   let response;
@@ -292,13 +319,13 @@ async function web({ host, port, params, timeoutMs, allowLocal }) {
       url,
       timeout: timeoutMs,
       maxRedirects: params.followRedirects ? MAX_REDIRECTS : 0,
-      beforeRedirect: redirectGuard(allowLocal),
+      beforeRedirect: redirectGuard(allowLocal, { origin: new URL(url), strip: Object.keys(auth) }),
       maxContentLength: MAX_BODY_BYTES,
       responseType: 'text',
       transformResponse: (d) => d,
       validateStatus: () => true,
       proxy: false,
-      headers: { 'User-Agent': 'NetHelper-check', Accept: '*/*' },
+      headers: { 'User-Agent': 'NetHelper-check', Accept: '*/*', ...auth },
       httpAgent: new http.Agent({ lookup }),
       httpsAgent: new https.Agent({ lookup, rejectUnauthorized: !params.ignoreTlsErrors }),
     });
@@ -319,7 +346,8 @@ async function web({ host, port, params, timeoutMs, allowLocal }) {
   const data = { url, finalUrl: finalUrl !== url ? finalUrl : null, status, bytes: Buffer.byteLength(body) };
   if (!matches(status)) {
     const location = status >= 300 && status < 400 && response.headers?.location ? ` to ${oneLine(response.headers.location, 120)}` : '';
-    return down(`HTTP ${status}${location} (expected ${params.expectStatus || '200-399'})`, data, latencyMs);
+    const refusedSignIn = (status === 401 || status === 403) && Object.keys(auth).length ? ': the sign-in was refused' : '';
+    return down(`HTTP ${status}${location} (expected ${params.expectStatus || '200-399'})${refusedSignIn}`, data, latencyMs);
   }
   if (params.keyword && !body.includes(params.keyword)) {
     return down(`HTTP ${status}, but the page does not contain "${params.keyword}"`, data, latencyMs);
@@ -452,10 +480,122 @@ async function ntp({ host, port, params, timeoutMs, allowLocal }) {
   return { outcome: 'up', latencyMs, message: `Stratum ${parsed.stratum}, offset ${sign}${parsed.offsetMs} ms`, data };
 }
 
+// --- RADIUS (RFC 5997 Status-Server) ------------------------------------
+
+const RADIUS = {
+  ACCESS_ACCEPT: 2, ACCESS_REJECT: 3, ACCOUNTING_RESPONSE: 5, STATUS_SERVER: 12, NAS_IDENTIFIER: 32, MESSAGE_AUTHENTICATOR: 80,
+};
+const RADIUS_CODES = { 2: 'Access-Accept', 3: 'Access-Reject', 5: 'Accounting-Response', 11: 'Access-Challenge' };
+
+const hmacMd5 = (secret, data) => crypto.createHmac('md5', secret).update(data).digest();
+const md5 = (...parts) => crypto.createHash('md5').update(Buffer.concat(parts)).digest();
+
+/**
+ * A Status-Server request: NAS-Identifier "NetHelper" and a
+ * Message-Authenticator (HMAC-MD5 over the packet with that attribute zeroed,
+ * keyed by the shared secret), which RFC 5997 requires. Pure but for the
+ * random id and authenticator, which tests may pass in.
+ */
+function statusServerPacket(secret, { id = crypto.randomInt(256), authenticator = crypto.randomBytes(16) } = {}) {
+  const nas = Buffer.from('NetHelper', 'utf8');
+  const attrs = Buffer.concat([
+    Buffer.from([RADIUS.NAS_IDENTIFIER, 2 + nas.length]), nas,
+    Buffer.from([RADIUS.MESSAGE_AUTHENTICATOR, 18]), Buffer.alloc(16),
+  ]);
+  const packet = Buffer.concat([Buffer.from([RADIUS.STATUS_SERVER, id, 0, 0]), authenticator, attrs]);
+  packet.writeUInt16BE(packet.length, 2);
+  hmacMd5(secret, packet).copy(packet, packet.length - 16);
+  return { packet, id, authenticator };
+}
+
+/** The attributes of a RADIUS packet: [{ type, offset, length }]. */
+function radiusAttributes(packet, length) {
+  const out = [];
+  for (let at = 20; at + 2 <= length;) {
+    const attrLength = packet[at + 1];
+    if (attrLength < 2 || at + attrLength > length) throw new Error('malformed attribute');
+    out.push({ type: packet[at], offset: at, length: attrLength });
+    at += attrLength;
+  }
+  return out;
+}
+
+/**
+ * Check a reply against the request: same id, Response Authenticator =
+ * MD5(code+id+length+request authenticator+attributes+secret), and its
+ * Message-Authenticator when it has one. Returns { code } or throws.
+ */
+function verifyRadiusReply(reply, { id, authenticator, secret }) {
+  if (reply.length < 20) throw new Error('The answer is too short to be RADIUS');
+  const length = reply.readUInt16BE(2);
+  if (length < 20 || length > reply.length) throw new Error('The answer has a bad length');
+  if (reply[1] !== id) throw new Error('The answer is for another request');
+  const secretBuf = Buffer.from(secret, 'utf8');
+  const expected = md5(reply.subarray(0, 4), authenticator, reply.subarray(20, length), secretBuf);
+  if (!crypto.timingSafeEqual(expected, reply.subarray(4, 20))) throw Object.assign(new Error('unsigned'), { code: 'BAD_SIGNATURE' });
+  const ma = radiusAttributes(reply, length).find((a) => a.type === RADIUS.MESSAGE_AUTHENTICATOR && a.length === 18);
+  if (ma) {
+    const copy = Buffer.from(reply.subarray(0, length));
+    authenticator.copy(copy, 4);
+    copy.fill(0, ma.offset + 2, ma.offset + 18);
+    if (!crypto.timingSafeEqual(hmacMd5(secretBuf, copy), reply.subarray(ma.offset + 2, ma.offset + 18))) {
+      throw Object.assign(new Error('unsigned'), { code: 'BAD_SIGNATURE' });
+    }
+  }
+  return { code: reply[0] };
+}
+
+async function radius({ host, port, params, timeoutMs, allowLocal }) {
+  const secret = params.secret || '';
+  if (!secret) throw new ProbeError('No shared secret set');
+  const { address, family } = await resolveHost(host, { allowLocal });
+  const request = statusServerPacket(secret);
+  const started = now();
+  let reply;
+  try {
+    reply = await new Promise((resolve, reject) => {
+      const socket = dgram.createSocket(family === 6 ? 'udp6' : 'udp4');
+      const finish = (fn, value) => {
+        clearTimeout(timer); // eslint-disable-line no-use-before-define
+        socket.close();
+        fn(value);
+      };
+      const timer = setTimeout(() => finish(reject, Object.assign(new Error('timeout'), { code: 'TIMEOUT' })), timeoutMs);
+      socket.once('error', (error) => finish(reject, error));
+      // Answers to another id (a late reply) are ignored, not taken.
+      socket.on('message', (msg) => {
+        if (msg.length >= 2 && msg[1] === request.id) finish(resolve, msg);
+      });
+      socket.send(request.packet, port || 1812, address);
+    });
+  } catch (error) {
+    return down(error.code === 'TIMEOUT'
+      ? `No RADIUS answer from ${host} within ${seconds(timeoutMs)}: check the shared secret, that this server is a RADIUS client there, and that it answers Status-Server (FreeRADIUS: status_server = yes)`
+      : socketError(error, { host, port, timeoutMs }), { address });
+  }
+  const latencyMs = elapsed(started);
+  let code;
+  try {
+    ({ code } = verifyRadiusReply(reply, { id: request.id, authenticator: request.authenticator, secret }));
+  } catch (error) {
+    if (error.code === 'BAD_SIGNATURE') return down(`${host} answered, but not signed with this shared secret`, { address }, latencyMs);
+    return down(error.message, { address }, latencyMs);
+  }
+  const name = RADIUS_CODES[code] || `code ${code}`;
+  const data = { address, reply: name };
+  if (code === RADIUS.ACCESS_ACCEPT || code === RADIUS.ACCOUNTING_RESPONSE) return { outcome: 'up', latencyMs, message: `${name} in ${latencyMs} ms`, data };
+  if (code === RADIUS.ACCESS_REJECT) {
+    return {
+      outcome: 'degraded', latencyMs, message: `${host} answers, but rejected Status-Server (${name}); it may not have Status-Server turned on`, data,
+    };
+  }
+  return down(`Unexpected RADIUS answer: ${name}`, data, latencyMs);
+}
+
 // --- entry ---------------------------------------------------------------
 
 const PROBES = {
-  tcp, http: web, tls: tlsCert, dns: dnsQuery, banner, ntp,
+  tcp, http: web, tls: tlsCert, dns: dnsQuery, banner, ntp, radius,
 };
 
 /**
@@ -474,5 +614,5 @@ async function runProbe(target, { allowLocal = false } = {}) {
 }
 
 module.exports = {
-  runProbe, statusMatcher, parseNtpReply, urlFor, resolveHost, oneLine, redirectGuard, ProbeError,
+  runProbe, statusMatcher, parseNtpReply, urlFor, resolveHost, oneLine, redirectGuard, authHeaders, statusServerPacket, verifyRadiusReply, ProbeError,
 };

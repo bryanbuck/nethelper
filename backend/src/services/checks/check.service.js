@@ -29,14 +29,19 @@ const logger = require('../../utils/logger');
 const alertService = require('../alert.service');
 const { isNetworkGear } = require('../../utils/device-platform');
 const deviceStatus = require('./device-status');
+const checkRollup = require('./check-rollup.service');
 const { runProbe, statusMatcher, oneLine } = require('./probes');
+const { protectParams, maskParams, revealParams } = require('./check-secrets');
 const {
   CHECK_TYPES, CHECK_TYPE_IDS, CHECK_STATUSES, CHECK_INTERVALS, DEFAULT_INTERVAL, MAX_TIMEOUT_SECONDS,
-  DEFAULT_TIMEOUT_SECONDS, MAX_FAILURES_TO_DOWN, DEFAULT_FAILURES_TO_DOWN, DNS_RECORD_TYPES, HTTP_SCHEMES,
+  DEFAULT_TIMEOUT_SECONDS, MAX_FAILURES_TO_DOWN, DEFAULT_FAILURES_TO_DOWN, DNS_RECORD_TYPES, HTTP_SCHEMES, HTTP_AUTH_TYPES,
   PARAM_DEFAULTS, CHECK_FAILED_RULE, CERT_EXPIRING_RULE, CHECK_ALERT_DELAYS,
 } = require('../../constants/checks');
 
 const RUN_STATS_JOB = 'checks';
+// POST /checks/bulk: what it can do, and how many checks at once.
+const BULK_ACTIONS = ['pause', 'resume', 'alerts-on', 'alerts-off', 'run', 'delete'];
+const MAX_BULK = 500;
 const MAX_CHECKS = 2000;
 const EMIT_DELAY_MS = 1000;
 const EVENTS_SHOWN = 50;
@@ -87,6 +92,27 @@ function intIn(value, field, min, max, fallback) {
   return n;
 }
 
+// An HTTP header name (RFC 9110 token); a few the request itself owns are refused.
+const HEADER_NAME = /^[A-Za-z0-9!#$%&'*+.^_`|~-]{1,100}$/;
+const RESERVED_HEADERS = ['host', 'content-length', 'transfer-encoding', 'connection', 'user-agent'];
+const MAX_SECRET = 4096;
+
+/** A secret as typed (not trimmed: a password may end in a space). '' when absent. */
+function secretText(value, field, max = MAX_SECRET) {
+  if (value == null || value === '') return '';
+  if (typeof value !== 'string') throw new CheckError(`${field} must be text`);
+  if (value.length > max) throw new CheckError(`${field} is longer than ${max} characters`);
+  if (hasControlChars(value)) throw new CheckError(`${field} contains a line break or control character`);
+  return value;
+}
+
+/** What the type's secret is called in messages, when it needs one. */
+function secretLabel(type, params) {
+  if (type === 'radius') return 'Shared secret';
+  if (type !== 'http') return null;
+  return { basic: 'Password', bearer: 'Token', header: 'Header value' }[params.authType] || null;
+}
+
 /** A host as stored: an IP (brackets stripped) or a DNS name; '' = the device's address. */
 function normalizeHost(value) {
   const host = text(value, 'Host', { max: 253 }).replace(/^\[|\]$/g, '');
@@ -119,8 +145,21 @@ function normalizeParams(type, input = {}) {
         ? null : intIn(get('maxResponseMs'), 'Slow above (ms)', 1, 60000, null);
       out.followRedirects = bool(get('followRedirects'), 'Follow redirects', false);
       out.ignoreTlsErrors = bool(get('ignoreTlsErrors'), 'Ignore certificate errors', false);
+      out.authType = get('authType') || 'none';
+      if (!HTTP_AUTH_TYPES.includes(out.authType)) throw new CheckError(`Sign-in must be one of ${HTTP_AUTH_TYPES.join(', ')}`);
+      out.authUser = out.authType === 'basic' ? text(get('authUser'), 'User name', { max: 255, required: true }) : '';
+      out.authHeader = '';
+      if (out.authType === 'header') {
+        out.authHeader = text(get('authHeader'), 'Header name', { max: 100, required: true });
+        if (!HEADER_NAME.test(out.authHeader)) throw new CheckError(`"${out.authHeader}" is not a header name`);
+        if (RESERVED_HEADERS.includes(out.authHeader.toLowerCase())) throw new CheckError(`The ${out.authHeader} header can't be set here`);
+      }
+      out.authSecret = out.authType === 'none' ? '' : secretText(get('authSecret'), secretLabel('http', out));
       break;
     }
+    case 'radius':
+      out.secret = secretText(get('secret'), 'Shared secret', 128);
+      break;
     case 'tls': {
       const name = text(get('serverName'), 'Server name', { max: 253 });
       if (name && !HOSTNAME.test(name)) throw new CheckError(`"${name}" is not a host name`);
@@ -159,7 +198,7 @@ function defaultPort(type, params) {
 function toPublic(row) {
   if (!row) return row;
   const { createdById: _createdById, ...rest } = row;
-  return { ...rest, target: row.host || row.device?.ipAddress || null };
+  return { ...rest, params: maskParams(row.type, row.params), target: row.host || row.device?.ipAddress || null };
 }
 
 /** Minimal FIFO limiter: at most `limit` tasks in flight. */
@@ -241,6 +280,18 @@ class CheckService {
     return { ...toPublic(row), events };
   }
 
+  /** Hourly results and latency of one check (the details chart). */
+  async history(id, { range } = {}) {
+    const row = await getPrisma().serviceCheck.findUnique({ where: { id }, select: { id: true } });
+    if (!row) throw new CheckError('Check not found', 404);
+    try {
+      return await checkRollup.history(id, { range });
+    } catch (error) {
+      if (error instanceof checkRollup.CheckHistoryError) throw new CheckError(error.message);
+      throw error;
+    }
+  }
+
   /** Per device: { total, failing } for the given ids (device tables, Overview chip). */
   async countsByDevice(deviceIds) {
     if (!deviceIds?.length) return {};
@@ -260,9 +311,11 @@ class CheckService {
 
   /**
    * Check and complete a create/update body. `current` is the stored row on
-   * update (unspecified fields keep its values).
+   * update (unspecified fields keep its values). `secretsFrom` is the row a
+   * masked secret may be kept from (default `current`; Test passes the check
+   * being edited).
    */
-  async normalize(input = {}, current = null) {
+  async normalize(input = {}, current = null, { secretsFrom = current } = {}) {
     const pick = (key, fallback) => (input[key] === undefined ? (current ? current[key] : fallback) : input[key]);
     const type = pick('type');
     if (!CHECK_TYPE_IDS.includes(type)) throw new CheckError(`Type must be one of ${CHECK_TYPE_IDS.join(', ')}`);
@@ -284,10 +337,24 @@ class CheckService {
 
     // A changed type starts from that type's defaults.
     const typeChanged = current && current.type !== type;
-    const params = normalizeParams(type, input.params === undefined ? (typeChanged ? {} : current?.params || {}) : input.params);
+    let params = normalizeParams(type, input.params === undefined ? (typeChanged ? {} : current?.params || {}) : input.params);
     const portInput = input.port === undefined ? (typeChanged ? undefined : current?.port) : input.port;
     const port = intIn(portInput, 'Port', 1, 65535, defaultPort(type, params));
     if (!port) throw new CheckError('Port is required for this check type');
+
+    // The type's secret: encrypted, or kept while the check goes to the same place.
+    const label = secretLabel(type, params);
+    if (label) {
+      const secured = protectParams({
+        type, deviceId, host: host || null, port, params,
+      }, secretsFrom);
+      if (secured.missing) {
+        throw new CheckError(secured.targetChanged
+          ? `The check now goes somewhere else: enter the ${label.toLowerCase()} again`
+          : `${label} is required`);
+      }
+      params = secured.params;
+    }
 
     const intervalSeconds = Number(pick('intervalSeconds', DEFAULT_INTERVAL));
     if (!CHECK_INTERVALS.includes(intervalSeconds)) throw new CheckError(`Interval must be one of ${CHECK_INTERVALS.join(', ')} seconds`);
@@ -367,16 +434,76 @@ class CheckService {
     const row = await prisma.serviceCheck.findUnique({ where: { id } });
     if (!row) throw new CheckError('Check not found', 404);
     await prisma.serviceCheck.delete({ where: { id } });
+    checkRollup.forget([id]);
     await this.clearAlerts(row);
     if (row.decidesStatus) await deviceStatus.syncDevice(row.deviceId);
     this.emit('checks:removed', { ids: [id] });
     return { id };
   }
 
+  /**
+   * One action on several checks (the /checks table's selection). Each goes
+   * through update()/remove(), so events, alerts and the deciding check's
+   * device status follow as for a single edit. Run starts the enabled ones
+   * without waiting (their results arrive over checks:updated).
+   * @returns {{ action, done: number, skipped: Array<{ id, reason }> }}
+   */
+  async bulk(ids, action) {
+    if (!BULK_ACTIONS.includes(action)) throw new CheckError(`action must be one of ${BULK_ACTIONS.join(', ')}`);
+    if (!Array.isArray(ids) || !ids.length || ids.some((id) => typeof id !== 'string')) throw new CheckError('ids must be a list of check ids');
+    if (ids.length > MAX_BULK) throw new CheckError(`At most ${MAX_BULK} checks at once`);
+    const unique = [...new Set(ids)];
+    const rows = await getPrisma().serviceCheck.findMany({ where: { id: { in: unique } }, include: INCLUDE });
+    const byId = new Map(rows.map((r) => [r.id, r]));
+    const skipped = [];
+    let done = 0;
+    const patch = {
+      pause: { enabled: false }, resume: { enabled: true }, 'alerts-on': { alertWhenFailing: true }, 'alerts-off': { alertWhenFailing: false },
+    }[action];
+    for (const id of unique) {
+      const row = byId.get(id);
+      if (!row) {
+        skipped.push({ id, reason: 'Not found' });
+        continue;
+      }
+      try {
+        if (action === 'delete') {
+          await this.remove(id);
+        } else if (action === 'run') {
+          if (!row.enabled) {
+            skipped.push({ id, reason: 'Turned off' });
+            continue;
+          }
+          if (this.running.has(id)) {
+            skipped.push({ id, reason: 'Already running' });
+            continue;
+          }
+          this.schedule(row);
+        } else {
+          const key = Object.keys(patch)[0];
+          if (row[key] === patch[key]) {
+            skipped.push({ id, reason: 'No change' });
+            continue;
+          }
+          await this.update(id, patch);
+        }
+        done += 1;
+      } catch (error) {
+        if (!(error instanceof CheckError)) throw error;
+        skipped.push({ id, reason: error.message });
+      }
+    }
+    logger.info(`Checks bulk ${action}: ${done} done, ${skipped.length} skipped`);
+    return { action, done, skipped };
+  }
+
   /** Run an unsaved check once (the form's Test button). Saves nothing. */
   async test(input) {
+    // Editing a saved check: its stored secret may stand in for a masked one.
+    const { id, ...body } = input || {};
+    const saved = typeof id === 'string' && id ? await getPrisma().serviceCheck.findUnique({ where: { id } }) : null;
     // A test decides nothing, so it needn't be the device's only deciding check.
-    const { data, device } = await this.normalize({ ...input, decidesStatus: false });
+    const { data, device } = await this.normalize({ ...body, decidesStatus: false }, null, { secretsFrom: saved });
     const result = await this.probe({ ...data, device });
     return { ...result, target: data.host || device?.ipAddress || null };
   }
@@ -441,8 +568,16 @@ class CheckService {
         outcome: 'down', latencyMs: null, message, data: {},
       });
     }
+    let params;
+    try {
+      params = revealParams(check.type, check.params || {});
+    } catch {
+      return Promise.resolve({
+        outcome: 'down', latencyMs: null, message: 'The stored secret can\'t be read (was ENCRYPTION_KEY changed without npm run key:rotate?); enter it again', data: {},
+      });
+    }
     return runProbe({
-      type: check.type, host, port: check.port, params: check.params || {}, timeoutMs: check.timeoutSeconds * 1000,
+      type: check.type, host, port: check.port, params, timeoutMs: check.timeoutSeconds * 1000,
     }, { allowLocal: this.allowLocal });
   }
 
@@ -472,6 +607,7 @@ class CheckService {
       },
     });
     if (!count) return null;
+    checkRollup.record(check.id, result, at);
     const row = {
       ...check, status, failures, lastCheckedAt: at, lastLatencyMs: result.latencyMs ?? null, lastResult: message, lastData: result.data || null, ...(changed && { lastChangedAt: at }),
     };
@@ -579,3 +715,4 @@ module.exports.Limiter = Limiter;
 module.exports.normalizeParams = normalizeParams;
 module.exports.normalizeHost = normalizeHost;
 module.exports.RUN_STATS_JOB = RUN_STATS_JOB;
+module.exports.BULK_ACTIONS = BULK_ACTIONS;

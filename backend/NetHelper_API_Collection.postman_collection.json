@@ -4785,6 +4785,33 @@
           "response": []
         },
         {
+          "name": "POST /checks/bulk",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/checks/bulk",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "checks",
+                "bulk"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{}"
+            }
+          },
+          "response": []
+        },
+        {
           "name": "GET /checks/:checkId",
           "request": {
             "method": "GET",
@@ -4797,6 +4824,31 @@
               "path": [
                 "checks",
                 ":checkId"
+              ],
+              "variable": [
+                {
+                  "key": "checkId",
+                  "value": ""
+                }
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "GET /checks/:checkId/history",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/checks/:checkId/history",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "checks",
+                ":checkId",
+                "history"
               ],
               "variable": [
                 {

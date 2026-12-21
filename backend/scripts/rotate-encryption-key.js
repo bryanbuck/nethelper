@@ -7,7 +7,8 @@
  * fields inside GitBackupConfig.credentials (per git-backup.service.js), a
  * webhook NotificationChannel's URL and header values, AppBackupConfig's
  * passphrase and SFTP secrets, EmailServerConfig's password, and the header
- * values of HTTP Request steps inside Automation.elements (services/automation/secrets.js).
+ * values of HTTP Request steps inside Automation.elements (services/automation/secrets.js),
+ * and the secret in a service check's params (services/checks/check-secrets.js).
  *
  * Usage (from backend/, with the NEW key already in .env as ENCRYPTION_KEY):
  *   OLD_ENCRYPTION_KEY='<old key>' node scripts/rotate-encryption-key.js [--dry-run]
@@ -26,6 +27,7 @@ const { PrismaClient } = require('@prisma/client');
 const encryption = require('../src/utils/encryption');
 const { CLOUD_PROVIDERS } = require('../src/constants/vendors');
 const { rotateElements } = require('../src/services/automation/secrets');
+const { rotateParams } = require('../src/services/checks/check-secrets');
 
 // The fallback utils/encryption.js used before 2026-09 when ENCRYPTION_KEY was unset.
 const LEGACY_DEFAULT_KEY = 'default-key-change-this-in-production-for-security';
@@ -209,6 +211,16 @@ async function main() {
       if (next) {
         updates.push((tx) => tx.automation.update({ where: { id: automation.id }, data: { elements: next } }));
       }
+    }
+
+    // ServiceCheck.params: a web page check's password/token/header value, a RADIUS shared secret
+    for (const check of await prisma.serviceCheck.findMany({ select: { id: true, name: true, type: true, params: true } })) {
+      const next = rotateParams(check.type, check.params, (ciphertext) => {
+        const result = planValue(ciphertext);
+        record(`ServiceCheck ${check.id} (${check.name}) secret`, result);
+        return result.status === 'rotate' ? result.value : null;
+      });
+      if (next) updates.push((tx) => tx.serviceCheck.update({ where: { id: check.id }, data: { params: next } }));
     }
 
     console.log(`To rotate: ${counts.rotate}  already current: ${counts.current}  undecryptable: ${counts.fail}`);

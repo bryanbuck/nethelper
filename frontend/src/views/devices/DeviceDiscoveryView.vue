@@ -285,6 +285,16 @@
 
           <template #item.actions="{ item }">
             <v-btn
+              v-if="canEdit && item.ipAddress"
+              icon="mdi-heart-plus-outline"
+              size="small"
+              variant="text"
+              class="mr-1"
+              aria-label="Add check"
+              title="Add a service check: a web page, a certificate, a greeting (from its open ports)"
+              @click="openCheckDialog(item)"
+            />
+            <v-btn
               v-if="inventoryInfo(item)?.known"
               size="small"
               variant="text"
@@ -322,7 +332,7 @@
                 Ignore
               </v-btn>
             </template>
-            <span v-else class="text-medium-emphasis text-body-2">—</span>
+            <span v-else-if="!canEdit" class="text-medium-emphasis text-body-2">—</span>
           </template>
         </v-data-table>
       </v-card>
@@ -411,6 +421,9 @@
       </v-card>
     </v-dialog>
 
+    <!-- A service check on a host (or the watched device it already is) -->
+    <CheckFormDialog v-model="showCheckDialog" :seed="checkSeed" @saved="onCheckSaved" />
+
     <!-- Watch discovered hosts (ping only) -->
     <WatchDeviceDialog v-model="showWatchDialog" :discovered="watchTargets" @watched="onWatched" />
 
@@ -484,6 +497,7 @@ import { useDiscoveryStore } from '@/stores/discovery'
 import { useWebSocket } from '@/composables/useWebSocket'
 import ImportDiscoveredDialog from '@/components/discovery/ImportDiscoveredDialog.vue'
 import WatchDeviceDialog from '@/components/devices/WatchDeviceDialog.vue'
+import CheckFormDialog from '@/components/checks/CheckFormDialog.vue'
 import ActionButton from '@/components/common/ActionButton.vue'
 import { cloudProviderLabel } from '@/models/vendors'
 import { inventoryInfo } from '@/models/discovered-inventory'
@@ -728,6 +742,19 @@ const onWatched = ({ failed = [] }) => {
   watchSelection.value = []
   watchTargets.value = []
 }
+
+// A check on a scanned host: on the watched device it already is, else on its address.
+const showCheckDialog = ref(false)
+const checkSeed = ref(null)
+const openCheckDialog = (item) => {
+  const inv = item.inventory
+  const onWatched = inv?.watched && inv.match === 'same'
+  checkSeed.value = onWatched
+    ? { deviceId: inv.id, name: inv.name, openPorts: item.openPorts }
+    : { host: item.ipAddress, name: item.hostname || '', openPorts: item.openPorts }
+  showCheckDialog.value = true
+}
+const onCheckSaved = (row) => showSnackbar(`Added the check ${row.name}`)
 
 const openImportDialog = (device) => {
   importTarget.value = device

@@ -43,8 +43,17 @@
               :to="portLink(c)"
               @click="$emit('update:modelValue', false)"
             >
-              <template v-if="canEdit && !c.watched && c.state !== 'gone' && c.ip" #append>
+              <template v-if="canEdit && c.state !== 'gone' && (c.ip || c.watched)" #append>
                 <v-btn
+                  icon="mdi-heart-plus-outline"
+                  size="small"
+                  variant="text"
+                  aria-label="Add check"
+                  title="Add a service check on this client"
+                  @click.prevent.stop="addCheck(c)"
+                />
+                <v-btn
+                  v-if="!c.watched && c.ip"
                   size="small"
                   variant="text"
                   prepend-icon="mdi-eye-plus-outline"
@@ -98,12 +107,16 @@
     </v-card>
   </v-dialog>
   <WatchDeviceDialog v-model="watchOpen" :seed="watchSeed" @watched="onWatched" />
+  <CheckFormDialog v-model="checkOpen" :seed="checkSeed" @saved="onCheckSaved" />
 </template>
 
 <script setup>
 import { ref, computed, watch, onUnmounted } from 'vue'
 import { useAuthStore } from '@/stores/auth'
+import { useNotificationsStore } from '@/stores/notifications'
 import WatchDeviceDialog from '@/components/devices/WatchDeviceDialog.vue'
+import CheckFormDialog from '@/components/checks/CheckFormDialog.vue'
+import { clientCheckSeed } from '@/models/checks'
 import portsService from '@/services/ports.service'
 import { timeAgo } from '@/models/activity'
 
@@ -121,6 +134,14 @@ const watchClient = (c) => {
   watchSeed.value = { name: c.hostname || '', hostname: c.hostname, ipAddress: c.ip, macAddress: c.mac, vendor: c.vendor, profile: c.profile }
   watchOpen.value = true
 }
+const checkOpen = ref(false)
+const checkSeed = ref(null)
+const addCheck = (c) => {
+  checkSeed.value = clientCheckSeed(c)
+  checkOpen.value = true
+}
+const notifications = useNotificationsStore()
+const onCheckSaved = (row) => notifications.showSuccess(`Added the check ${row.name}`)
 const onWatched = () => {
   if (searched.value) run(searched.value)
 }

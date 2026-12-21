@@ -5,7 +5,8 @@ import {
   MAX_FAILURES_TO_DOWN, DEFAULT_FAILURES_TO_DOWN, DNS_RECORD_TYPES, HTTP_SCHEMES, PARAM_DEFAULTS, CHECK_FAILED_RULE,
   CERT_EXPIRING_RULE, CHECK_ALERT_DELAYS, CHECK_TYPE_INFO, CHECK_STATUS_INFO, ALERT_DELAY_OPTIONS, RULE_DELAY,
   targetText, checkSummary, parseUrl, blankCheck, defaultPort, deviceChecksChip, mergeChecks, resultDataLines,
-  delayToPicker, pickerToDelay
+  delayToPicker, pickerToDelay, suggestChecks, seedCheck, applySuggestion, clientCheckSeed, checkLatencyPoint, checkLatencyLines,
+  checkLaneClass, checkSegmentLines, checkAvailabilityInfo, bulkResultText, SECRET_PARAMS, SECRET_MASK, HTTP_AUTH_TYPES, AUTH_OPTIONS, secretLabel
 } from '@/models/checks'
 import { ALERT_RULE_LABELS } from '@/models/alerts'
 import { activityInfo } from '@/models/activity'
@@ -114,5 +115,54 @@ describe('activity', () => {
     const flap = activityInfo({ kind: 'check', checkName: 'Portal', checkType: 'http', status: 'up', count: 3, at: '2026-12-17T10:09:00Z', since: '2026-12-17T10:00:00Z' })
     expect(flap.label).toBe('Portal flapping')
     expect(flap.detail).toMatch(/3 changes in 9 min, now up/)
+  })
+})
+
+describe('round 2 helpers', () => {
+  it('suggests checks from open ports: 443 a page and its certificate, 22 a greeting, others a port', () => {
+    expect(suggestChecks([22, 443, 3389]).map((s) => s.label)).toEqual(['Web page (443)', 'TLS certificate (443)', 'Service greeting (22)', 'TCP port (3389)'])
+    expect(suggestChecks([])).toEqual([])
+    expect(suggestChecks(['80', 'x'])[0]).toMatchObject({ type: 'http', port: 80, params: { scheme: 'http' } })
+  })
+
+  it('seeds a form from a host or a watched device', () => {
+    const fromHost = seedCheck({ host: '10.0.0.9', name: 'nas', openPorts: [443] })
+    expect(fromHost.check).toMatchObject({ type: 'http', host: '10.0.0.9', port: 443, name: 'nas web page', deviceId: null })
+    expect(fromHost.suggestions).toHaveLength(2)
+    const onDevice = seedCheck({ deviceId: 'd1', name: 'Printer' })
+    expect(onDevice.check).toMatchObject({ type: 'http', deviceId: 'd1', host: '', name: 'Printer web page' })
+    expect(applySuggestion(fromHost.check, fromHost.suggestions[1])).toMatchObject({ type: 'tls', port: 443, host: '10.0.0.9', params: { warnDays: 21 } })
+    expect(seedCheck({ host: '10.0.0.7', openPorts: [22] }).check.name).toBe('10.0.0.7 service greeting')
+    expect(clientCheckSeed({ ip: '10.0.0.5', hostname: 'cam', watched: null })).toEqual({ host: '10.0.0.5', name: 'cam' })
+    expect(clientCheckSeed({ ip: '10.0.0.5', watched: { id: 'd2', name: 'Cam' } })).toEqual({ deviceId: 'd2', name: 'Cam' })
+  })
+
+  it('maps hourly check points onto the ping lane helpers', () => {
+    expect(checkLatencyPoint({ at: 'x', runs: 4, up: 2, degraded: 1, down: 1, minMs: 5, avgMs: 9, maxMs: 20 }))
+      .toEqual({ at: 'x', checks: 4, answered: 3, offline: 1, degraded: 1, lossPct: 25, minMs: 5, avgMs: 9, maxMs: 20 })
+    expect(checkLatencyLines({ checks: 4, answered: 3, lossPct: 25, avgMs: 9, minMs: 5, maxMs: 20 })).toEqual(['Average 9 ms (min 5 ms, max 20 ms)', '1 of 4 runs failed (25%)'])
+    expect(checkLatencyLines({ checks: 0 })).toEqual(['Not run in this time'])
+    expect(checkLaneClass('degraded')).toBe('state-warning')
+    expect(checkLaneClass('paused')).toBe('state-removed')
+    expect(checkSegmentLines({ label: 'Web', decides: true }, { state: 'down', message: 'HTTP 502', latencyMs: 30 }))
+      .toEqual(['Web: Down', 'HTTP 502', 'Decides the device\'s status'])
+    expect(checkAvailabilityInfo({ runs: 10, down: 1, availabilityPct: 100 })).toEqual({ text: '99.9%', color: 'success' })
+    expect(checkAvailabilityInfo(null)).toEqual({ text: 'No runs', color: 'medium-emphasis' })
+  })
+
+  it('says what a bulk action did and why the rest was skipped', () => {
+    expect(bulkResultText({ action: 'pause', done: 2, skipped: [] })).toBe('Paused 2 checks')
+    expect(bulkResultText({ action: 'run', done: 1, skipped: [{ id: 'a', reason: 'Turned off' }, { id: 'b', reason: 'Turned off' }] }))
+      .toBe('Started 1 check; 2 skipped (Turned off)')
+  })
+
+  it('names the secret field and mirrors the secret params', () => {
+    expect(SECRET_PARAMS).toEqual(backend.SECRET_PARAMS)
+    expect(SECRET_MASK).toBe(backend.SECRET_MASK)
+    expect(HTTP_AUTH_TYPES).toEqual(backend.HTTP_AUTH_TYPES)
+    expect(AUTH_OPTIONS.map((o) => o.value)).toEqual(HTTP_AUTH_TYPES)
+    expect(secretLabel('http', { authType: 'bearer' })).toBe('Token')
+    expect(secretLabel('http', { authType: 'none' })).toBeNull()
+    expect(secretLabel('radius')).toBe('Shared secret')
   })
 })
