@@ -4,6 +4,10 @@ All notable changes to NetHelper. Versions follow [Semantic Versioning](https://
 
 ## [Unreleased]
 
+## [0.9.3-beta.2] — 2026-12-22
+
+The second beta of 0.9.3: Discovery says where each MAC came from or why there is none, devices nothing has observed read Unknown instead of offline, and a schedule that can't run no longer stops the backend from starting. Some settings are now checked at startup: read Upgrading below first.
+
 ### Added
 - **Discovery says where each MAC came from.** In a scan's results, the MAC column shows its source (the sweep, the NetHelper server's ARP table, Port Identity, or a cloud), and for a host without a MAC an explanation of why: on a routed subnet no switch NetHelper reads knows it, Port Identity is turned off, switches see several MACs on that address, or NetHelper runs in Docker's bridge network. Scans taken before this version show neither.
 - **Automation schedules on System Status.** Each scheduled automation now appears under Scheduled work, and like config backup schedules it raises **Scheduled work stopped** when its schedule stops firing.
