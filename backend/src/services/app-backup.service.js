@@ -30,6 +30,7 @@ const { pipeline } = require('stream/promises');
 const { PassThrough } = require('stream');
 const { CronExpressionParser } = require('cron-parser');
 const { getPrisma } = require('../config/database');
+const { parseCron } = require('../utils/cron');
 const { getQueue } = require('../config/bull');
 const { getIO } = require('../websocket/socket.handler');
 const encryption = require('../utils/encryption');
@@ -326,7 +327,7 @@ class AppBackupService {
       const cronExpression = String(input.cronExpression ?? merged.cronExpression).trim();
       const timezone = String(input.timezone ?? merged.timezone).trim() || 'UTC';
       try {
-        CronExpressionParser.parse(cronExpression, { tz: timezone });
+        parseCron(cronExpression, timezone);
       } catch (error) {
         throw httpError(`Invalid schedule: ${error.message}`);
       }
@@ -536,6 +537,7 @@ class AppBackupService {
       if (job.id === SCHEDULE_JOB_ID) await queue.removeRepeatableByKey(job.key).catch(() => {});
     }
     if (config?.enabled) {
+      parseCron(config.cronExpression, config.timezone); // never hand Bull an unchecked expression
       await queue.add(SCHEDULE_JOB_NAME, {}, {
         repeat: { cron: config.cronExpression, tz: config.timezone || 'UTC' },
         jobId: SCHEDULE_JOB_ID,

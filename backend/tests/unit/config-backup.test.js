@@ -716,3 +716,30 @@ describe('runBackupBatch with cloud scopes', () => {
     expect(scopeBackupService.runScopeBackups).not.toHaveBeenCalled();
   });
 });
+
+describe('schedules', () => {
+  const { getQueue } = require('../../src/config/bull');
+  let queue;
+  beforeEach(() => {
+    queue = { add: jest.fn(async () => ({})), getRepeatableJobs: jest.fn(async () => []), removeRepeatable: jest.fn(async () => {}) };
+    getQueue.mockReturnValue(queue);
+    mockPrisma.backupSchedule.create = jest.fn(async ({ data }) => ({ id: 's1', ...data }));
+  });
+
+  test('an expression Bull would refuse is a 400 and saves nothing', async () => {
+    await expect(configBackupService.createSchedule({ name: 'x', cronExpression: 'H 2 * * *' })).rejects.toMatchObject({ statusCode: 400 });
+    expect(mockPrisma.backupSchedule.create).not.toHaveBeenCalled();
+    expect(queue.add).not.toHaveBeenCalled();
+  });
+
+  test('at startup a stored schedule that can\'t run doesn\'t stop the others or the server', async () => {
+    mockPrisma.backupSchedule.findMany = jest.fn(async () => [
+      { id: 'bad', name: 'bad', cronExpression: 'H 2 * * *', timezone: 'UTC' },
+      { id: 'huge', name: 'huge', cronExpression: `${'*,'.repeat(5000)}* * * * *`, timezone: 'UTC' },
+      { id: 'good', name: 'good', cronExpression: '0 2 * * *', timezone: 'UTC' },
+    ]);
+    await configBackupService.syncSchedules();
+    expect(queue.add.mock.calls.map(([, data]) => data.scheduleId)).toEqual(['good']);
+    configBackupService.unregisterSchedule({ id: 'good' });
+  });
+});
