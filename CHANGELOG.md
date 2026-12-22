@@ -4,6 +4,10 @@ All notable changes to NetHelper. Versions follow [Semantic Versioning](https://
 
 ## [Unreleased]
 
+## [0.9.3-beta.2] — 2026-12-22
+
+The second beta of 0.9.3: Discovery says where each MAC came from or why there is none, devices nothing has observed read Unknown instead of offline, and a schedule that can't run no longer stops the backend from starting. Some settings are now checked at startup: read Upgrading below first.
+
 ### Added
 - **Discovery says where each MAC came from.** In a scan's results, the MAC column shows its source (the sweep, the NetHelper server's ARP table, Port Identity, or a cloud), and for a host without a MAC an explanation of why: on a routed subnet no switch NetHelper reads knows it, Port Identity is turned off, switches see several MACs on that address, or NetHelper runs in Docker's bridge network. Scans taken before this version show neither.
 - **Automation schedules on System Status.** Each scheduled automation now appears under Scheduled work, and like config backup schedules it raises **Scheduled work stopped** when its schedule stops firing.
@@ -15,9 +19,12 @@ All notable changes to NetHelper. Versions follow [Semantic Versioning](https://
 ### Fixed
 - **Renaming a service check could clear an active alert.** Renaming a check or saving it with an unchanged masked credential now preserves its last result, failure count and open alerts.
 - **Merging devices left references to the merged-away rows.** A Port Identity client that had moved to a merged switch, a Manual or Schedule trigger's device list, and a saved Network Map position now follow the kept device.
-- **A direct device NetHelper has never observed no longer reads offline.** With ping turned off, or before its first ping, its status is now **Unknown** everywhere: the Devices page (chip, filter, counts, default order), automation conditions, Prometheus, the inventory list and the MCP tools. In Nagios, `/metrics/check` returns UNKNOWN for it unless an open alert says more.
-- **A schedule the job scheduler can't run could keep NetHelper from starting.** Backup and automation schedules written as `H 2 * * *`, `@weekdays`, `@weekends` or `@minutely` were accepted but could never run, and a config backup schedule saved that way stopped the backend at its next start. They are now refused when saved, and a stored one is logged and skipped at startup. Oversized expressions are refused too (the `cron-parser` memory exhaustion advisory).
+- **A direct device NetHelper has never observed no longer reads offline.** With ping turned off, or before its first ping, its status is now **Unknown** everywhere: the Devices page (chip, filter, counts, default order), automation conditions, Prometheus, the inventory list, the MCP tools and System Status's device counts. In Nagios, `/metrics/check` returns UNKNOWN for it unless an open alert says more.
+- **A schedule the job scheduler can't run could keep NetHelper from starting.** Backup and automation schedules written as `H 2 * * *`, `@weekdays`, `@weekends` or `@minutely` were accepted but could never run, and a config backup schedule saved that way stopped the backend at its next start. They are now refused when saved, and a stored one is skipped at startup with a log line naming the schedule or automation. Oversized expressions are refused too (the `cron-parser` memory exhaustion advisory).
 - **The Network Map ignored service checks.** A watched device whose status is decided by a check showed its ping status on the map; it now shows the check's, in 2D and 3D. When such a check changes, an open page (the map, the Devices data) also updates at once instead of after a reload.
+
+### Security
+- Updated `ws` (two denial-of-service fixes, GHSA-8862-65x6-997w and GHSA-25qv-j4h4-x525) and `nodemailer` (email address parsing).
 
 ### Upgrading
 - **Offline counts may drop**: direct devices with ping turned off move from offline to unknown. `nethelper_device_status` has a new `status="unknown"` series and `/metrics/inventory` can return `unknown`. An automation that relied on `status = offline` to match such devices no longer does; `status != online` still matches them.

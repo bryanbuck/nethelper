@@ -89,6 +89,18 @@ class AutomationScheduleService {
     return { cronExpression: String(config.schedule).trim(), timezone: config.timezone || 'UTC', config };
   }
 
+  /**
+   * An active automation whose Schedule trigger can't be scheduled (a stored
+   * cron expression Bull refuses, a step that no longer validates) would
+   * otherwise stop running without a word.
+   */
+  warnUnscheduled(automation) {
+    if (!automation?.active || !automation.enabled) return;
+    const { graph, errors, triggerType } = engine.validate(automation.elements);
+    if (!errors.length || triggerType !== 'schedule' || !isEnabled(graph.trigger)) return;
+    logger.warn(`Automation "${automation.name}" is active but its schedule is not running: ${errors.join('; ')}`);
+  }
+
   async sync(automationId) {
     const prisma = getPrisma();
     const automation = await prisma.automation.findUnique({
@@ -100,6 +112,7 @@ class AutomationScheduleService {
 
     const want = automation && this.desired(automation);
     if (!want) {
+      this.warnUnscheduled(automation);
       if (existing.length) await prisma.schedule.deleteMany({ where: { automationId } });
       return null;
     }

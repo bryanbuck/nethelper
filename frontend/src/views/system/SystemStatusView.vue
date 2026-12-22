@@ -558,6 +558,7 @@
                       <span class="text-success">{{ usage.devices.online }} online</span> ·
                       <span class="text-error">{{ usage.devices.offline }} offline</span> ·
                       <span class="text-warning">{{ usage.devices.warning }} warning</span>
+                      <template v-if="usage.devices.unknown"> · {{ usage.devices.unknown }} unknown</template>
                     </div>
                     <div class="text-caption text-medium-emphasis">{{ vendorLine }}</div>
                   </v-col>
