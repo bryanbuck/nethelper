@@ -16,7 +16,7 @@
  * parity spec loads it).
  */
 
-const { CronExpressionParser } = require('cron-parser');
+const { parseCron } = require('../../utils/cron');
 const { getPrisma } = require('../../config/database');
 const alertService = require('../alert.service');
 const { effectiveStatus } = require('../../utils/device-status');
@@ -169,7 +169,7 @@ function parseSchedule(config) {
     throw new Error(`unknown timezone ${timezone}`);
   }
   try {
-    return CronExpressionParser.parse(String(config.schedule || '').trim(), { tz: timezone });
+    return parseCron(config.schedule, timezone);
   } catch (error) {
     throw new Error(`invalid cron expression "${config.schedule}": ${error.message}`);
   }

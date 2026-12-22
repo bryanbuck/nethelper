@@ -202,6 +202,7 @@ describe('app-backup.service', () => {
 
   test('settings: schedule and retention validated, the passphrase kept unless replaced', () => {
     expect(() => appBackup.validateSettings({ cronExpression: 'nope' }, null)).toThrow(/Invalid schedule/);
+    expect(() => appBackup.validateSettings({ cronExpression: '@weekdays' }, null)).toThrow(/Invalid schedule/);
     expect(() => appBackup.validateSettings({ retainCount: 0 }, null)).toThrow(/between 1 and 1000/);
     expect(() => appBackup.validateSettings({ encrypt: true }, null)).toThrow(/Set a passphrase/);
     expect(() => appBackup.validateSettings({ encrypt: true, passphrase: 'short' }, null)).toThrow(/at least 12/);

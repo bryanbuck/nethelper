@@ -2,7 +2,7 @@ const fs = require('fs').promises;
 const path = require('path');
 const crypto = require('crypto');
 const { EventEmitter } = require('events');
-const { CronExpressionParser } = require('cron-parser');
+const { parseCron } = require('../utils/cron');
 const { getPrisma } = require('../config/database');
 const CloudProviderFactory = require('./cloud-providers/cloud-provider-factory');
 const settingsService = require('./settings.service');
@@ -100,7 +100,7 @@ class ConfigBackupService {
 
   parseCron(cronExpression, timezone) {
     try {
-      return CronExpressionParser.parse(cronExpression, { tz: timezone || 'UTC' });
+      return parseCron(cronExpression, timezone);
     } catch (error) {
       const err = new Error(`Invalid cron expression "${cronExpression}": ${error.message}`);
       err.statusCode = 400;
@@ -885,6 +885,7 @@ class ConfigBackupService {
   }
 
   async registerSchedule(schedule) {
+    this.parseCron(schedule.cronExpression, schedule.timezone); // never hand Bull an unchecked expression
     const queue = getQueue('configBackup');
     await queue.add(
       SCHEDULED_JOB_NAME,
@@ -916,7 +917,8 @@ class ConfigBackupService {
   /**
    * Reconcile Bull repeatable jobs with the schedules stored in the DB.
    * Called once at server startup: drops orphaned repeatables and registers
-   * every active schedule.
+   * every active schedule. One that can't be registered is logged and left
+   * out; it must not keep the others, or the server, from starting.
    */
   async syncSchedules() {
     const prisma = getPrisma();
@@ -930,10 +932,16 @@ class ConfigBackupService {
     }
 
     const schedules = await prisma.backupSchedule.findMany({ where: { active: true } });
+    let registered = 0;
     for (const schedule of schedules) {
-      await this.registerSchedule(schedule);
+      try {
+        await this.registerSchedule(schedule);
+        registered += 1;
+      } catch (error) {
+        logger.error(`Backup schedule "${schedule.name}" is not running: ${error.message}`);
+      }
     }
-    logger.info(`Backup schedule sync complete: ${schedules.length} active schedule(s) registered`);
+    logger.info(`Backup schedule sync complete: ${registered} active schedule(s) registered`);
   }
 }
 
