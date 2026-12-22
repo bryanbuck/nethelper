@@ -121,8 +121,8 @@ check_nethelper -H https://nethelper.example.com -T /etc/nagios/nethelper.token 
 NETHELPER CRITICAL - core-sw1 (10.0.0.2) is offline; 1 open alert: core-sw1 is not answering ping | open_alerts=1;;;0
 ```
 
-- **One device** (`-d`: name, IP, serial, MAC or id): OK when online (or in maintenance), WARNING when ping and the cloud disagree, CRITICAL when offline, UNKNOWN when NetHelper has no status for it (ping off and no cloud). An open, unacknowledged critical or warning alert on it raises the state to match; the worse one wins. Performance data: `rtt` (seconds) and `open_alerts`.
-- **The fleet** (no `-d`): CRITICAL while any critical alert is open and unacknowledged, WARNING for a warning one, else OK. Acknowledged and info alerts don't change it. Performance data: device counts by status and alert counts.
+- **One device** (use `-d` with a name, IP, serial, MAC or id) returns OK when online or in maintenance, WARNING when ping and the cloud disagree or a deciding check is degraded, and CRITICAL when offline. A deciding service check takes precedence over ping. Only cloud-managed devices use cloud status. A direct device without a deciding check result returns UNKNOWN while ping is off or before its first ping result. An open, unacknowledged warning or critical alert can raise the verdict, even from UNKNOWN. Performance data includes `open_alerts` and, when available, `rtt` in seconds.
+- **The fleet** (omit `-d`) returns CRITICAL while any critical alert is open and unacknowledged, WARNING for a warning one, else OK. Acknowledged and info alerts don't change it. Performance data includes device and alert counts. Devices with no status contribute only to the total device count.
 - A device that doesn't exist or is outside the token's device groups is UNKNOWN, as are a wrong token, an unreachable NetHelper and metrics export being off (the message says which).
 
 The token is read from a file (`-T`) or `NETHELPER_TOKEN` and handed to curl on standard input, never on the command line, where other users could read it. `-t` sets the timeout (10 s), `-k` accepts a self-signed certificate.

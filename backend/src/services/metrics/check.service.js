@@ -6,8 +6,8 @@
  *   - one device (`device` = id, name, IP, serial or MAC): its displayed
  *     status (effectiveStatus) and its open, unacknowledged alerts.
  *     online/maintenance OK, warning WARNING, offline CRITICAL, no status at
- *     all (ping off and no cloud) UNKNOWN; an open critical/warning alert on
- *     it raises the state to match. The worst wins.
+ *     all (no ping, cloud or deciding check result) UNKNOWN. An open warning
+ *     or critical alert raises the state to match. The worst wins.
  *   - the fleet (no `device`): open, unacknowledged alerts in the token's
  *     scope, critical → CRITICAL, warning → WARNING, else OK. Acknowledged
  *     alerts and info alerts don't change the state; device counts go in the
@@ -65,6 +65,19 @@ function alertsText(open) {
 }
 
 const STATUS_STATE = { online: 'OK', maintenance: 'OK', warning: 'WARNING', offline: 'CRITICAL' };
+const STATUS_SELECT = {
+  managementMode: true, pingEnabled: true, pingStatus: true, checkStatus: true, cloudStatus: true,
+};
+
+// Even direct devices have a required cloudStatus (default offline). Only a
+// cloud-managed device has a cloud observation. A disabled ping may be stale.
+function observedStatus(device) {
+  const { managementMode, checkStatus } = device;
+  const pingStatus = device.pingEnabled === false ? null : device.pingStatus;
+  const cloudStatus = managementMode === 'cloud' ? device.cloudStatus : null;
+  if (!checkStatus && !pingStatus && !cloudStatus) return null;
+  return effectiveStatus({ managementMode, checkStatus, pingStatus, cloudStatus });
+}
 
 async function checkDevice(ref, scope) {
   const { resolveDevice } = require('../ai/tools/helpers'); // eslint-disable-line global-require
@@ -72,8 +85,7 @@ async function checkDevice(ref, scope) {
   try {
     device = await resolveDevice(ref, scope, {
       select: {
-        id: true, name: true, ipAddress: true, managementMode: true, pingEnabled: true,
-        pingStatus: true, checkStatus: true, pingResponseTime: true, cloudStatus: true,
+        id: true, name: true, ipAddress: true, pingResponseTime: true, ...STATUS_SELECT,
       },
     });
   } catch (error) {
@@ -88,14 +100,13 @@ async function checkDevice(ref, scope) {
     orderBy: [{ severity: 'asc' }, { lastSeenAt: 'desc' }], // 'critical' sorts before 'warning'
   });
 
-  const known = Boolean(device.pingStatus || device.cloudStatus);
-  const status = known ? effectiveStatus(device) : null;
-  const statusState = known ? (STATUS_STATE[status] || 'UNKNOWN') : 'UNKNOWN';
-  const state = worst(statusState, alertState(open));
+  const status = observedStatus(device);
+  const state = worst(STATUS_STATE[status] || 'UNKNOWN', alertState(open));
 
   const who = `${clean(device.name)}${device.ipAddress && device.ipAddress !== device.name ? ` (${device.ipAddress})` : ''}`;
-  const rtt = device.pingStatus === 'online' && Number.isFinite(device.pingResponseTime) ? device.pingResponseTime : null;
-  const parts = [known
+  const rtt = device.pingEnabled !== false && device.pingStatus === 'online' && Number.isFinite(device.pingResponseTime)
+    ? device.pingResponseTime : null;
+  const parts = [status
     ? `${who} is ${status}${rtt !== null ? `, ping ${rtt} ms` : ''}`
     : `${who}: NetHelper has no status for it (${device.pingEnabled === false ? 'ping is off' : 'not pinged yet'}, no cloud status)`];
   const alerts = alertsText(open);
@@ -119,15 +130,14 @@ async function checkFleet(scope) {
     prisma.alert.count({ where: { ...via, status: 'acknowledged' } }),
     prisma.device.findMany({
       where: metricsService.scopedDevices(scope),
-      select: { managementMode: true, pingStatus: true, checkStatus: true, cloudStatus: true },
+      select: STATUS_SELECT,
     }),
   ]);
 
   const counts = { online: 0, warning: 0, offline: 0 };
   for (const d of devices) {
-    if (!d.pingStatus && !d.cloudStatus) continue;
-    const s = effectiveStatus(d);
-    if (s in counts) counts[s] += 1;
+    const s = observedStatus(d);
+    if (s && s in counts) counts[s] += 1;
   }
   const critical = open.filter((a) => a.severity === 'critical').length;
   const warning = open.length - critical;

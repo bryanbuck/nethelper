@@ -15,6 +15,7 @@ All notable changes to NetHelper. Versions follow [Semantic Versioning](https://
 ### Fixed
 - **Renaming a service check could clear an active alert.** Renaming a check or saving it with an unchanged masked credential now preserves its last result, failure count and open alerts.
 - **Merging devices left references to the merged-away rows.** A Port Identity client that had moved to a merged switch, a Manual or Schedule trigger's device list, and a saved Network Map position now follow the kept device.
+- **Nagios could report a direct device offline before its first ping or with ping turned off.** Without a deciding service check or an open warning or critical alert, `/metrics/check` now returns UNKNOWN for that device and leaves it out of the fleet's offline count.
 
 ### Upgrading
 - One database migration (where each discovered MAC came from), applied automatically when the backend starts.
