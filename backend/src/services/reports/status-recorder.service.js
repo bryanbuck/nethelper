@@ -10,8 +10,11 @@
  * couldn't read its database, or had not observed the device ('unknown') is
  * credited to nothing: reports show it as not measured.
  *
- * An outage is counted on the day it begins. One still open at midnight or at
- * a restart goes on (lastStatus, runningOutage), so it is counted once.
+ * An outage is counted when a device is seen going offline, on that day. One
+ * already offline when it is first observed adds offline time but no outage:
+ * when it began isn't known, and an upgrade would count every one at once. An
+ * outage still open at midnight or at a restart goes on (lastStatus,
+ * runningOutage), so it is counted once.
  *
  * Today's row of every device is held in memory and written whole every
  * FLUSH_MS, before a report is built, and at shutdown: a write can be repeated
@@ -153,7 +156,7 @@ class StatusRecorderService {
       const status = effectiveStatus(device);
       if (status !== UNKNOWN) {
         if (status === 'offline' && row.lastStatus !== 'offline') {
-          row.outages += 1;
+          if (row.lastStatus) row.outages += 1;
           row.runningOutage = 0;
           entry.dirty = true;
         }

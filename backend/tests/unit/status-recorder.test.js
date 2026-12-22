@@ -76,9 +76,29 @@ describe('time', () => {
     expect(rowOf().online).toBe(TICK_MS);
   });
 
+  it('already offline when first observed is offline time, not an outage; the next one counts', async () => {
+    const [up, down] = [device(), device({ pingStatus: 'offline' })];
+    for (const [i, d] of [down, down, up, down].entries()) {
+      show(d);
+      await service.tick(T0 + i * TICK_MS); // eslint-disable-line no-await-in-loop
+      if (i === 1) expect(rowOf()).toMatchObject({ offline: TICK_MS, outages: 0, longestOutage: TICK_MS });
+    }
+    expect(rowOf().outages).toBe(1);
+  });
+
+  it('a device nothing had observed yet, then found offline, is not an outage', async () => {
+    show(device({ pingStatus: null }));
+    await service.tick(T0);
+    show(device({ pingStatus: 'offline' }));
+    await service.tick(T0 + TICK_MS);
+    expect(rowOf()).toMatchObject({ outages: 0, lastStatus: 'offline' });
+  });
+
   it('is split at midnight in the report time zone; an outage goes on and is counted once', async () => {
     mockZone = 'America/New_York';
     const midnight = Date.parse('2026-12-22T05:00:00Z');
+    show(device());
+    await service.tick(midnight - 120000);
     show(device({ pingStatus: 'offline' }));
     await service.tick(midnight - 90000);
     await service.tick(midnight - 30000);
