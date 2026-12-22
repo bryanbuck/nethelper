@@ -94,6 +94,7 @@
         >
           {{ devicesStore.watchedStats.total }} watched device{{ devicesStore.watchedStats.total === 1 ? '' : 's' }}
           <template v-if="devicesStore.watchedStats.offline"> · {{ devicesStore.watchedStats.offline }} offline</template>
+          <template v-else-if="devicesStore.watchedStats.unknown"> · {{ devicesStore.watchedStats.unknown }} unknown</template>
           <template v-else> · all answering</template>
         </v-chip>
       </div>

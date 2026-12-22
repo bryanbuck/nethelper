@@ -12,10 +12,18 @@
  * by services/checks/device-status.js) shows that check's status: ping is
  * then context only.
  *
+ * A device nothing has observed (a direct device not pinged yet, or with ping
+ * turned off) is `unknown`, not offline. Device.cloudStatus is required and
+ * defaults to offline, so it counts only for a cloud-managed device: callers
+ * must select managementMode.
+ *
  * Mirrored by `effectiveStatus` in frontend/src/models/Device.js.
  */
 
-/** One of the DeviceStatus values. */
+// Displayed only, never stored: nothing has observed the device.
+const UNKNOWN = 'unknown';
+
+/** One of the DeviceStatus values, or 'unknown'. */
 function effectiveStatus(device) {
   const {
     pingStatus, cloudStatus, managementMode, checkStatus,
@@ -25,7 +33,7 @@ function effectiveStatus(device) {
     if (pingStatus === 'offline' && cloudStatus === 'online') return 'warning';
     if (pingStatus === 'online' && cloudStatus === 'offline') return 'warning';
   }
-  return pingStatus || cloudStatus || 'offline';
+  return pingStatus || (managementMode === 'cloud' && cloudStatus) || UNKNOWN;
 }
 
 const CLOUD_UP_PING_DOWN = { pingStatus: 'offline', managementMode: 'cloud', cloudStatus: 'online' };
@@ -33,14 +41,17 @@ const CLOUD_DOWN_PING_UP = { pingStatus: 'online', managementMode: 'cloud', clou
 
 /** A Prisma `where` matching devices whose effectiveStatus() is `status`. */
 function statusWhere(status) {
+  // checkStatus is a DeviceStatus column, which has no 'unknown'.
+  if (status === UNKNOWN) return { AND: [{ checkStatus: null }, pingThenCloudWhere(status)] };
   return { OR: [{ checkStatus: status }, { AND: [{ checkStatus: null }, pingThenCloudWhere(status)] }] };
 }
 
 /** statusWhere() for a device no check decides: ping, then the cloud. */
 function pingThenCloudWhere(status) {
+  if (status === UNKNOWN) return { pingStatus: null, managementMode: 'direct' };
   const byPingThenCloud = [
     { pingStatus: status },
-    { AND: [{ pingStatus: null }, { cloudStatus: status }] },
+    { AND: [{ pingStatus: null }, { managementMode: 'cloud' }, { cloudStatus: status }] },
   ];
   if (status === 'warning') return { OR: [...byPingThenCloud, CLOUD_UP_PING_DOWN, CLOUD_DOWN_PING_UP] };
   if (status === 'offline') {
@@ -52,4 +63,4 @@ function pingThenCloudWhere(status) {
   return { OR: byPingThenCloud };
 }
 
-module.exports = { effectiveStatus, statusWhere };
+module.exports = { effectiveStatus, statusWhere, UNKNOWN };

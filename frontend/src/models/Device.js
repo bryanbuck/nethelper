@@ -26,7 +26,9 @@ export const DeviceStatus = {
   ONLINE: 'online',
   OFFLINE: 'offline',
   WARNING: 'warning',
-  MAINTENANCE: 'maintenance'
+  MAINTENANCE: 'maintenance',
+  // Displayed only, never stored: nothing has observed the device
+  UNKNOWN: 'unknown'
 }
 
 // Device type display information, keyed by the enum. Compare and look up
@@ -105,6 +107,12 @@ export const DeviceStatusInfo = {
     icon: 'mdi-wrench',
     description: 'Device is under maintenance'
   },
+  [DeviceStatus.UNKNOWN]: {
+    label: 'Unknown',
+    color: 'grey',
+    icon: 'mdi-help-circle',
+    description: 'Not pinged, and no cloud reports on it'
+  },
   // Not a DeviceStatus value: an offline device whose offline alert someone acknowledged
   acknowledged: {
     label: 'Acknowledged',
@@ -118,7 +126,8 @@ export const DeviceStatusInfo = {
  * A device's displayed status: ping first, then its cloud's view. When the
  * two disagree about a cloud-managed device it is warning: cloud online but
  * no ping (up, but unreachable from NetHelper), or cloud offline but its
- * address answers ping (maybe another device now has that IP). Mirrors
+ * address answers ping (maybe another device now has that IP). A direct
+ * device with no ping result is unknown: its cloudStatus is only a default. Mirrors
  * backend/src/utils/device-status.js.
  */
 export function effectiveStatus(device) {
@@ -129,7 +138,7 @@ export function effectiveStatus(device) {
     if (pingStatus === 'offline' && cloudStatus === 'online') return DeviceStatus.WARNING
     if (pingStatus === 'online' && cloudStatus === 'offline') return DeviceStatus.WARNING
   }
-  return pingStatus || cloudStatus || DeviceStatus.OFFLINE
+  return pingStatus || (managementMode === 'cloud' && cloudStatus) || DeviceStatus.UNKNOWN
 }
 
 /**

@@ -76,7 +76,7 @@ const DEFAULT_ORDER = [{ name: 'asc' }];
 // match: pingStatus is nullable, and in SQL `NOT (pingStatus = 'offline' …)`
 // is NULL, not true, for a device with ping off, so a "NOT offline or warning"
 // group dropped those devices from the list while the summary counted them.
-const OTHER_STATUSES = ['online', 'maintenance'];
+const OTHER_STATUSES = ['online', 'maintenance', 'unknown'];
 
 function defaultOrderGroups() {
   const offline = statusWhere('offline');
@@ -278,8 +278,10 @@ class DeviceService {
       return status ? { AND: [scope, statusWhere(status)] } : scope;
     };
     const count = (status) => (whereOf(status) ? prisma.device.count({ where: whereOf(status) }) : prisma.device.count());
-    const [total, online, offline, warning] = await Promise.all([count(), count('online'), count('offline'), count('warning')]);
-    return { total, online, offline, warning };
+    const [total, online, offline, warning, unknown] = await Promise.all([count(), count('online'), count('offline'), count('warning'), count('unknown')]);
+    return {
+      total, online, offline, warning, unknown,
+    };
   }
 
   /** Every distinct non-empty location (one class's when given), sorted. */

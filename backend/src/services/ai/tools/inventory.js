@@ -9,7 +9,7 @@ const {
   DEVICE_ARG, DEVICE_SELECT, limitArg, compactDevice, deviceRef, resolveDevice, alertText,
 } = require('./helpers');
 
-const STATUSES = ['online', 'offline', 'warning'];
+const STATUSES = ['online', 'offline', 'warning', 'unknown'];
 const DEVICE_TYPES = ['access_point', 'switch', 'gateway', 'controller', 'other', 'endpoint'];
 const VENDORS = ['aruba', 'juniper', 'cisco', 'other'];
 const UNRESOLVED = { not: 'resolved' };
@@ -70,7 +70,7 @@ defineTool({
     type: 'object',
     properties: {
       query: { type: 'string', maxLength: 128, description: 'Text to look for in name, IP, serial, model, location or MAC' },
-      status: { type: 'string', enum: STATUSES, description: 'Only devices with this status' },
+      status: { type: 'string', enum: STATUSES, description: 'Only devices with this status (unknown = nothing has observed it: not pinged, and no cloud)' },
       type: { type: 'string', enum: DEVICE_TYPES, description: 'Only this device type' },
       vendor: { type: 'string', enum: VENDORS, description: 'Only this vendor' },
       platform: { type: 'string', maxLength: 32, description: 'Only this platform, e.g. aos-cx, aos-s, junos, ios-xe, meraki' },

@@ -72,7 +72,7 @@
       <template v-else>
         <!-- Quick Stats Cards: fleet-wide counts; a click filters the table by that status -->
         <v-row class="mb-6">
-          <v-col v-for="card in statCards" :key="card.key" cols="6" md="3">
+          <v-col v-for="card in shownCards" :key="card.key" cols="6" :md="shownCards.length > 4 ? true : 3">
             <v-card
               :variant="isActiveCard(card) ? 'flat' : 'tonal'"
               :color="card.color"
@@ -589,11 +589,16 @@ const statCards = [
   { key: 'online', status: 'online', label: 'Online Devices', color: 'success', icon: 'mdi-check-circle' },
   { key: 'offline', status: 'offline', label: 'Offline Devices', color: 'error', icon: 'mdi-close-circle' },
   { key: 'warning', status: 'warning', label: 'Warning Devices', color: 'warning', icon: 'mdi-alert-circle' },
+  { key: 'unknown', status: 'unknown', label: 'Unknown Status', color: 'grey', icon: 'mdi-help-circle' },
   { key: 'total', status: null, label: 'Total Devices', color: 'primary', icon: 'mdi-devices' }
 ]
 
 // A card is lit while its status is among the picked ones
 const isActiveCard = (card) => card.status !== null && statusFilter.value.includes(card.status)
+
+// Unknown (never observed) shows only while there is something in it
+const shownCards = computed(() => statCards.filter((card) =>
+  card.key !== 'unknown' || devicesStore.stats.unknown > 0 || isActiveCard(card)))
 
 // A card shows only its status; clicking it again when it is the only one
 // picked (or Total) clears the status filter

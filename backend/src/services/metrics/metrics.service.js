@@ -31,7 +31,7 @@ const { formatFamilies, toSeconds } = require('../../utils/prom-format');
 const { version: APP_VERSION } = require('../../../package.json');
 
 const SECTION_TIMEOUT_MS = 10 * 1000;
-const STATUSES = ['online', 'warning', 'offline', 'maintenance'];
+const STATUSES = ['online', 'warning', 'offline', 'maintenance', 'unknown'];
 const UNRESOLVED = ['open', 'acknowledged'];
 const QUEUE_STATES = ['waiting', 'active', 'delayed', 'failed'];
 const MAX_CACHE_ENTRIES = 50;

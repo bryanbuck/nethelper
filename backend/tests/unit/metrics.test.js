@@ -102,6 +102,13 @@ describe('service checks', () => {
 });
 
 describe('device series', () => {
+  test('a direct device with ping off is unknown, not offline', async () => {
+    mockPrisma.device.findMany.mockResolvedValue([{ ...SWITCH, managementMode: 'direct', pingEnabled: false, pingStatus: null, cloudStatus: 'offline' }]);
+    const text = await render({ role: 'viewer', deviceScope: null });
+    expect(text).toContain('nethelper_device_status{device_id="sw1",status="unknown"} 1');
+    expect(text).toContain('nethelper_device_status{device_id="sw1",status="offline"} 0');
+  });
+
   test('info labels, displayed status as a state set, ping, cloud, backups, alerts, clients', async () => {
     const text = await render({ role: 'viewer', deviceScope: null });
     expect(text).toContain('nethelper_device_info{device_id="sw1",name="Core \\"A\\"",ip="10.0.0.2",class="network",type="switch",vendor="aruba",platform="aos-cx",management_mode="cloud",location="IDF 1"} 1');

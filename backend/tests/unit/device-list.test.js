@@ -158,6 +158,7 @@ describe('deviceService.getDevices', () => {
       if (JSON.stringify(args.where) === JSON.stringify(statusWhere('online'))) return 30;
       if (JSON.stringify(args.where) === JSON.stringify(statusWhere('offline'))) return 7;
       if (JSON.stringify(args.where) === JSON.stringify(statusWhere('warning'))) return 3;
+      if (JSON.stringify(args.where) === JSON.stringify(statusWhere('unknown'))) return 2;
       return 1; // one row per default-order group
     });
 
@@ -165,7 +166,9 @@ describe('deviceService.getDevices', () => {
 
     expect(result.devices.length).toBeGreaterThan(0);
     expect(result.total).toBe(12);
-    expect(result.summary).toEqual({ total: 40, online: 30, offline: 7, warning: 3 });
+    expect(result.summary).toEqual({
+      total: 40, online: 30, offline: 7, warning: 3, unknown: 2,
+    });
   });
 
   test('search also matches model, location and MAC', async () => {

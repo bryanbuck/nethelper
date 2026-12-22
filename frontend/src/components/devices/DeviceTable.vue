@@ -780,7 +780,8 @@ const statusOptions = [
   { title: 'Online', value: 'online' },
   { title: 'Offline', value: 'offline' },
   { title: 'Warning', value: 'warning' },
-  { title: 'Maintenance', value: 'maintenance' }
+  { title: 'Maintenance', value: 'maintenance' },
+  { title: 'Unknown', value: 'unknown' }
 ]
 
 const typeOptions = Object.entries(DeviceTypeInfo).map(([value, info]) => ({ title: info.label, value }))

@@ -35,7 +35,11 @@ beforeEach(() => {
   pingMonitor.lastMissRate = 0;
   pingMonitor.lastScheduledStart = null;
 });
-afterEach(() => jest.restoreAllMocks());
+afterEach(() => {
+  jest.restoreAllMocks();
+  // Close the batch window the test opened, or its timer fires after Jest tears down.
+  require('../../src/utils/status-broadcast').reset();
+});
 
 describe('pingDeviceWithRetries', () => {
   test('stops at the first reply, and sends no more than the attempts it was given', async () => {

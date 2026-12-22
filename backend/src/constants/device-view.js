@@ -14,7 +14,7 @@ const TEXT_FILTER_KEYS = ['location'];
 const LIST_FILTER_KEYS = FILTER_KEYS.filter((k) => !TEXT_FILTER_KEYS.includes(k));
 
 // Fixed value sets ('none'/'any' are sentinels beside ids or platform names)
-const STATUS_VALUES = ['online', 'offline', 'warning', 'maintenance'];
+const STATUS_VALUES = ['online', 'offline', 'warning', 'maintenance', 'unknown'];
 // Connection: the table's API status column (connected/failed/untested/no-credential)
 const CONNECTION_VALUES = ['connected', 'failed', 'untested', 'no-credential'];
 // Monitoring: ping turned off (network gear), Always live-monitored

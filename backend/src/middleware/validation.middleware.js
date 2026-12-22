@@ -242,7 +242,7 @@ const validateQuery = {
 
   deviceFilters: [
     query('type').optional().isIn(DEVICE_TYPES),
-    query('status').optional().isIn(['online', 'offline', 'warning', 'maintenance']),
+    query('status').optional().isIn(['online', 'offline', 'warning', 'maintenance', 'unknown']),
     query('location').optional().trim(),
     query('search').optional().trim(),
     handleValidationErrors,
