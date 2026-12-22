@@ -2,8 +2,8 @@
 # public listings MA-L (oui.csv), MA-M (mam.csv) and MA-S (oui36.csv): https://standards-oui.ieee.org/
 # IEEE does not assert copyright in the public listing or restrict its distribution; it asks users to
 # obtain it from IEEE and update it regularly. Regenerate with `npm run oui:update` (scripts/update-oui.js).
-# downloaded: 2026-12-21
-# entries: 54200 (MA-L 40204, MA-M 6672, MA-S 7327)
+# downloaded: 2026-12-22
+# entries: 54229 (MA-L 40224, MA-M 6676, MA-S 7332)
 000000	Xerox
 000001	Xerox
 000002	Xerox
@@ -10455,6 +10455,7 @@
 0036FE	SuperVision
 00376D	Murata Manufacturing
 0037B7	Sagemcom Broadband
+0037CC	AltoBeam
 0038DF	Cisco
 003969	Air-Weigh
 003A7D	Cisco
@@ -12642,6 +12643,7 @@
 00CC3F	Universal Electronics
 00CCFC	Cisco
 00CD90	MAS Elektronik
+00CDE5	Juniper Networks
 00CDFE	Apple
 00CE30	Express LUCK Industrial
 00CE39	MeLE Technologies(Shenzhen)
@@ -14771,6 +14773,7 @@
 0C756C	Anaren Microwave
 0C75BD	Cisco
 0C75D2	Hikvision
+0C7718	AltoBeam
 0C771A	Apple
 0C7955	Hui Zhou Gaoshengda Technology
 0C7A15	Intel
@@ -15474,6 +15477,7 @@
 10A932	Beijing Cyber Cloud Technology
 10ABC9	Samsung
 10AC64	Huawei
+10ACA5	Jiangxi Risound Electronics
 10AE60	Amazon
 10AEA5	Duskrise
 10AF78	Shenzhen ATUE Technology
@@ -17395,6 +17399,7 @@
 203D66	Commscope
 203DB2	Huawei
 203DBD	LG Innotek
+203F11	eero
 204005	feno
 20406A	AMPAK Technology
 20415A	Smarteh d.o.o
@@ -18304,6 +18309,7 @@
 281D21	IN ONE Smart Technology(H,K,)
 281DAA	ASTI India Private
 281DFB	Huawei
+281E6F	EM Microelectronic
 281F81	Soxai
 28221E	Huawei
 282246	Beijing Sinoix Communication
@@ -20037,6 +20043,7 @@
 343DC4	Buffalo.INC
 343E25	Ohsung
 343EA4	Ring
+344086	Silicon Laboratories
 3440B5	IBM
 34415D	Intel
 3441A8	ER-Telecom
@@ -20880,6 +20887,7 @@
 38B19EC	Gesellschaft industrieller Technologien
 38B19ED	Dallas Delta
 38B19EE	ShenZhen ShuaiXian Electronic Equipment
+38B1B6	Shanghai Yuxun Network Technology
 38B1DB	Hon Hai Precision Ind
 38B3F7	Huawei
 38B4D3	BSH Hausgeräte
@@ -22178,6 +22186,7 @@
 442063	AUMOVIO Germany
 44227C	Huawei
 442295	China Mobile Iot
+4422AA	Nokia
 4422BE	rescuetrack
 4422F1	S.FAC
 44237C	Xiaomi
@@ -23303,6 +23312,7 @@
 4C56DF	Targus US
 4C5739	Samsung
 4C57CA	Apple
+4C5803	NXP Semiconductors Taiwan
 4C5A40	CIG Shanghai
 4C5BB3	Silicon Laboratories
 4C5CDF	Itel Mobile
@@ -24997,6 +25007,7 @@
 5869F9	Fusion Transactive
 586AB1	Hangzhou H3C Technologies
 586B14	Apple
+586B45	Silicon Laboratories
 586C25	Intel
 586D0C	Hewlett Packard Enterprise
 586D67	Intel
@@ -26425,6 +26436,7 @@
 641225	Cisco
 641236	Vantiva USA
 641269	Commscope
+6412AA	Fiberhome Telecommunication Technologies
 641331	Bosch Car Multimedia (Wuhu)
 64135A	Itectra
 64136C	ZTE
@@ -32444,6 +32456,7 @@
 70ECE4	Apple
 70EDFA	imperix
 70EE50	Netatmo
+70EE86	eero
 70EEA3	Eoptolink Technology
 70EF00	Apple
 70F087	Apple
@@ -33362,6 +33375,7 @@
 787264C	Comcast-SRL
 787264D	QT systems
 787264E	Heltec Automation
+78736B	NXP Semiconductors Taiwan
 787462	Intel
 78753E	Apple
 787689	eero
@@ -35947,6 +35961,7 @@
 8C1F6400C	Guan Show Technologe
 8C1F6400D	T4I Sp. z o.o
 8C1F6400E	Hamayan Technology
+8C1F6400F	Trust Marketing
 8C1F64011	Deuta-Werke
 8C1F64014	Cristal Controles Ltee
 8C1F64016	Signtel Communications Pvt
@@ -36345,6 +36360,7 @@
 8C1F64228	Shenzhen Chuanxin Micro Technology
 8C1F6422D	Kaysons Electricals Private
 8C1F6422E	Jide Car Rastreamento e Monitoramento LTDA
+8C1F6422F	Beijing Boolean Intelligence Technology
 8C1F64231	Shenzhen zhushida Technology lnformation
 8C1F64232	Monnit
 8C1F64233	TCL Operations Polska SP. Z O.O
@@ -37114,6 +37130,7 @@
 8C1F64625	Stresstech
 8C1F64626	Csiro
 8C1F64627	ibg Prüfcomputer
+8C1F6462A	Mistral Solutions Pvt
 8C1F6462C	Hangzhou EasyXR Advanced Technology
 8C1F6462D	Embeddded Plus Plus
 8C1F6462E	ViewSonic
@@ -37489,6 +37506,7 @@
 8C1F64814	DTI
 8C1F64816	PalmSens
 8C1F64817	nke marine electronics
+8C1F64818	Carestream Dental
 8C1F64819	Warecube
 8C1F6481A	Gemini Electronics
 8C1F6481B	Potter Electric Signal
@@ -38476,6 +38494,7 @@
 8C1F64D3F	Schnoor Industrieelektronik
 8C1F64D40	Breas Medical
 8C1F64D42	Yuyama MFG
+8C1F64D43	SecuEdge network technology private
 8C1F64D44	Monarch Instrument
 8C1F64D46	End 2 End Technologies
 8C1F64D49	Future Life Technology
@@ -44452,6 +44471,7 @@ B46E10	vivo Mobile Communication
 B46F2D	Wahoo Fitness
 B46F78	Accton Technology
 B47064	Samsung
+B4717E	Hikvision
 B472D4	ZTE
 B47356	Hangzhou Treebear Networking
 B47443	Samsung
@@ -46323,6 +46343,7 @@ C436C0	Buffalo.INC
 C436DA	Rusteletech
 C43772	Virtuozzo International
 C43875	Sonos
+C43884	Nokia
 C438D3	Tagatec
 C4393A	SMC Networks
 C43960	GD Midea Air-Conditioning Equipment
@@ -49671,11 +49692,15 @@ DC3752	GE
 DC3757	Integrated Device Technology (Malaysia)
 DC37D2	Hunan HKT Electronic Technology
 DC38E1	Juniper Networks
+DC39180	Wuhan Envove Information Technology
 DC39181	Spectrum Camera Solutions
 DC39182	Chamsys
+DC39183	astTECS Communications Private
 DC39184	Debix Technology
 DC39185	Tikmany Telesystems PVT
+DC39187	CoolPoint
 DC39189	Hexing Electrical
+DC3918A	Versa Controls Measurement Technologies Private
 DC3918C	Yancheng Ruisuan Electronic Technology
 DC396F	AVM Audiovisuelles Marketing und Computersysteme
 DC3979	Cisco
@@ -49712,6 +49737,7 @@ DC4517	Commscope
 DC4546	Intel
 DC45B8	Apple
 DC4628	Intel
+DC47C8	Fiberhome Telecommunication Technologies
 DC48B2	Baraja
 DC4965	DASAN Newtork Solutions
 DC49C9	Casco Signal
@@ -50010,6 +50036,7 @@ DCE533E	Giant Power Technology Biomedical
 DCE541	Apple
 DCE55B	Google
 DCE578	Experimental Factory of Scientific Engineering and Special Design Department
+DCE580	Juniper Networks
 DCE5D8	ZTE
 DCE650	Extreme Networks
 DCE71C	AUG Elektronik
@@ -50241,6 +50268,7 @@ E0508B	Dahua
 E05124	NXP Semiconductors
 E05163	Arcadyan
 E051D8	China Dragon Technology
+E0522E	EM Microelectronic
 E0553D	Cisco Meraki
 E05597	Emergent Vision Technologies
 E05689	Lootom Telcovideo Network (Wuxi)
@@ -53366,6 +53394,7 @@ F86FB0	TP-Link
 F86FC1	Apple
 F86FDE	Shenzhen Goodix Technology
 F8710C	Xiaomi
+F8716A	Fiberhome Telecommunication Technologies
 F871A6	Apple
 F871FE	The Goldman Sachs Group
 F872EA	Cisco
