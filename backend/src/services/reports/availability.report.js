@@ -13,6 +13,7 @@ const {
   TYPE_LABELS, siteLabel, dayConditions, percent, plural,
 } = require('./report-common');
 
+const OUTAGES = 'An outage is counted when NetHelper sees a device go offline. A device that was already offline when recording began adds offline time but no outage.';
 const DEFINITION = 'Availability is time online divided by time online plus time offline, using the status the Devices page shows. '
   + 'Warning (for example, the cloud reports a device online but NetHelper cannot reach it) and time not measured count for neither, and are shown separately.';
 
@@ -147,7 +148,7 @@ function coverageNotes(data, period) {
       ? `Availability has been recorded since ${data.recordedFrom}; there is none for this period.`
       : 'No availability has been recorded yet. Recording starts when this version of NetHelper first runs, and a first figure appears within minutes.'];
   }
-  const notes = [DEFINITION, ...off];
+  const notes = [DEFINITION, OUTAGES, ...off];
   if (data.from > period.from) notes.push(`Availability has been recorded since ${data.from}, so this report starts there and not on ${period.from}.`);
   const removed = data.devices.filter((d) => !d.device.id).length;
   if (removed) notes.push(`Includes ${plural(removed, 'device')} no longer in the inventory.`);
@@ -161,7 +162,7 @@ const FIGURE_COLUMNS = [
   { key: 'warning', label: 'Warning', kind: 'duration' },
   { key: 'notMeasured', label: 'Not measured', kind: 'duration' },
   { key: 'outages', label: 'Outages', kind: 'number' },
-  { key: 'longestOutage', label: 'Longest', kind: 'duration' },
+  { key: 'longestOutage', label: 'Longest offline', kind: 'duration' },
 ];
 
 const toneOf = (availability) => {
