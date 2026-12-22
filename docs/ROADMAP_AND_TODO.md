@@ -26,6 +26,7 @@ Checks that need real equipment, a real host or a browser. Each names the item t
 - [ ] **Checks on a real network** (item 26, on master since 2026-12-20, for 0.9.3): a check that decides a watched device's status (a camera or firewall that drops ICMP) reading online, then offline through a real outage: its offline alert, the History tab's Status lane and the Overview's availability following the check; a web page and a certificate check against a real portal.
 - [ ] **Discovery's MAC sources on the lab** (item 4–5c, in `0.9.3-beta.2`; before 0.9.3): scan a routed VLAN and a subnet with a cloud AP matched by IP, and check each host's MAC source or the reason it has none; repeat in a bridged Docker install.
 - [ ] **Unknown and check-decided status on real devices** (items 26 and 3a, in `0.9.3-beta.2`): a direct device with ping turned off reading Unknown on the Devices page and in System Status's counts; a watched device whose check decides its status showing that status on the Network Map, in 2D and 3D.
+- [ ] **Reports on the real fleet** (item 28, for `0.9.3-beta.3`; before 0.9.3): after a few days, the Availability report against the dashboard and against what Central shows for the same devices; an outage you caused counted once with the right length; a device merge keeping its history.
 - [ ] **Meraki beyond the first organization**: what [`MERAKI.md`](MERAKI.md) "Still open" lists (MX, stacks, templates, `alerting`, a blocked STP port). Captures from testers arrive privately and are scrubbed against identifiers from the raw capture before any become fixtures.
 
 ## 🚀 Releases
@@ -39,6 +40,7 @@ Checks that need real equipment, a real host or a browser. Each names the item t
 | Version | Feature | Item |
 |---|---|---|
 | 0.9.3 | Metrics for monitoring tools and hourly ping history (added 2026-12-19, moved from 0.9.4 on 2026-12-20) | 27 |
+| 0.9.3 | Reports, phase 1, and the daily status history (added 2026-12-22, moved from 0.9.4) | 28 |
 | Tabled | Config restore and rollback (direct AOS-CX and Junos first): tabled 2026-12-21 while NetHelper stays read-only | 20 |
 | 0.9.4 or later | Compliance and drift engine | 10 |
 | 1.0.0 or later | Scale-out (several backend instances) | 12 |
@@ -236,3 +238,9 @@ Decided 2026-12-19: NetHelper doesn't compete with Zabbix, Prometheus or MRTG/Ca
 - **Phase C, ping history** (built 2026-12-19, on master since 2026-12-20 for 0.9.3): ping results as one row per device per hour (`DevicePingHour`: checks, replies, offline checks, min/max/average response time), written from memory every 10 minutes and at shutdown, kept `PING_HISTORY_RETENTION_DAYS` (90). A Response time lane on the History tab (min-max band, average, loss tint; average response and pings lost in the totals) and an "Availability by month" card on both device Overviews (`GET /devices/:id/availability`, months in the browser's time zone). Network gear and watched devices alike. Second step built 2026-12-21 for 0.9.3: cloud API calls and job runs rolled up the same way (`SystemHour`, `SYSTEM_HISTORY_RETENTION_DAYS`), shown as 24 h–90 day trends from System Status's Cloud integrations and Scheduled work cards. The Response time lane was looked at on a 90-day view of a seeded copy database (2026-12-21) and now folds hours into wider columns past a week. ⏳ Look at it again on a busy device once real history has built up (waiting list).
 - **Phase D dropped** (2026-12-20): no Nagios-style dependency suppression (one alert for a failed switch, the devices behind it tagged unreachable) and no escalation (notify again or a wider channel after N minutes unacknowledged). A switch that stops answering ping may still be forwarding, so NetHelper judges each device by its own checks only and never infers its state from an upstream device; routing, repeats, escalation and dependencies are the monitoring tool's job, not NetHelper's. The item ends at phase C (and its second step).
 - Not planned: per-interface counter history, SNMP, running agents or check plugins, user-defined items or thresholds, a graph builder.
+
+### 28. Reports
+Decided 2026-12-22: useful rollups from data NetHelper already has, because the clouds' own reporting is weak, without becoming a time-series tool. Design as built: `MULTI_VENDOR_ROADMAP.md` §8m. **Target 0.9.3** (moved from 0.9.4 on 2026-12-22), first in `0.9.3-beta.3`.
+- **Phase 1** (built and merged to master 2026-12-22): the daily status history, four reports (summary, availability, inventory and firmware, config protection) with filters and CSV, three dashboard figures, the report time zone.
+- ⏳ Phase 2: a print layout (Letter and A4) to print or save as PDF from the browser; saved monthly summaries (the last 13).
+- ⏳ Phase 3, only to consider: an emailed PDF, port capacity, a report of recurring problems.

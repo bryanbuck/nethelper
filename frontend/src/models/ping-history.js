@@ -150,39 +150,27 @@ export function rttTotals(points) {
   }
 }
 
-/**
- * Availability text and color for a month. 100% is shown only when no check
- * left the device offline (99.96 would round up to it).
- */
-export function monthUptimeInfo(m) {
-  if (!m || m.uptimePct == null) return { text: 'No data', color: 'medium-emphasis' }
-  const text = m.uptimePct === 100 && m.offline > 0 ? '99.9%' : `${m.uptimePct}%`
-  const color = m.uptimePct >= 99 ? 'success' : m.uptimePct >= 95 ? 'warning' : 'error'
-  return { text, color }
-}
-
 const monthKeyOf = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`
 
 /**
- * Rows for the monthly card, newest first, in the browser's time zone (the
- * one the months were grouped in). `partialFrom` is set when the data starts
- * after the month's first day (a new device, or the retention's edge).
+ * Rows for the monthly card, newest first: the ping history's months (replies,
+ * response time) beside the recorded status's (`statusMonths`: availability,
+ * shares, outages). Either can lack a month: ping hours are kept for less
+ * time, and statuses are recorded only since the version that began it.
  */
-export function monthRows(months, now = new Date()) {
-  return (months || []).map((m) => {
-    const [y, mo] = m.month.split('-').map(Number)
-    const start = new Date(y, mo - 1, 1)
-    const from = new Date(m.from)
-    const current = m.month === monthKeyOf(now)
+export function monthRows(pingMonths, statusMonths, now = new Date()) {
+  const ping = new Map((pingMonths || []).map((m) => [m.month, m]))
+  const status = new Map((statusMonths || []).map((m) => [m.month, m]))
+  return [...new Set([...ping.keys(), ...status.keys()])].sort().reverse().map((month) => {
+    const [y, mo] = month.split('-').map(Number)
+    const p = ping.get(month)
     return {
-      key: m.month,
-      label: start.toLocaleDateString(undefined, { month: 'long', year: 'numeric' }),
-      current,
-      partialFrom: from - start > 24 * HOUR_MS ? from : null,
-      uptime: monthUptimeInfo(m),
-      avgText: ms(m.avgMs),
-      lossText: m.lossPct == null ? '—' : `${m.lossPct}%`,
-      checks: m.checks,
+      key: month,
+      label: new Date(y, mo - 1, 1).toLocaleDateString(undefined, { month: 'long', year: 'numeric' }),
+      current: month === monthKeyOf(now),
+      status: status.get(month) || null,
+      replyText: p?.lossPct == null ? '—' : `${Math.round((100 - p.lossPct) * 10) / 10}%`,
+      avgText: ms(p?.avgMs),
     }
   })
 }

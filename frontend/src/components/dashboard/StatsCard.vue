@@ -97,7 +97,7 @@ const props = defineProps({
   },
   trendLabel: {
     type: String,
-    default: 'from last hour'
+    default: 'since the last refresh'
   },
   showActions: {
     type: Boolean,

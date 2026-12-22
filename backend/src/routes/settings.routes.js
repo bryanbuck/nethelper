@@ -5,6 +5,7 @@ const notificationChannels = require('../controllers/notification-channel.contro
 const emailServer = require('../controllers/email-server.controller');
 const portController = require('../controllers/port.controller');
 const monitoring = require('../controllers/monitoring.controller');
+const reports = require('../controllers/report.controller');
 const { authenticate, authorize } = require('../middleware/auth.middleware');
 const { validateApiCredential, validateUUID } = require('../middleware/validation.middleware');
 
@@ -138,6 +139,10 @@ router.delete('/port-clients/clients', authorize('admin'), portController.purgeC
 // (the device page and token dialog need it; nothing secret), admins change.
 router.get('/monitoring', monitoring.get);
 router.put('/monitoring', authorize('admin'), monitoring.save);
+
+// The time zone report days follow: every role reads, admins change.
+router.get('/reports', reports.getConfig);
+router.put('/reports', authorize('admin'), reports.saveConfig);
 
 // The mail server email channels send through (admin only; SMTP_HOST in the
 // environment takes precedence and makes these read-only).

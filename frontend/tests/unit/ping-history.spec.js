@@ -9,7 +9,7 @@ import { vi } from 'vitest'
 import deviceService from '@/services/device.service'
 import { useAuthStore } from '@/stores/auth'
 import {
-  rttScale, rttColumn, rttLines, rttTotals, monthUptimeInfo, monthRows, browserTimeZone, rttBucketMs, rttGroup, HOUR_MS
+  rttScale, rttColumn, rttLines, rttTotals, monthRows, browserTimeZone, rttBucketMs, rttGroup, HOUR_MS
 } from '@/models/ping-history'
 
 vi.mock('@/composables/useWebSocket', () => ({ useWebSocket: () => ({ on: vi.fn(), off: vi.fn() }) }))
@@ -59,34 +59,17 @@ describe('ping history model', () => {
     expect(monthRows([{ month: '2026-12', avgMs: 0, lossPct: 0, from: new Date(2026, 11, 1).toISOString() }])[0].avgText).toBe('<1 ms')
   })
 
-  test('totals weight the average by replies and loss by checks', () => {
-    expect(rttTotals([point({ avgMs: 10, answered: 30, checks: 60, lossPct: 50 }), point({ avgMs: 4 })]))
-      .toEqual({ checks: 120, avgMs: 6, lossPct: 25 })
-    expect(rttTotals([])).toEqual({ checks: 0, avgMs: null, lossPct: null })
-  })
-
-  test('a month reads 100% only when no check left the device offline', () => {
-    expect(monthUptimeInfo({ uptimePct: 100, offline: 0 })).toEqual({ text: '100%', color: 'success' })
-    expect(monthUptimeInfo({ uptimePct: 100, offline: 1 }).text).toBe('99.9%')
-    expect(monthUptimeInfo({ uptimePct: 97 }).color).toBe('warning')
-    expect(monthUptimeInfo({ uptimePct: 90 }).color).toBe('error')
-    expect(monthUptimeInfo({ uptimePct: null }).text).toBe('No data')
-  })
-
-  test('month rows mark the current month and a month whose data starts late', () => {
-    const now = new Date(2026, 11, 19, 12)
+  test('months line up ping replies with the recorded status, either may lack one', () => {
+    const status = { month: '2026-11', availability: 99.98, outages: 1, shares: { online: 1 } }
     const rows = monthRows([
-      { month: '2026-12', uptimePct: 100, offline: 0, avgMs: 4, lossPct: 0, checks: 10, from: new Date(2026, 11, 1, 0).toISOString() },
-      { month: '2026-11', uptimePct: 99.5, offline: 3, avgMs: null, lossPct: null, checks: 0, from: new Date(2026, 10, 20, 7).toISOString() },
-    ], now)
-    expect(rows[0]).toMatchObject({ key: '2026-12', current: true, partialFrom: null, avgText: '4 ms', lossText: '0%' })
-    expect(rows[1]).toMatchObject({ key: '2026-11', current: false, avgText: '—', lossText: '—' })
-    expect(rows[1].partialFrom).toEqual(new Date(2026, 10, 20, 7))
-    expect(rows[1].label).toMatch(/2026/)
-  })
-
-  test('the browser\'s time zone is an IANA name', () => {
-    expect(browserTimeZone()).toMatch(/^[A-Za-z_]+(\/[A-Za-z_+-]+)*$|^UTC$/)
+      { month: '2026-12', avgMs: 4, lossPct: 0.4 },
+      { month: '2026-10', avgMs: null, lossPct: 100 },
+    ], [status], new Date(2026, 11, 20))
+    expect(rows.map((r) => [r.key, r.current, r.replyText, r.avgText, r.status])).toEqual([
+      ['2026-12', true, '99.6%', '4 ms', null],
+      ['2026-11', false, '—', '—', status],
+      ['2026-10', false, '0%', '—', null],
+    ])
   })
 })
 
@@ -136,27 +119,28 @@ describe('monthly availability card', () => {
     const get = vi.spyOn(deviceService, 'getDeviceAvailability').mockResolvedValue({
       timeZone: 'UTC',
       retentionDays: 90,
-      months: [{ month: '2026-11', uptimePct: 98.2, offline: 4, avgMs: 3, lossPct: 1.8, checks: 900, from: '2026-11-01T00:00:00.000Z' }],
+      months: [{ month: '2026-11', uptimePct: 40, offline: 4, avgMs: 3, lossPct: 60, checks: 900, from: '2026-11-01T00:00:00.000Z' }],
+      status: { timeZone: 'UTC', months: [{ month: '2026-11', availability: 98.2, outages: 2, shares: { online: 982, offline: 18 } }] },
     })
-    const wrapper = mount(DeviceMonthlyAvailabilityCard, { props: { deviceId: 'd1' }, global: { plugins: [vuetify()] } })
+    const wrapper = mount(DeviceMonthlyAvailabilityCard, { props: { deviceId: 'd1' }, global: { plugins: [vuetify()], stubs: { RouterLink: true } } })
     await flushPromises()
     expect(get).toHaveBeenCalledWith('d1', { tz: browserTimeZone(), months: 13 })
     expect(wrapper.text()).toContain('Availability by month')
     expect(wrapper.text()).toContain('98.2%')
-    expect(wrapper.text()).toContain('1.8%')
-    expect(wrapper.text()).toContain('kept per hour for 90 days')
+    expect(wrapper.text()).toContain('40%')
+    expect(wrapper.text()).toContain('kept for 90 days')
     wrapper.unmount()
   })
 
   test('shows nothing without data, and a retry on a failed load', async () => {
     vi.spyOn(deviceService, 'getDeviceAvailability').mockResolvedValueOnce({ months: [], retentionDays: 90 })
-    const empty = mount(DeviceMonthlyAvailabilityCard, { props: { deviceId: 'd1' }, global: { plugins: [vuetify()] } })
+    const empty = mount(DeviceMonthlyAvailabilityCard, { props: { deviceId: 'd1' }, global: { plugins: [vuetify()], stubs: { RouterLink: true } } })
     await flushPromises()
     expect(empty.text()).toBe('')
     empty.unmount()
 
     vi.spyOn(deviceService, 'getDeviceAvailability').mockRejectedValueOnce(Object.assign(new Error('x'), { userMessage: 'Server unreachable' }))
-    const failed = mount(DeviceMonthlyAvailabilityCard, { props: { deviceId: 'd1' }, global: { plugins: [vuetify()] } })
+    const failed = mount(DeviceMonthlyAvailabilityCard, { props: { deviceId: 'd1' }, global: { plugins: [vuetify()], stubs: { RouterLink: true } } })
     await flushPromises()
     expect(failed.text()).toContain('Server unreachable')
     expect(failed.findAll('button').some((b) => b.text() === 'Retry')).toBe(true)

@@ -27,6 +27,7 @@ const activityRoutes = require('./routes/activity.routes');
 const appBackupRoutes = require('./routes/app-backup.routes');
 const apiTokenRoutes = require('./routes/api-token.routes');
 const checkRoutes = require('./routes/check.routes');
+const reportRoutes = require('./routes/report.routes');
 
 // Import middleware
 // This section imports custom middleware functions that will be applied to requests.
@@ -196,6 +197,7 @@ app.use(`${apiPrefix}/activity`, activityRoutes);
 app.use(`${apiPrefix}/app-backups`, appBackupRoutes);
 app.use(`${apiPrefix}/api-tokens`, apiTokenRoutes);
 app.use(`${apiPrefix}/checks`, checkRoutes);
+app.use(`${apiPrefix}/reports`, reportRoutes);
 
 // MCP server (ROADMAP item 25): read-only AI tools for the user's own LLM
 // client, signed in with an API token (never a JWT). Failed sign-ins are

@@ -37,6 +37,7 @@ const ROUTERS = [
   ['app-backups', 'app-backup.routes'],
   ['api-tokens', 'api-token.routes'],
   ['checks', 'check.routes'],
+  ['reports', 'report.routes'],
 ];
 
 const SECRET_FIELD = /password|secret|token|apikey|privatekey|passphrase/i;

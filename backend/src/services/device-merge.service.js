@@ -26,6 +26,7 @@ const alertService = require('./alert.service');
 const { normalizeMac } = require('../utils/device-key');
 const { mergePortNotes } = require('./ports/port-note-merge');
 const pingRollup = require('./ping-rollup.service');
+const statusRecorder = require('./reports/status-recorder.service');
 const { debugLog, Services } = require('../utils/debug-logger');
 
 // Re-pointing a busy switch's events and backups is many rows: Prisma's 5 s
@@ -380,6 +381,9 @@ class DeviceMergeService {
     const stateMonitor = require('./live/state-monitor.service');
     for (const id of ids) await stateMonitor.forget(id);
 
+    // The day's status totals must be in the database before the rows are folded.
+    await statusRecorder.flush();
+
     let automationsChanged = 0;
     const merged = await prisma.$transaction(async (tx) => {
       // serial is unique: free it on the sources before the target takes it.
@@ -387,6 +391,8 @@ class DeviceMergeService {
       await tx.deviceEvent.updateMany({ where: { deviceId: { in: ids } }, data: { deviceId: targetId } });
       // Hourly ping rows fold into the target's row for the same hour.
       await mergePingHours(tx, ids, targetId);
+      // Daily status rows: one row per day survives, the better-measured one.
+      await statusRecorder.mergeDays(tx, ids, targetId);
       await tx.cloudAlarm.updateMany({ where: { deviceId: { in: ids } }, data: { deviceId: targetId } });
       // Service checks follow their device (a check on the device's address now uses the kept row's).
       // One check per device decides its status: the kept row's, so a source's stops deciding.
@@ -452,6 +458,7 @@ class DeviceMergeService {
     alertService.emitUpdated([]).catch(() => {});
     // Unwritten hourly ping tallies of the sources go to the target.
     pingRollup.moveDevices(ids, targetId);
+    statusRecorder.forgetMerged(ids, targetId);
     // Its status may now come from a check (or no longer).
     await require('./checks/device-status').syncDevice(targetId); // eslint-disable-line global-require
 

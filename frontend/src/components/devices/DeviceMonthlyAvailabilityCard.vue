@@ -1,5 +1,5 @@
 <template>
-  <!-- Ping availability per calendar month, from the hourly ping history; nothing until there is some -->
+  <!-- Per calendar month: availability as Reports show it, beside the hourly ping history; nothing until there is some -->
   <v-row v-if="rows.length || error" class="mt-4">
     <v-col cols="12">
       <v-card>
@@ -20,28 +20,30 @@
             <thead>
               <tr>
                 <th>Month</th>
-                <th>Answered ping</th>
+                <th>Availability</th>
+                <th>Time in each status</th>
+                <th>Outages</th>
+                <th>Ping replies</th>
                 <th>Average response</th>
-                <th>Pings lost</th>
               </tr>
             </thead>
             <tbody>
               <tr v-for="r in rows" :key="r.key">
                 <td>
                   {{ r.label }}<span v-if="r.current" class="text-medium-emphasis"> (so far)</span>
-                  <div v-if="r.partialFrom" class="text-caption text-medium-emphasis">
-                    Data from {{ r.partialFrom.toLocaleDateString(undefined, { month: 'short', day: 'numeric' }) }}
-                  </div>
                 </td>
-                <td data-label="Answered ping" class="text-no-wrap font-weight-medium" :class="`text-${r.uptime.color}`">{{ r.uptime.text }}</td>
+                <td data-label="Availability" class="text-no-wrap font-weight-medium">{{ formatPercent(r.status?.availability) }}</td>
+                <td data-label="Time in each status"><ShareBar v-if="r.status" :shares="r.status.shares" /><template v-else>—</template></td>
+                <td data-label="Outages" class="text-no-wrap">{{ r.status ? r.status.outages : '—' }}</td>
+                <td data-label="Ping replies" class="text-no-wrap">{{ r.replyText }}</td>
                 <td data-label="Average response" class="text-no-wrap">{{ r.avgText }}</td>
-                <td data-label="Pings lost" class="text-no-wrap">{{ r.lossText }}</td>
               </tr>
             </tbody>
           </v-table>
           <p v-if="rows.length" class="text-caption text-medium-emphasis mt-2 mb-0">
-            From NetHelper's ping checks, kept per hour for {{ retentionDays }} days. Checks that only missed once or twice
-            count for neither side; time with no checks is left out.
+            Availability is time online divided by time online plus offline, by the status shown on the Devices page, as in
+            <router-link to="/reports/availability">Reports</router-link>. Ping replies are the share of all pings answered,
+            kept for {{ retentionDays }} days; a device its cloud reports online can miss every one.
           </p>
         </v-card-text>
       </v-card>
@@ -52,7 +54,9 @@
 <script setup>
 import { ref, computed, watch, onUnmounted } from 'vue'
 import deviceService from '@/services/device.service'
+import ShareBar from '@/components/reports/ShareBar.vue'
 import { monthRows, browserTimeZone } from '@/models/ping-history'
+import { formatPercent } from '@/models/reports'
 
 const props = defineProps({
   deviceId: { type: String, required: true }
@@ -74,7 +78,7 @@ async function load() {
   }
 }
 
-const rows = computed(() => monthRows(data.value?.months))
+const rows = computed(() => monthRows(data.value?.months, data.value?.status?.months))
 const retentionDays = computed(() => data.value?.retentionDays ?? 90)
 
 watch(() => props.deviceId, () => {

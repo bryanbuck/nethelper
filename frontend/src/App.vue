@@ -76,6 +76,11 @@ const allNavigationItems = [
     to: '/alerts'
   },
   {
+    title: 'Reports',
+    icon: 'mdi-file-chart-outline',
+    to: '/reports'
+  },
+  {
     title: 'Discovery',
     icon: 'mdi-radar',
     to: '/devices/discovery'

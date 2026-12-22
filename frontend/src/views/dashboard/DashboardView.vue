@@ -31,7 +31,8 @@
             color="primary"
             :trend="totalDevicesTrend.direction"
             :trend-value="totalDevicesTrend.value"
-            trend-label="from last sync"
+            trend-suffix=""
+            trend-label="since the last refresh"
             :loading="devicesStore.loading"
             show-actions
             @action-click="$router.push('/devices')"
@@ -46,7 +47,8 @@
             color="success"
             :trend="onlineDevicesTrend.direction"
             :trend-value="onlineDevicesTrend.value"
-            trend-label="from last hour"
+            trend-suffix=""
+            trend-label="since the last refresh"
             :loading="devicesStore.loading"
             show-actions
             @action-click="viewOnlineDevices"
@@ -61,7 +63,8 @@
             color="error"
             :trend="offlineDevicesTrend.direction"
             :trend-value="offlineDevicesTrend.value"
-            trend-label="from last hour"
+            trend-suffix=""
+            trend-label="since the last refresh"
             :loading="devicesStore.loading"
             show-actions
             @action-click="viewOfflineDevices"
@@ -76,7 +79,8 @@
             color="warning"
             :trend="warningDevicesTrend.direction"
             :trend-value="warningDevicesTrend.value"
-            trend-label="from last hour"
+            trend-suffix=""
+            trend-label="since the last refresh"
             :loading="devicesStore.loading"
             show-actions
             @action-click="viewWarningDevices"
@@ -98,6 +102,8 @@
           <template v-else> · all answering</template>
         </v-chip>
       </div>
+
+      <ReportCards class="mt-6" />
 
       <v-row class="mt-4">
         <v-col cols="12" lg="8">
@@ -183,6 +189,7 @@ import { useDevicesStore } from '@/stores/devices'
 import { useAlertsStore } from '@/stores/alerts'
 import { useAuthStore } from '@/stores/auth'
 import { useWebSocket } from '@/composables/useWebSocket'
+import ReportCards from '@/components/dashboard/ReportCards.vue'
 import StatsCard from '@/components/dashboard/StatsCard.vue'
 import DeviceStatusChart from '@/components/dashboard/DeviceStatusChart.vue'
 import RecentActivityCard from '@/components/dashboard/RecentActivityCard.vue'
@@ -204,57 +211,15 @@ const snackbar = ref({
 const refreshInterval = ref(null)
 const previousStats = ref({ total: 0, online: 0, offline: 0, warning: 0 })
 
-const totalDevicesTrend = computed(() => {
-  const current = devicesStore.stats.total
-  const previous = previousStats.value.total
-  const diff = current - previous
-  
-  if (diff > 0) {
-    return { direction: 'up', value: Math.abs(diff) }
-  } else if (diff < 0) {
-    return { direction: 'down', value: Math.abs(diff) }
-  }
-  return { direction: 'neutral', value: 0 }
+// Change in each count since the previous timed refresh (every 5 minutes while the page is open).
+const trendOf = (key) => computed(() => {
+  const diff = devicesStore.stats[key] - previousStats.value[key]
+  return { direction: diff > 0 ? 'up' : diff < 0 ? 'down' : 'neutral', value: Math.abs(diff) }
 })
-
-const onlineDevicesTrend = computed(() => {
-  const current = devicesStore.stats.online
-  const previous = previousStats.value.online
-  const percentage = previous > 0 ? Math.round(((current - previous) / previous) * 100) : 0
-  
-  if (percentage > 0) {
-    return { direction: 'up', value: Math.abs(percentage) }
-  } else if (percentage < 0) {
-    return { direction: 'down', value: Math.abs(percentage) }
-  }
-  return { direction: 'neutral', value: 0 }
-})
-
-const offlineDevicesTrend = computed(() => {
-  const current = devicesStore.stats.offline
-  const previous = previousStats.value.offline
-  const percentage = previous > 0 ? Math.round(((current - previous) / previous) * 100) : 0
-  
-  if (percentage > 0) {
-    return { direction: 'up', value: Math.abs(percentage) }
-  } else if (percentage < 0) {
-    return { direction: 'down', value: Math.abs(percentage) }
-  }
-  return { direction: 'neutral', value: 0 }
-})
-
-const warningDevicesTrend = computed(() => {
-  const current = devicesStore.stats.warning
-  const previous = previousStats.value.warning
-  const percentage = previous > 0 ? Math.round(((current - previous) / previous) * 100) : 0
-  
-  if (percentage > 0) {
-    return { direction: 'up', value: Math.abs(percentage) }
-  } else if (percentage < 0) {
-    return { direction: 'down', value: Math.abs(percentage) }
-  }
-  return { direction: 'neutral', value: 0 }
-})
+const totalDevicesTrend = trendOf('total')
+const onlineDevicesTrend = trendOf('online')
+const offlineDevicesTrend = trendOf('offline')
+const warningDevicesTrend = trendOf('warning')
 
 const alertsStore = useAlertsStore()
 

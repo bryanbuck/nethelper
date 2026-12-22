@@ -4,6 +4,21 @@ All notable changes to NetHelper. Versions follow [Semantic Versioning](https://
 
 ## [Unreleased]
 
+### Added
+- **Reports.** A new Reports page with four reports over a week, a month, 90 days or a year, by site, group or vendor: a **network summary**, **availability** (by site, type and device), **inventory and firmware** (which models run mixed versions), and **config protection** (devices without a recent backup, and what changed). Every table downloads as CSV. Every role can read them; they hold no config text and no client identities.
+- **Daily status history.** NetHelper now records how long each device spends online, in warning, offline and in maintenance each day, using the same status the Devices page shows. Availability is time online divided by time online plus offline; warning and unmeasured time are shown beside it. It starts empty at this upgrade and is kept 400 days (`STATUS_HISTORY_RETENTION_DAYS`); `STATUS_HISTORY_ENABLED=false` turns the recording off.
+- **Dashboard: the last 30 days.** Availability, backups up to date and models with mixed firmware, each opening its report.
+- **A time zone for reports** (Settings → Data collection), in which report days and months begin and end.
+
+### Changed
+- **Availability by month on the device page** now shows the same availability as the reports, with outages and the time in each status. The ping figure is still there as **Ping replies**: it counts pings only, so a device its cloud reports online could look down.
+
+### Fixed
+- **Dashboard card trends** said "from last hour" or "from last sync" but compared with the page's previous refresh, and some showed a count as a percentage. They now show the change in the count since the last refresh.
+
+### Upgrading
+- One database migration (daily device status and the report time zone), applied automatically when the backend starts.
+
 ## [0.9.3-beta.2] — 2026-12-22
 
 The second beta of 0.9.3: Discovery says where each MAC came from or why there is none, devices nothing has observed read Unknown instead of offline, and a schedule that can't run no longer stops the backend from starting. Some settings are now checked at startup: read Upgrading below first.

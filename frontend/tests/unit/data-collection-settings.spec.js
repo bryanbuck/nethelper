@@ -20,6 +20,10 @@ const service = vi.hoisted(() => ({
 }))
 vi.mock('@/services/ports.service', () => ({ default: service }))
 
+vi.mock('@/services/reports.service', () => ({
+  default: { getConfig: async () => ({ timeZone: null, serverTimeZone: 'UTC', activeTimeZone: 'UTC' }) }
+}))
+
 const { default: DataCollectionSettings } = await import('@/components/settings/DataCollectionSettings.vue')
 
 const settings = (over = {}) => ({

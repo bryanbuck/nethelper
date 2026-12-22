@@ -25,6 +25,7 @@ const ROUTERS = {
   alerts: require('../../src/routes/alert.routes'),
   activity: require('../../src/routes/activity.routes'),
   system: require('../../src/routes/system.routes'),
+  reports: require('../../src/routes/report.routes'),
   'app-backups': require('../../src/routes/app-backup.routes'),
   'api-tokens': require('../../src/routes/api-token.routes'),
   checks: require('../../src/routes/check.routes'),
@@ -58,6 +59,7 @@ const RESTRICTED_READS = [
 // Operator-level actions that only admins may take.
 const ADMIN_ONLY = [
   'PUT /settings/monitoring',
+  'PUT /settings/reports',
   'DELETE /devices/:deviceId',
   'DELETE /devices/groups/:groupId',
   'POST /settings/cloud-integrations',
