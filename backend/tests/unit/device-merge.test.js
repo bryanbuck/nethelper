@@ -207,6 +207,8 @@ describe('merge', () => {
     const fold = calls.find(([op]) => op === '$executeRaw')[1];
     expect(fold.sql).toMatch(/INSERT INTO "DevicePingHour"[\s\S]*ON CONFLICT/);
     expect(fold.values).toEqual(['d-direct', ['d-cloud']]);
+    const saved = calls.find(([op, q]) => op === '$executeRaw' && /MonthlySummary/.test(q.sql))[1];
+    expect(saved.values).toEqual(['d-cloud', 'd-direct', '%d-cloud%']);
     expect(ops.indexOf('$executeRaw')).toBeLessThan(ops.indexOf('devicePingHour.deleteMany'));
     expect(calls.find(([op]) => op === 'devicePingHour.deleteMany')[1]).toEqual({ where: { deviceId: { in: ['d-cloud'] } } });
     expect(calls.find(([op]) => op === 'backupSchedule.update')[1].data.deviceSelection.deviceIds).toEqual(['d-direct']);

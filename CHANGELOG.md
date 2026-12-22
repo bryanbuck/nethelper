@@ -6,6 +6,8 @@ All notable changes to NetHelper. Versions follow [Semantic Versioning](https://
 
 ### Added
 - **Reports.** A new Reports page with four reports over a week, a month, 90 days or a year, by site, group or vendor: a **network summary**, **availability** (by site, type and device), **inventory and firmware** (which models run mixed versions), and **config protection** (devices without a recent backup, and what changed). Every table downloads as CSV. Every role can read them; they hold no config text and no client identities.
+- **Print a report or save it as PDF.** A **Print or save as PDF** button (or Ctrl+P) on every report prints a clean page on Letter or A4: a title with the dates and filters, all rows with the headings repeated on each page, and light colors whatever theme you use.
+- **Each month is kept.** When a month ends, NetHelper saves the network summary of the whole network and keeps the last 13. Pick a saved month as the period to see it as it was then; the summary also lists the saved months side by side, so alerts and config changes can be compared after the originals have been deleted.
 - **Daily status history.** NetHelper now records how long each device spends online, in warning, offline and in maintenance each day, using the same status the Devices page shows. Availability is time online divided by time online plus offline; warning and unmeasured time are shown beside it. It starts empty at this upgrade and is kept 400 days (`STATUS_HISTORY_RETENTION_DAYS`); `STATUS_HISTORY_ENABLED=false` turns the recording off.
 - **Dashboard: the last 30 days.** Availability, backups up to date and models with mixed firmware, each opening its report.
 - **A time zone for reports** (Settings → Data collection), in which report days and months begin and end.
@@ -17,7 +19,7 @@ All notable changes to NetHelper. Versions follow [Semantic Versioning](https://
 - **Dashboard card trends** said "from last hour" or "from last sync" but compared with the page's previous refresh, and some showed a count as a percentage. They now show the change in the count since the last refresh.
 
 ### Upgrading
-- One database migration (daily device status and the report time zone), applied automatically when the backend starts.
+- Two database migrations (daily device status and the report time zone; saved monthly summaries), applied automatically when the backend starts.
 
 ## [0.9.3-beta.2] — 2026-12-22
 

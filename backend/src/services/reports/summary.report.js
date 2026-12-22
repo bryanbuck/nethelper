@@ -33,7 +33,7 @@ async function build({ period, filters }) {
   return {
     notes: [
       ...availability.coverageNotes(up, period),
-      'Device counts, firmware and backups are as of now; alerts, changes and additions are for the period.',
+      'Device counts, firmware and backups are as of when the report was made; alerts, changes and additions are for the period.',
       ...(Date.now() - period.startMs > alertDays * DAY_MS ? [`Resolved alerts are kept ${alertDays} days, so older ones are missing from the count.`] : []),
     ],
     headline: [
@@ -63,7 +63,7 @@ async function build({ period, filters }) {
         key: 'changes', title: 'What changed', columns: [{ key: 'label', label: 'Change', kind: 'text' }, { key: 'count', label: 'Count', kind: 'number' }],
         rows: [
           { label: 'Devices added', count: stock.added.length },
-          { label: 'Configuration changes seen', count: backups.changes },
+          { key: 'configChanges', label: 'Configuration changes seen', count: backups.changes },
           { label: 'Devices whose configuration changed', count: backups.changed.length },
           { label: 'Config backups that failed', count: backups.failures },
         ],

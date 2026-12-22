@@ -8,6 +8,7 @@
  */
 const { ReportError, resolvePeriod, readFilters } = require('./report-common');
 const reportConfig = require('./report-config.service');
+const monthly = require('./monthly-summary');
 
 const REPORTS = [require('./summary.report'), require('./availability.report'), require('./inventory.report'), require('./config-protection.report')];
 const CACHE_MS = 60 * 1000;
@@ -18,7 +19,35 @@ const cache = new Map(); // key -> { at, promise }
 const describe = ({ id, title, description }) => ({ id, title, description });
 
 async function list() {
-  return { reports: REPORTS.map(describe), ...(await reportConfig.get()) };
+  const [config, savedMonths] = await Promise.all([reportConfig.get(), monthly.months()]);
+  return { reports: REPORTS.map(describe), savedMonths, ...config };
+}
+
+/** A report built now, in the shape report-common.js describes. */
+async function make(report, { period, filters }, now) {
+  const { startMs, endMs, ...shownPeriod } = period;
+  const result = await report.build({ period, filters });
+  return {
+    ...describe(report),
+    generatedAt: new Date(now).toISOString(),
+    period: { ...shownPeriod, start: new Date(startMs).toISOString(), end: new Date(endMs).toISOString() },
+    filters,
+    ...result,
+  };
+}
+
+/** The whole network's summary: a finished month as it was saved, and the saved months side by side. */
+async function makeSummary(report, { period, filters }, now) {
+  const month = monthly.finishedMonth(period, now);
+  const [saved, months] = await Promise.all([month && monthly.read(month), monthly.comparison(period.to)]);
+  const result = saved ? { ...saved, period: { ...saved.period, key: period.key } } : await make(report, { period, filters }, now);
+  return months ? { ...result, tables: [...result.tables, months] } : result;
+}
+
+/** Housekeeping's daily step: keep the month that ended. */
+async function saveMonth(now = new Date()) {
+  const summary = REPORTS.find((r) => r.id === 'summary');
+  return monthly.saveDue((what) => make(summary, what, now.getTime()), await reportConfig.timeZone(), now.getTime());
 }
 
 async function run(id, query = {}) {
@@ -32,14 +61,8 @@ async function run(id, query = {}) {
 
   const hit = cache.get(key);
   if (hit && now - hit.at < CACHE_MS) return hit.promise;
-  const { startMs, endMs, ...shownPeriod } = period;
-  const promise = report.build({ period, filters }).then((result) => ({
-    ...describe(report),
-    generatedAt: new Date(now).toISOString(),
-    period: { ...shownPeriod, start: new Date(startMs).toISOString(), end: new Date(endMs).toISOString() },
-    filters,
-    ...result,
-  }));
+  const build = id === 'summary' && monthly.wholeNetwork(filters) ? makeSummary : make;
+  const promise = build(report, { period, filters }, now);
   cache.delete(key);
   cache.set(key, { at: now, promise });
   if (cache.size > CACHE_MAX) cache.delete(cache.keys().next().value);
@@ -47,4 +70,6 @@ async function run(id, query = {}) {
   return promise;
 }
 
-module.exports = { list, run, ReportError, clearCache: () => cache.clear() };
+module.exports = {
+  list, run, saveMonth, ReportError, clearCache: () => cache.clear(),
+};

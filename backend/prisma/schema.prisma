@@ -1148,6 +1148,12 @@ model DeviceDay {
 
 // Reports settings (Settings -> Data collection, admin only). Single row; null
 // timeZone = the server's own.
+model MonthlySummary {
+  month     String   @id // 'YYYY-MM' in the report time zone
+  result    Json // the network summary as GET /reports/summary returned it when the month was saved
+  createdAt DateTime @default(now())
+}
+
 model ReportConfig {
   id          String   @id @default(uuid())
   timeZone    String?

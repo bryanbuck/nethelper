@@ -116,6 +116,18 @@ export function tableCsv (table) {
   return { headers: columns.map((c) => c.label), rows: table.rows.map((row) => columns.map((c) => c.cell(row))) }
 }
 
+/** The columns of "Time not online" with the most of it, as text: on paper there is no tooltip to read. */
+export function worstDays (points, count = 3) {
+  return dayColumns(points)
+    .filter((c) => c.offlineHours + c.warningHours > 0)
+    .sort((a, b) => b.offlineHours + b.warningHours - a.offlineHours - a.warningHours)
+    .slice(0, count)
+    .map((c) => {
+      const parts = ['offline', 'warning'].filter((k) => c.shares[k] > 0).map((k) => `${formatDuration(c.shares[k])} ${k}`)
+      return `${c.from === c.to ? formatDay(c.from) : `${formatDay(c.from)} to ${formatDay(c.to)}`} (${parts.join(', ')})`
+    })
+}
+
 const NICE_STEPS = [1, 2, 3, 4, 5, 6, 8, 10]
 /** A round number at or above `value`, for an axis top. */
 export function niceCeil (value) {
@@ -154,6 +166,14 @@ export function dayColumns (points, maxColumns = 92) {
 function ratio ({ online, offline }) {
   return online + offline ? Math.floor((online / (online + offline)) * 10000 + 1e-7) / 100 : null
 }
+
+export const madeText = (report) => `${report.saved ? 'saved' : 'made'} ${new Date(report.generatedAt).toLocaleString()}`
+
+/** 'YYYY-MM' as a period choice. */
+export const monthOption = (month) => ({ value: month, title: formatDay(`${month}-01`, { month: 'long', year: 'numeric' }) })
+
+/** What the browser offers as the PDF's file name. */
+export const printTitle = (report) => `NetHelper ${report.title} ${report.period.from} to ${report.period.to}`
 
 /** CSV file name: report, table, period. */
 export function csvName (report, table) {

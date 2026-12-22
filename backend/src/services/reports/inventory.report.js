@@ -57,7 +57,7 @@ async function build({ period, filters }) {
   const COUNT = { key: 'count', label: 'Devices', kind: 'number' };
   return {
     notes: [
-      'Counts and firmware are as of now; the period applies only to "Added in this period".',
+      'Counts and firmware are as of when the report was made; the period applies only to "Added in this period".',
       '"Most used" is the version most of your devices of that model run, not a recommendation: NetHelper does not know vendors\' recommended releases.',
       ...(unknown ? [`Firmware is not known for ${plural(unknown, 'device')}.`] : []),
     ],

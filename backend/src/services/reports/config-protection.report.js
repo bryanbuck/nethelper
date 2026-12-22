@@ -113,7 +113,7 @@ async function build({ period, filters }) {
   const SITE = { key: 'site', label: 'Site', kind: 'text' };
   return {
     notes: [
-      `A backup counts as up to date for ${RECENT_DAYS} days (a weekly schedule and a day to spare), as of now. Changes and failures are for the period.`,
+      `A backup counts as up to date for ${RECENT_DAYS} days (a weekly schedule and a day to spare), as of when the report was made. Changes and failures are for the period.`,
       'Changes are counted from the backups still kept, so a schedule that keeps only a few shows fewer; several changes between two backups count as one.',
       ...(data.unsupported.length ? [`${plural(data.unsupported.length, 'device')} left out: NetHelper has no way to back up a configuration of their own (listed under "Cannot be backed up per device").`] : []),
     ],

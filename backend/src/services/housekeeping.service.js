@@ -19,7 +19,9 @@
  *    SYSTEM_HISTORY_RETENTION_DAYS; service check status changes and hourly
  *    check rows (checks/check-rollup.service.js) past CHECK_EVENT_RETENTION_DAYS;
  *    daily status rows (reports/status-recorder.service.js) past
- *    STATUS_HISTORY_RETENTION_DAYS.
+ *    STATUS_HISTORY_RETENTION_DAYS;
+ *  - and one thing is kept: the network summary of a month that ended
+ *    (reports/monthly-summary.js).
  *
  * An in-process timer, like the other prunes. Every step is on its own: one
  * failing never stops the rest. Never throws.
@@ -30,6 +32,7 @@ const pingRollup = require('./ping-rollup.service');
 const systemRollup = require('./system-rollup.service');
 const checkRollup = require('./checks/check-rollup.service');
 const statusRecorder = require('./reports/status-recorder.service');
+const reports = require('./reports');
 
 const DAY_MS = 24 * 3600 * 1000;
 // Longer than any real run: a /16 discovery sweep or a whole-fleet backup
@@ -149,6 +152,8 @@ class HousekeepingService {
       systemHistory: () => systemRollup.prune(now),
       checkEvents: () => this.pruneCheckEvents(now),
       checkHistory: () => checkRollup.prune(now),
+      // Before the daily rows it reads are pruned.
+      monthlySummary: () => reports.saveMonth(now),
       statusHistory: () => statusRecorder.prune(now),
     };
     for (const [name, step] of Object.entries(steps)) {
