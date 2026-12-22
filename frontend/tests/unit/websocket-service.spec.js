@@ -245,6 +245,17 @@ describe('websocket service', () => {
     })
   })
 
+  test('a deciding check\'s status reaches the device row and the map, and null hands it back to ping', () => {
+    const updateDeviceLocally = vi.fn()
+    const applyDeviceStatus = vi.fn()
+    service.stores = { ...service.stores, devices: { updateDeviceLocally }, topology: { applyDeviceStatus } }
+    service.handleDeviceStatusUpdate({ deviceId: 'd1', status: 'offline', checkStatus: 'offline', pingStatus: 'online' })
+    expect(updateDeviceLocally).toHaveBeenLastCalledWith('d1', { status: 'offline', checkStatus: 'offline', pingStatus: 'online' })
+    expect(applyDeviceStatus).toHaveBeenLastCalledWith('d1', { checkStatus: 'offline', pingStatus: 'online' })
+    service.handleDeviceStatusUpdate({ deviceId: 'd1', status: 'online', checkStatus: null, pingStatus: 'online' })
+    expect(applyDeviceStatus).toHaveBeenLastCalledWith('d1', { checkStatus: null, pingStatus: 'online' })
+  })
+
   test('a cloud status check stamps that integration\'s online cloud devices only', async () => {
     const { useDevicesStore } = await import('@/stores/devices')
     const store = useDevicesStore()

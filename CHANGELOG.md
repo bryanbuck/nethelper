@@ -16,6 +16,7 @@ All notable changes to NetHelper. Versions follow [Semantic Versioning](https://
 - **Renaming a service check could clear an active alert.** Renaming a check or saving it with an unchanged masked credential now preserves its last result, failure count and open alerts.
 - **Merging devices left references to the merged-away rows.** A Port Identity client that had moved to a merged switch, a Manual or Schedule trigger's device list, and a saved Network Map position now follow the kept device.
 - **A direct device NetHelper has never observed no longer reads offline.** With ping turned off, or before its first ping, its status is now **Unknown** everywhere: the Devices page (chip, filter, counts, default order), automation conditions, Prometheus, the inventory list and the MCP tools. In Nagios, `/metrics/check` returns UNKNOWN for it unless an open alert says more.
+- **The Network Map ignored service checks.** A watched device whose status is decided by a check showed its ping status on the map; it now shows the check's, in 2D and 3D. When such a check changes, an open page (the map, the Devices data) also updates at once instead of after a reload.
 
 ### Upgrading
 - **Offline counts may drop**: direct devices with ping turned off move from offline to unknown. `nethelper_device_status` has a new `status="unknown"` series and `/metrics/inventory` can return `unknown`. An automation that relied on `status = offline` to match such devices no longer does; `status != online` still matches them.

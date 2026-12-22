@@ -74,11 +74,7 @@ const props = defineProps({
 const typeInfo = computed(() => DeviceTypeInfo[props.data.type] || { icon: 'mdi-help-network', color: 'grey' })
 const vendorInfo = computed(() => VendorInfo[props.data.vendor] || VendorInfo.other)
 
-// Ping status first (reachability), then the cloud plane's view.
-const statusInfo = computed(() => {
-  const known = props.data.pingStatus || (props.data.managementMode === 'cloud' && props.data.cloudStatus)
-  return (known && DeviceStatusInfo[effectiveStatus(props.data)]) || { label: 'Status unknown', color: 'grey' }
-})
+const statusInfo = computed(() => DeviceStatusInfo[effectiveStatus(props.data)] || DeviceStatusInfo.unknown)
 
 const hasNeighborData = computed(() => props.data.topology?.status === 'ok')
 

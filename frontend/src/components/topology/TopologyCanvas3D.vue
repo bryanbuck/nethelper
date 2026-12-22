@@ -115,8 +115,7 @@ const themeColor = (name) => (name && colors.value[name]) || GREY
 const lineColor = (name) => themeColor(FOREGROUND[name] && colors.value[FOREGROUND[name]] ? FOREGROUND[name] : name)
 
 function statusColor(data) {
-  const known = data?.pingStatus || (data?.managementMode === 'cloud' && data?.cloudStatus)
-  return themeColor(known ? DeviceStatusInfo[effectiveStatus(data)]?.color : null)
+  return themeColor(DeviceStatusInfo[effectiveStatus(data)]?.color)
 }
 
 function linkColor(link) {

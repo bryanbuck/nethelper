@@ -290,3 +290,30 @@ test('getGraph reads the VLAN edge and STP by default and skips both with linksO
     stp.mockRestore();
   }
 });
+
+test('getGraph puts the status a deciding service check gave on the device node', async () => {
+  const rows = [
+    { id: 'd-sw', name: 'sw', type: 'switch', vendor: 'aruba', platform: 'aos-cx', managementMode: 'direct', pingStatus: 'online' },
+    {
+      id: 'd-cam', name: 'cam', type: 'endpoint', vendor: 'other', managementMode: 'direct', macAddress: '00:00:5e:00:53:01',
+      pingStatus: 'online', cloudStatus: 'offline', checkStatus: 'offline',
+    },
+  ];
+  // Answers like Prisma: only the selected columns.
+  const pick = (row, select) => Object.fromEntries(Object.keys(select).filter((k) => select[k]).map((k) => [k, row[k]]));
+  mockStore.device = { findMany: jest.fn(async ({ select }) => rows.map((row) => pick(row, select))) };
+  // A watched device is on the map only as a switch's LLDP/CDP neighbor.
+  mockStore.deviceLink.findMany = jest.fn(async () => [{
+    deviceId: 'd-sw', localPort: '1/1/4', remoteChassisId: '00:00:5e:00:53:01', remoteMac: '00:00:5e:00:53:01',
+    remotePortId: 'eth0', remoteCapabilities: ['station'], source: 'lldp',
+  }]);
+  mockStore.deviceTopologyState.findMany = jest.fn(async () => []);
+  const discovered = jest.spyOn(topology, 'loadDiscovered').mockResolvedValue([]);
+  try {
+    const graph = await topology.getGraph({ linksOnly: true });
+    const node = graph.nodes.find((n) => n.id === 'device:d-cam');
+    expect(node.data).toMatchObject({ pingStatus: 'online', checkStatus: 'offline' });
+  } finally {
+    discovered.mockRestore();
+  }
+});

@@ -204,21 +204,22 @@ class WebSocketService {
    */
   handleDeviceStatusUpdate(data) {
     try {
-      // From the ping monitor (pingStatus, pingLastSeen, ...) or the cloud
-      // status refresh (cloudStatus, lastSeen, cloudLastSeen, cloudCheckedAt).
-      // `status` is the displayed one (it accounts for both). Patch only what
+      // From the ping monitor (pingStatus, pingLastSeen, ...), the cloud
+      // status refresh (cloudStatus, lastSeen, cloudLastSeen, cloudCheckedAt)
+      // or a deciding service check (checkStatus; null hands back to ping).
+      // `status` is the displayed one (it accounts for all). Patch only what
       // the event carries; the device page's Last Seen card reads the *Seen ones.
       const { deviceId } = data
       const fields = [
         'status', 'pingStatus', 'pingResponseTime', 'pingLastChecked', 'pingLastSeen',
-        'cloudStatus', 'lastSeen', 'cloudLastSeen', 'cloudCheckedAt'
+        'cloudStatus', 'lastSeen', 'cloudLastSeen', 'cloudCheckedAt', 'checkStatus'
       ]
       const patch = Object.fromEntries(fields.filter((key) => data[key] !== undefined).map((key) => [key, data[key]]))
       if (!patch.status && patch.pingStatus) patch.status = patch.pingStatus
 
       // Use local update (no API call) to avoid unnecessary requests.
       this.stores.devices.updateDeviceLocally(deviceId, patch)
-      const mapPatch = Object.fromEntries(['pingStatus', 'cloudStatus'].filter((key) => key in patch).map((key) => [key, patch[key]]))
+      const mapPatch = Object.fromEntries(['pingStatus', 'cloudStatus', 'checkStatus'].filter((key) => key in patch).map((key) => [key, patch[key]]))
       if (Object.keys(mapPatch).length) this.stores.topology?.applyDeviceStatus(deviceId, mapPatch)
     } catch (error) {
       console.error('Error handling device status update:', error)

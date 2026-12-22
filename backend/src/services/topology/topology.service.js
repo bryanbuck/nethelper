@@ -47,6 +47,7 @@ const DEVICE_FIELDS = {
   managementMode: true,
   pingStatus: true,
   cloudStatus: true,
+  checkStatus: true,
 };
 
 const MAX_LAYOUT_NODES = 5000;
