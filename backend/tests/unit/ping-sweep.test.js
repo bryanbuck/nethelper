@@ -23,6 +23,7 @@ jest.mock('../../src/services/live/state-monitor.service', () => ({ reachability
 const alertService = require('../../src/services/alert.service');
 const stateMonitor = require('../../src/services/live/state-monitor.service');
 const pingMonitor = require('../../src/services/ping-monitor.service');
+const statusBroadcast = require('../../src/utils/status-broadcast');
 
 const dev = (n, over) => ({
   id: `d${n}`, name: `D${n}`, ipAddress: `10.0.0.${n}`, managementMode: 'direct', cloudStatus: null,
@@ -35,7 +36,11 @@ beforeEach(() => {
   pingMonitor.lastMissRate = 0;
   pingMonitor.lastScheduledStart = null;
 });
-afterEach(() => jest.restoreAllMocks());
+afterEach(() => {
+  // A pending batch can otherwise fire after Jest tears down the socket mock.
+  statusBroadcast.reset();
+  jest.restoreAllMocks();
+});
 
 describe('pingDeviceWithRetries', () => {
   test('stops at the first reply, and sends no more than the attempts it was given', async () => {
