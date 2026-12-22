@@ -10,6 +10,7 @@ mockPrisma.reportConfig = {
   create: jest.fn(async ({ data }) => { mockRow = { id: 'r1', ...data }; return mockRow; }),
   update: jest.fn(async ({ data }) => { mockRow = { ...mockRow, ...data }; return mockRow; }),
 };
+mockPrisma.monthlySummary = { findMany: jest.fn(async () => []) };
 mockPrisma.auditLog = { create: jest.fn(async ({ data }) => data) };
 mockPrisma.device = { findMany: jest.fn(async () => []) };
 jest.mock('../../src/config/database', () => ({ getPrisma: () => mockPrisma }));
@@ -30,6 +31,7 @@ const call = (method, path, role = 'viewer') => request(app)[method](`/api/v1${p
 test('every role lists the reports and reads one', async () => {
   const list = await call('get', '/reports');
   expect(list.body.data.reports.map((r) => r.id)).toEqual(['summary', 'availability', 'inventory', 'config-protection']);
+  expect(list.body.data.savedMonths).toEqual([]);
   const one = await call('get', '/reports/inventory?period=7d');
   expect(one.status).toBe(200);
   expect(one.body.data).toMatchObject({ id: 'inventory', period: { key: '7d' }, filters: { class: 'network' } });

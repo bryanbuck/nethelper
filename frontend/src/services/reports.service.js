@@ -3,7 +3,7 @@ import { handleApiError } from '@/utils/apiError'
 
 /** Reports (backend routes/report.routes.js) and their time zone setting. */
 class ReportsService {
-  /** @returns {Promise<{ reports: { id, title, description }[], timeZone, serverTimeZone, activeTimeZone }>} */
+  /** @returns {Promise<{ reports: { id, title, description }[], savedMonths: string[], timeZone, serverTimeZone, activeTimeZone }>} */
   async list () {
     try {
       const response = await api.get('/reports')

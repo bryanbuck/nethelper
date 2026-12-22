@@ -27,6 +27,7 @@ const { normalizeMac } = require('../utils/device-key');
 const { mergePortNotes } = require('./ports/port-note-merge');
 const pingRollup = require('./ping-rollup.service');
 const statusRecorder = require('./reports/status-recorder.service');
+const monthlySummary = require('./reports/monthly-summary');
 const { debugLog, Services } = require('../utils/debug-logger');
 
 // Re-pointing a busy switch's events and backups is many rows: Prisma's 5 s
@@ -393,6 +394,7 @@ class DeviceMergeService {
       await mergePingHours(tx, ids, targetId);
       // Daily status rows: one row per day survives, the better-measured one.
       await statusRecorder.mergeDays(tx, ids, targetId);
+      await monthlySummary.repointDevices(tx, ids, targetId);
       await tx.cloudAlarm.updateMany({ where: { deviceId: { in: ids } }, data: { deviceId: targetId } });
       // Service checks follow their device (a check on the device's address now uses the kept row's).
       // One check per device decides its status: the kept row's, so a source's stops deciding.

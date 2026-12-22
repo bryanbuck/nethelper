@@ -7,6 +7,7 @@
  *     series: [{ key, title, points }],
  *     tables: [{ key, title, note, columns: [{ key, label, kind }], rows, empty }] }
  *
+ * `saved: true` marks a month served as it was saved (monthly-summary.js).
  * Kinds: text | number | percent | duration (seconds) | date | device
  * ({ id, name }, id null once deleted) | shares (seconds per status).
  */

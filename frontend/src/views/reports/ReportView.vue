@@ -7,6 +7,7 @@
         <div v-if="report" class="text-body-2 text-medium-emphasis">{{ periodText }}</div>
       </div>
       <v-spacer />
+      <ActionButton variant="outlined" icon="mdi-printer-outline" label="Print or save as PDF" :disabled="!report || loading || Boolean(error)" @click="print" />
       <ActionButton variant="outlined" icon="mdi-refresh" label="Refresh" :loading="loading" @click="load" />
     </div>
 
@@ -36,21 +37,23 @@
         </v-card-text>
       </v-card>
     </div>
+    <ReportPrint v-if="report && printing" :report="report" :scope="scope" />
   </v-container>
 </template>
 
 <script setup>
-import { computed, onMounted, ref, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import ActionButton from '@/components/common/ActionButton.vue'
 import ReportHeadline from '@/components/reports/ReportHeadline.vue'
+import ReportPrint from '@/components/reports/ReportPrint.vue'
 import ReportTable from '@/components/reports/ReportTable.vue'
 import StatusDaysChart from '@/components/reports/StatusDaysChart.vue'
 import reportsService from '@/services/reports.service'
 import deviceService from '@/services/device.service'
 import { useGroupsStore } from '@/stores/groups'
 import { vendorOptions } from '@/models/vendors'
-import { DEFAULT_PERIOD, NO_SITE, PERIOD_OPTIONS, csvName, formatDay, tableCsv } from '@/models/reports'
+import { DEFAULT_PERIOD, NO_SITE, PERIOD_OPTIONS, csvName, formatDay, madeText, monthOption, printTitle, tableCsv } from '@/models/reports'
 import { downloadCsv, toCsv } from '@/utils/csv'
 
 const route = useRoute()
@@ -61,6 +64,8 @@ const report = ref(null)
 const loading = ref(false)
 const error = ref('')
 const sites = ref([])
+const savedMonths = ref([])
+const printing = ref(false)
 let seq = 0
 
 const one = (value) => (typeof value === 'string' && value ? value : null)
@@ -73,8 +78,11 @@ const filters = computed(() => ({
   class: one(route.query.class) || 'network'
 }))
 
-const periodItems = computed(() => (PERIOD_OPTIONS.some((p) => p.value === filters.value.period)
-  ? PERIOD_OPTIONS : [...PERIOD_OPTIONS, { value: filters.value.period, title: report.value?.period.label || filters.value.period }]))
+const periodItems = computed(() => {
+  const items = [...PERIOD_OPTIONS, ...savedMonths.value.map(monthOption)]
+  return items.some((p) => p.value === filters.value.period)
+    ? items : [...items, { value: filters.value.period, title: report.value?.period.label || filters.value.period }]
+})
 const filterFields = computed(() => [
   { key: 'period', label: 'Period', items: periodItems.value },
   { key: 'site', label: 'Site', clearable: true, items: [...sites.value.map((s) => ({ value: s, title: s })), { value: NO_SITE, title: 'No site' }] },
@@ -88,7 +96,7 @@ const filterFields = computed(() => [
 const shownSeries = computed(() => report.value.series.filter((s) => s.points.length))
 const periodText = computed(() => {
   const { from, to, timeZone } = report.value.period
-  return `${formatDay(from)} to ${formatDay(to)} (${timeZone}) · made ${new Date(report.value.generatedAt).toLocaleString()}`
+  return `${formatDay(from)} to ${formatDay(to)} (${timeZone}) · ${madeText(report.value)}`
 })
 
 function setFilter (key, value) {
@@ -102,12 +110,39 @@ async function load () {
   error.value = ''
   try {
     const result = await reportsService.run(route.params.id, filters.value)
-    if (mine === seq) report.value = result
+    if (mine === seq) {
+      report.value = result
+      printing.value = false
+    }
   } catch (err) {
     if (mine === seq) error.value = err.userMessage || 'Failed to load the report'
   } finally {
     if (mine === seq) loading.value = false
   }
+}
+
+// What is on paper: the filters of the report shown, in words.
+const scope = computed(() => filterFields.value.filter((f) => f.key !== 'period' && report.value.filters[f.key] && report.value.filters[f.key] !== 'network')
+  .map((f) => `${f.label}: ${f.items.find((i) => i.value === report.value.filters[f.key])?.title || report.value.filters[f.key]}`))
+
+// The paper layout is only built to be printed: a long table is a lot of rows
+// to keep around. Ctrl+P comes through beforeprint alone, and Vue updates the
+// page as soon as that handler returns; window.print() would not wait.
+let screenTitle = null
+async function print () {
+  printing.value = true
+  await nextTick()
+  window.print()
+}
+function beforePrint () {
+  if (!report.value) return
+  printing.value = true
+  screenTitle ??= document.title
+  document.title = printTitle(report.value)
+}
+function afterPrint () {
+  if (screenTitle !== null) document.title = screenTitle
+  screenTitle = null
 }
 
 function exportTable (table) {
@@ -122,10 +157,18 @@ watch(() => [route.params.id, JSON.stringify(filters.value)], ([id], [oldId]) =>
 })
 
 onMounted(() => {
+  window.addEventListener('beforeprint', beforePrint)
+  window.addEventListener('afterprint', afterPrint)
   load()
   // The filters still work without these lists; the report itself reports a dead server.
   deviceService.getLocations().then((list) => { sites.value = list }).catch(() => {})
+  reportsService.list().then((l) => { savedMonths.value = l.savedMonths }).catch(() => {})
   groupsStore.ensureGroups().catch(() => {})
+})
+onBeforeUnmount(() => {
+  window.removeEventListener('beforeprint', beforePrint)
+  window.removeEventListener('afterprint', afterPrint)
+  afterPrint()
 })
 </script>
 

@@ -10,7 +10,7 @@ import deviceService from '@/services/device.service'
 import ReportView from '@/views/reports/ReportView.vue'
 import ReportCards from '@/components/dashboard/ReportCards.vue'
 import {
-  formatDuration, formatPercent, formatValue, shareParts, shareText, tableCsv, dayColumns, niceCeil, sortValue
+  formatDuration, formatPercent, formatValue, shareParts, shareText, tableCsv, dayColumns, niceCeil, sortValue, worstDays
 } from '@/models/reports'
 
 globalThis.ResizeObserver ??= class { observe () {} unobserve () {} disconnect () {} }
@@ -64,6 +64,15 @@ describe('chart columns', () => {
   })
 })
 
+test('paper names the worst days, and none on a quiet period', () => {
+  const point = (day, over) => ({ day, availability: 99, shares: shares({ online: 86400, ...over }) })
+  const text = worstDays([point('2026-12-01', { warning: 600 }), point('2026-12-02'), point('2026-12-03', { offline: 7200, warning: 60 })])
+  expect(text).toHaveLength(2)
+  expect(text[0]).toMatch(/3.*\(2 h offline, 1 min warning\)/)
+  expect(text[1]).toMatch(/\(10 min warning\)/)
+  expect(worstDays([point('2026-12-02')])).toEqual([])
+})
+
 describe('pages', () => {
   const vuetify = () => createVuetify({ components, directives })
   const report = (over = {}) => ({
@@ -85,6 +94,7 @@ describe('pages', () => {
     setActivePinia(createPinia())
     vi.spyOn(deviceService, 'getLocations').mockResolvedValue(['HQ'])
     vi.spyOn(deviceService, 'getDeviceGroups').mockResolvedValue([])
+    vi.spyOn(reportsService, 'list').mockResolvedValue({ reports: [], savedMonths: ['2026-11'] })
   })
   afterEach(() => vi.restoreAllMocks())
 
@@ -98,6 +108,51 @@ describe('pages', () => {
     await router.replace({ query: { period: '90d' } })
     await flushPromises()
     expect(run).toHaveBeenLastCalledWith('availability', expect.objectContaining({ period: '90d', site: null }))
+    wrapper.unmount()
+  })
+
+  test('printing puts every row, the filters and a file name on paper, and gives the title back', async () => {
+    const rows = Array.from({ length: 60 }, (_, i) => ({ device: { id: i ? `d${i}` : null, name: `sw-${i}` } }))
+    const shown = report({ filters: { site: 'HQ', group: null, vendor: 'cisco', class: 'network' } })
+    shown.tables[0].rows = rows
+    vi.spyOn(reportsService, 'run').mockResolvedValue(shown)
+    const wrapper = await open('/reports/availability?site=HQ&vendor=cisco')
+    const paper = () => document.querySelector('body > .report-print')
+    expect(paper()).toBeNull()
+    document.title = 'Report - NetHelper'
+    // Ctrl+P: only the browser's own event.
+    window.dispatchEvent(new Event('beforeprint'))
+    await flushPromises()
+    expect(paper().querySelectorAll('tbody tr')).toHaveLength(60)
+    expect(paper().textContent).toContain('sw-0 (removed)')
+    expect(paper().textContent).toMatch(/Site: HQ · Vendor: Cisco/)
+    expect(paper().textContent).not.toMatch(/Devices: /)
+    expect(document.documentElement.classList.contains('printing-report')).toBe(true)
+    expect(document.title).toBe('NetHelper Availability 2026-11-23 to 2026-12-22')
+    window.dispatchEvent(new Event('afterprint'))
+    expect(document.title).toBe('Report - NetHelper')
+
+    // The button must not open the dialog before the paper layout is there.
+    await router.replace({ query: {} })
+    await flushPromises()
+    expect(paper()).toBeNull()
+    let ready = 0
+    window.print = () => { ready = paper()?.querySelectorAll('tbody tr').length || 0 }
+    await wrapper.findAll('button').find((b) => /Print/.test(b.text() + b.attributes('aria-label'))).trigger('click')
+    await flushPromises()
+    expect(ready).toBe(60)
+    delete window.print
+    wrapper.unmount()
+    expect(paper()).toBeNull()
+    expect(document.documentElement.classList.contains('printing-report')).toBe(false)
+  })
+
+  test('saved months can be chosen, and a saved report says it is one', async () => {
+    vi.spyOn(reportsService, 'run').mockResolvedValue(report({ saved: true }))
+    const wrapper = await open('/reports/summary?period=2026-11')
+    const select = wrapper.findAllComponents({ name: 'VSelect' })[0]
+    expect(select.props('items').filter((i) => i.value === '2026-11')).toEqual([{ value: '2026-11', title: expect.stringContaining('2026') }])
+    expect(wrapper.text()).toContain('· saved ')
     wrapper.unmount()
   })
 

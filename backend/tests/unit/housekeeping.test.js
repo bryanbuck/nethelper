@@ -19,6 +19,8 @@ const mockPingRollup = { prune: jest.fn(async () => ({ pingHours: 7 })) };
 jest.mock('../../src/services/ping-rollup.service', () => mockPingRollup);
 const mockStatusRecorder = { prune: jest.fn(async () => ({ statusDays: 9 })) };
 jest.mock('../../src/services/reports/status-recorder.service', () => mockStatusRecorder);
+const mockReports = { saveMonth: jest.fn(async () => ({ saved: 1, dropped: 0 })) };
+jest.mock('../../src/services/reports', () => mockReports);
 
 const { HousekeepingService, STALE_RUN_MS, INTERRUPTED } = require('../../src/services/housekeeping.service');
 
@@ -105,6 +107,8 @@ test('daily status rows go as their own step', async () => {
   const result = await service.run(NOW);
   expect(mockStatusRecorder.prune).toHaveBeenCalledWith(NOW);
   expect(result.statusHistory).toEqual({ statusDays: 9 });
+  expect(result.monthlySummary).toEqual({ saved: 1, dropped: 0 });
+  expect(mockReports.saveMonth.mock.invocationCallOrder[0]).toBeLessThan(mockStatusRecorder.prune.mock.invocationCallOrder[0]);
 });
 
 test('service check status changes go after their retention', async () => {
