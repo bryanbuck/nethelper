@@ -6,7 +6,7 @@ All notable changes to NetHelper. Versions follow [Semantic Versioning](https://
 
 ### Added
 - **Reports.** A new Reports page with four reports over a week, a month, 90 days or a year, by site, group or vendor: a **network summary**, **availability** (by site, type and device), **inventory and firmware** (which models run mixed versions), and **config protection** (devices without a recent backup, and what changed). Every table downloads as CSV. Every role can read them; they hold no config text and no client identities.
-- **Daily status history.** NetHelper now records how long each device spends online, in warning, offline and in maintenance each day, using the same status the Devices page shows. Availability is time online divided by time online plus offline; warning and unmeasured time are shown beside it. It starts empty at this upgrade and is kept 400 days (`STATUS_HISTORY_RETENTION_DAYS`).
+- **Daily status history.** NetHelper now records how long each device spends online, in warning, offline and in maintenance each day, using the same status the Devices page shows. Availability is time online divided by time online plus offline; warning and unmeasured time are shown beside it. It starts empty at this upgrade and is kept 400 days (`STATUS_HISTORY_RETENTION_DAYS`); `STATUS_HISTORY_ENABLED=false` turns the recording off.
 - **Dashboard: the last 30 days.** Availability, backups up to date and models with mixed firmware, each opening its report.
 - **A time zone for reports** (Settings → Data collection), in which report days and months begin and end.
 

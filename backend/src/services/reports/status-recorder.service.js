@@ -35,6 +35,9 @@ const PRUNE_MAX_BATCHES = 500;
 const DEFAULT_RETENTION_DAYS = 400;
 const STATUSES = ['online', 'warning', 'offline', 'maintenance'];
 
+/** STATUS_HISTORY_ENABLED=false records nothing; what is stored stays readable until it ages out. */
+const recordingEnabled = () => process.env.STATUS_HISTORY_ENABLED !== 'false';
+
 const retentionDays = () => {
   const n = Number(process.env.STATUS_HISTORY_RETENTION_DAYS);
   return Number.isInteger(n) && n > 0 ? n : DEFAULT_RETENTION_DAYS;
@@ -89,6 +92,10 @@ class StatusRecorderService {
 
   start() {
     clearInterval(this.timer);
+    if (!recordingEnabled()) {
+      logger.info('Status history disabled via STATUS_HISTORY_ENABLED');
+      return;
+    }
     this.timer = setInterval(() => this.run(), TICK_MS);
     this.timer.unref?.();
     this.run();
@@ -299,6 +306,7 @@ class StatusRecorderService {
 
   /** Shutdown: credit the time since the last read, then write. */
   async stop() {
+    if (!recordingEnabled()) return;
     clearInterval(this.timer);
     this.timer = null;
     if (this.ticking) await this.ticking.catch(() => {});
@@ -312,5 +320,6 @@ const service = new StatusRecorderService();
 module.exports = service;
 module.exports.StatusRecorderService = StatusRecorderService;
 module.exports.retentionDays = retentionDays;
+module.exports.recordingEnabled = recordingEnabled;
 module.exports.TICK_MS = TICK_MS;
 module.exports.MAX_GAP_MS = MAX_GAP_MS;

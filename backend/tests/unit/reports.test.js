@@ -86,6 +86,15 @@ describe('coverage notes', () => {
     expect(notes({ from: '2026-11-10' })).toMatch(/recorded since 2026-11-10, so this report starts there/);
     expect(notes({ from: '2026-11-01' })).not.toMatch(/recorded since/);
   });
+  it('recording turned off is said, with and without stored days', () => {
+    process.env.STATUS_HISTORY_ENABLED = 'false';
+    try {
+      expect(notes({})).toMatch(/^No availability is recorded: recording is turned off/);
+      expect(notes({ from: '2026-11-01' })).toMatch(/Recording is turned off on the server/);
+    } finally {
+      delete process.env.STATUS_HISTORY_ENABLED;
+    }
+  });
   it('devices no longer in the inventory are counted', () => {
     expect(notes({ from: '2026-11-01', devices: [{ device: { id: null } }, { device: { id: 'a' } }] })).toMatch(/Includes 1 device no longer/);
   });

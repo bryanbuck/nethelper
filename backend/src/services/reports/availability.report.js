@@ -140,12 +140,14 @@ async function read({ period, filters }) {
 
 /** Lines saying what the figures do and don't cover. */
 function coverageNotes(data, period) {
+  const off = statusRecorder.recordingEnabled() ? [] : ['Recording is turned off on the server (STATUS_HISTORY_ENABLED=false), so time since then is not measured.'];
   if (!data.from) {
-    return [data.recordedFrom
+    if (off.length && !data.recordedFrom) return ['No availability is recorded: recording is turned off on the server (STATUS_HISTORY_ENABLED=false).'];
+    return [...off, data.recordedFrom
       ? `Availability has been recorded since ${data.recordedFrom}; there is none for this period.`
       : 'No availability has been recorded yet. Recording starts when this version of NetHelper first runs, and a first figure appears within minutes.'];
   }
-  const notes = [DEFINITION];
+  const notes = [DEFINITION, ...off];
   if (data.from > period.from) notes.push(`Availability has been recorded since ${data.from}, so this report starts there and not on ${period.from}.`);
   const removed = data.devices.filter((d) => !d.device.id).length;
   if (removed) notes.push(`Includes ${plural(removed, 'device')} no longer in the inventory.`);

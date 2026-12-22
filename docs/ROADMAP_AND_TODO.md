@@ -26,6 +26,7 @@ Checks that need real equipment, a real host or a browser. Each names the item t
 - [ ] **Checks on a real network** (item 26, on master since 2026-12-20, for 0.9.3): a check that decides a watched device's status (a camera or firewall that drops ICMP) reading online, then offline through a real outage: its offline alert, the History tab's Status lane and the Overview's availability following the check; a web page and a certificate check against a real portal.
 - [ ] **Discovery's MAC sources on the lab** (item 4–5c, in `0.9.3-beta.2`; before 0.9.3): scan a routed VLAN and a subnet with a cloud AP matched by IP, and check each host's MAC source or the reason it has none; repeat in a bridged Docker install.
 - [ ] **Unknown and check-decided status on real devices** (items 26 and 3a, in `0.9.3-beta.2`): a direct device with ping turned off reading Unknown on the Devices page and in System Status's counts; a watched device whose check decides its status showing that status on the Network Map, in 2D and 3D.
+- [ ] **Reports on the real fleet** (item 28, for `0.9.3-beta.3`; before 0.9.3): after a few days, the Availability report against the dashboard and against what Central shows for the same devices; an outage you caused counted once with the right length; a device merge keeping its history.
 - [ ] **Meraki beyond the first organization**: what [`MERAKI.md`](MERAKI.md) "Still open" lists (MX, stacks, templates, `alerting`, a blocked STP port). Captures from testers arrive privately and are scrubbed against identifiers from the raw capture before any become fixtures.
 
 ## 🚀 Releases
@@ -39,12 +40,13 @@ Checks that need real equipment, a real host or a browser. Each names the item t
 | Version | Feature | Item |
 |---|---|---|
 | 0.9.3 | Metrics for monitoring tools and hourly ping history (added 2026-12-19, moved from 0.9.4 on 2026-12-20) | 27 |
+| 0.9.3 | Reports, phase 1, and the daily status history (added 2026-12-22, moved from 0.9.4) | 28 |
 | Tabled | Config restore and rollback (direct AOS-CX and Junos first): tabled 2026-12-21 while NetHelper stays read-only | 20 |
 | 0.9.4 or later | Compliance and drift engine | 10 |
 | 1.0.0 or later | Scale-out (several backend instances) | 12 |
 | 1.0.0 | Automation engine GA | 3b |
 
-**Branches in flight** (after every release, rebase each onto `master` and rerun both tiers' CI; when one merges, its migrations must sort after every migration already on `master`, so re-date any that don't and fix their rows in databases that applied them): `feat/ai-analyze` (item 25 phases 2–4, AI automation steps; held for a later release; four migrations dated 2026-12-10 to 12-11); `feat/reports` (item 28 phase 1, for 0.9.4; one migration dated 2026-12-22).
+**Branches in flight** (after every release, rebase each onto `master` and rerun both tiers' CI; when one merges, its migrations must sort after every migration already on `master`, so re-date any that don't and fix their rows in databases that applied them): `feat/ai-analyze` (item 25 phases 2–4, AI automation steps; held for a later release; four migrations dated 2026-12-10 to 12-11); `feat/reports` (item 28 phase 1, for `0.9.3-beta.3`; one migration dated 2026-12-22).
 
 **Deferred past 0.9.0** (decided 2026-11-09):
 - ⏳ Tokens are kept in `localStorage`, so an XSS would expose them (the CSP is the guard). Consider an httpOnly, SameSite refresh-token cookie; logout still revokes only the refresh token.
@@ -238,7 +240,7 @@ Decided 2026-12-19: NetHelper doesn't compete with Zabbix, Prometheus or MRTG/Ca
 - Not planned: per-interface counter history, SNMP, running agents or check plugins, user-defined items or thresholds, a graph builder.
 
 ### 28. Reports
-Decided 2026-12-22: useful rollups from data NetHelper already has, because the clouds' own reporting is weak, without becoming a time-series tool. Design as built: `MULTI_VENDOR_ROADMAP.md` §8m. **Target 0.9.4.**
+Decided 2026-12-22: useful rollups from data NetHelper already has, because the clouds' own reporting is weak, without becoming a time-series tool. Design as built: `MULTI_VENDOR_ROADMAP.md` §8m. **Target 0.9.3** (moved from 0.9.4 on 2026-12-22), first in `0.9.3-beta.3`.
 - **Phase 1** (built 2026-12-22 on `feat/reports`): the daily status history, four reports (summary, availability, inventory and firmware, config protection) with filters and CSV, three dashboard figures, the report time zone.
 - ⏳ Phase 2: a print layout (Letter and A4) to print or save as PDF from the browser; saved monthly summaries (the last 13).
 - ⏳ Phase 3, only to consider: an emailed PDF, port capacity, a report of recurring problems.

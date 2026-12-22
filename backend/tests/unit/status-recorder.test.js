@@ -166,3 +166,15 @@ describe('writing', () => {
     expect(logger.warn).toHaveBeenCalledTimes(1);
   });
 });
+
+describe('STATUS_HISTORY_ENABLED=false', () => {
+  beforeEach(() => { process.env.STATUS_HISTORY_ENABLED = 'false'; });
+  afterEach(() => { delete process.env.STATUS_HISTORY_ENABLED; });
+  it('reads and writes nothing from start to stop', async () => {
+    service.start();
+    await service.stop();
+    expect(service.timer).toBeNull();
+    expect(mockPrisma.device.findMany).not.toHaveBeenCalled();
+    expect(written).toEqual([]);
+  });
+});

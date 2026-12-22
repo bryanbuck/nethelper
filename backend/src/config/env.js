@@ -169,6 +169,7 @@ const schema = Joi.object({
   // Hourly cloud API call and job-run rows (system-rollup.service.js) for System Status trends.
   SYSTEM_HISTORY_RETENTION_DAYS: Joi.number().integer().min(1).max(400).default(90),
   // Daily seconds per displayed status and device (reports/status-recorder.service.js) for Reports.
+  STATUS_HISTORY_ENABLED: Joi.string().valid('true', 'false').default('true'),
   STATUS_HISTORY_RETENTION_DAYS: Joi.number().integer().min(31).max(800).default(400),
   // Daily anonymous check of the public release list (services/update-check.service.js).
   UPDATE_CHECK_ENABLED: Joi.string().valid('true', 'false').default('true'),
