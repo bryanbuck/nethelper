@@ -5,6 +5,8 @@ const deviceCredentials = require('../services/device-credential.service');
 const deviceHistory = require('../services/device-history.service');
 const addressLookup = require('../services/address-lookup.service');
 const pingRollup = require('../services/ping-rollup.service');
+const reportConfig = require('../services/reports/report-config.service');
+const availabilityReport = require('../services/reports/availability.report');
 const { getPrisma } = require('../config/database');
 const devicePollerService = require('../services/device-poller.service');
 const ArubaErrorHandler = require('../utils/aruba-error-handler');
@@ -433,13 +435,20 @@ class DeviceController {
     }
   }
 
-  /** Monthly ping availability from the hourly history: see ping-rollup.service.js. */
+  /**
+   * Per calendar month: ping replies from the hourly history (ping-rollup.service.js),
+   * and `status`, the availability Reports show (reports/availability.report.js).
+   */
   async getDeviceAvailability(req, res, next) {
     try {
       const device = await getPrisma().device.findUnique({ where: { id: req.params.deviceId }, select: { id: true } });
       if (!device) return res.status(404).json({ success: false, error: 'Device not found' });
-      const data = await pingRollup.months(device.id, { tz: req.query.tz, months: req.query.months });
-      res.json({ success: true, data });
+      const timeZone = await reportConfig.timeZone();
+      const [data, months] = await Promise.all([
+        pingRollup.months(device.id, { tz: req.query.tz, months: req.query.months }),
+        availabilityReport.deviceMonths(device.id, timeZone),
+      ]);
+      res.json({ success: true, data: { ...data, status: { timeZone, months } } });
     } catch (error) {
       if (error instanceof pingRollup.PingRollupError) {
         return res.status(400).json({ success: false, error: error.message });

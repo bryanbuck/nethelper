@@ -26,8 +26,7 @@
 
 <script setup>
 // Snapshot of the inventory's status right now, from the same stats the
-// dashboard cards use. NetHelper keeps no status history yet, so this is
-// deliberately not a time series.
+// dashboard cards use; time in each status is on the Reports pages.
 import { computed } from 'vue'
 import { useTheme } from 'vuetify'
 import { Chart as ChartJS, ArcElement, Tooltip, Legend } from 'chart.js'

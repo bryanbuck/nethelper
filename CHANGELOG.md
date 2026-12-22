@@ -5,14 +5,20 @@ All notable changes to NetHelper. Versions follow [Semantic Versioning](https://
 ## [Unreleased]
 
 ### Added
+- **Reports.** A new Reports page with four reports over a week, a month, 90 days or a year, by site, group or vendor: a **network summary**, **availability** (by site, type and device), **inventory and firmware** (which models run mixed versions), and **config protection** (devices without a recent backup, and what changed). Every table downloads as CSV. Every role can read them; they hold no config text and no client identities.
+- **Daily status history.** NetHelper now records how long each device spends online, in warning, offline and in maintenance each day, using the same status the Devices page shows. Availability is time online divided by time online plus offline; warning and unmeasured time are shown beside it. It starts empty at this upgrade and is kept 400 days (`STATUS_HISTORY_RETENTION_DAYS`).
+- **Dashboard: the last 30 days.** Availability, backups up to date and models with mixed firmware, each opening its report.
+- **A time zone for reports** (Settings → Data collection), in which report days and months begin and end.
 - **Discovery says where each MAC came from.** In a scan's results, the MAC column shows its source (the sweep, the NetHelper server's ARP table, Port Identity, or a cloud), and for a host without a MAC an explanation of why: on a routed subnet no switch NetHelper reads knows it, Port Identity is turned off, switches see several MACs on that address, or NetHelper runs in Docker's bridge network. Scans taken before this version show neither.
 - **Automation schedules on System Status.** Each scheduled automation now appears under Scheduled work, and like config backup schedules it raises **Scheduled work stopped** when its schedule stops firing.
 
 ### Changed
+- **Availability by month on the device page** now shows the same availability as the reports, with outages and the time in each status. The ping figure is still there as **Ping replies**: it counts pings only, so a device its cloud reports online could look down.
 - **A host matched in a cloud by IP gets its MAC.** On a routed subnet, Discovery used to take only the vendor, type, name and serial from the matching cloud device; it now takes its MAC too, so the host also matches an inventory device by MAC.
 - **Scheduled work stopped now covers cron schedules.** Config backup and automation schedules raise that alert once three of their own firings have passed without a finished run (a weekday-only schedule isn't late over the weekend). Until now they never raised it.
 
 ### Fixed
+- **Dashboard card trends** said "from last hour" or "from last sync" but compared with the page's previous refresh, and some showed a count as a percentage. They now show the change in the count since the last refresh.
 - **Renaming a service check could clear an active alert.** Renaming a check or saving it with an unchanged masked credential now preserves its last result, failure count and open alerts.
 - **Merging devices left references to the merged-away rows.** A Port Identity client that had moved to a merged switch, a Manual or Schedule trigger's device list, and a saved Network Map position now follow the kept device.
 - **A direct device NetHelper has never observed no longer reads offline.** With ping turned off, or before its first ping, its status is now **Unknown** everywhere: the Devices page (chip, filter, counts, default order), automation conditions, Prometheus, the inventory list and the MCP tools. In Nagios, `/metrics/check` returns UNKNOWN for it unless an open alert says more.
@@ -21,7 +27,7 @@ All notable changes to NetHelper. Versions follow [Semantic Versioning](https://
 
 ### Upgrading
 - **Offline counts may drop**: direct devices with ping turned off move from offline to unknown. `nethelper_device_status` has a new `status="unknown"` series and `/metrics/inventory` can return `unknown`. An automation that relied on `status = offline` to match such devices no longer does; `status != online` still matches them.
-- One database migration (where each discovered MAC came from), applied automatically when the backend starts.
+- Database migrations (where each discovered MAC came from, daily device status), applied automatically when the backend starts.
 - **Settings that were never checked are now checked at startup**: the ping monitor (`PING_MONITOR_*`), `SSH_PORT`, `NETCONF_PORT`, `SSH_CONNECT_TIMEOUT`, `SSH_COMMAND_TIMEOUT`, `DISCOVERY_SCAN_TIMEOUT`, `BACKUP_GIT_TIMEOUT_MS`, `SERVICE_LOG_LEVELS`, `DEBUG_SERVICES` and the legacy `ARUBA_CENTRAL_*`. A value the backend can't use used to fall back to the default without a word; now the backend refuses to start and names the variable. For example `PING_MONITOR_TIMEOUT` is in seconds (1–30), so `2000` is refused. Defaults are unchanged.
 
 ## [0.9.3-beta.1] — 2026-12-21

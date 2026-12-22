@@ -30,6 +30,7 @@ const housekeepingService = require('./src/services/housekeeping.service');
 const pingRollup = require('./src/services/ping-rollup.service');
 const systemRollup = require('./src/services/system-rollup.service');
 const checkRollup = require('./src/services/checks/check-rollup.service');
+const statusRecorder = require('./src/services/reports/status-recorder.service');
 const updateCheckService = require('./src/services/update-check.service');
 const automationTriggers = require('./src/services/automation/trigger.service');
 const notificationChannels = require('./src/services/notification-channel.service');
@@ -102,6 +103,8 @@ async function startServer() {
     systemRollup.start();
     // Hourly service check results and latency, likewise
     checkRollup.start();
+    // Seconds in each displayed status per device and day, for Reports
+    statusRecorder.start();
     // Daily look for a newer release (UPDATE_CHECK_ENABLED)
     updateCheckService.start();
     automationTriggers.start();
@@ -143,6 +146,7 @@ async function startServer() {
       await pingRollup.stop(); // writes the unwritten hourly tallies
       await systemRollup.stop();
       await checkRollup.stop();
+      await statusRecorder.stop();
       updateCheckService.stop();
       require('./src/services/app-backup.service').stopOverdueCheck();
       // io.close() disconnects WebSocket clients and closes the HTTP server;

@@ -3,7 +3,7 @@
     <div class="mb-4">
       <h2 class="text-h6 font-weight-bold mb-1">Data collection</h2>
       <p class="text-body-2 text-medium-emphasis mb-0">
-        What NetHelper reads from switches in the background, and how often.
+        What NetHelper reads from switches in the background and how often, and how reports count days.
       </p>
     </div>
 
@@ -76,6 +76,8 @@
       </v-card-actions>
     </v-card>
 
+    <ReportSettings />
+
     <v-dialog v-model="purgeOpen" max-width="480">
       <v-card>
         <v-card-title>Delete collected devices?</v-card-title>
@@ -96,6 +98,7 @@
 
 <script setup>
 import { ref, reactive, computed, onMounted } from 'vue'
+import ReportSettings from '@/components/settings/ReportSettings.vue'
 import portsService from '@/services/ports.service'
 import { useNotificationsStore } from '@/stores/notifications'
 import { timeAgo } from '@/models/activity'

@@ -1119,6 +1119,43 @@ model MonitoringConfig {
   updatedAt      DateTime @updatedAt
 }
 
+// One device's displayed status over one day (services/reports/status-recorder.service.js):
+// seconds in each status as the Devices list and dashboard show it (utils/device-status.js),
+// so a report can't disagree with them. Whatever is left of the day was not measured.
+// Totals, never percentages: days add up exactly to weeks, months and sites.
+// No relation to Device: the history of a deleted device stays until the retention
+// (STATUS_HISTORY_RETENTION_DAYS), with the name and site it had on that day.
+model DeviceDay {
+  deviceId      String
+  day           DateTime      @db.Date // in the report time zone (ReportConfig)
+  name          String
+  type          DeviceType
+  vendor        Vendor
+  model         String?
+  site          String? // Device.location that day
+  online        Int           @default(0) // seconds
+  warning       Int           @default(0)
+  offline       Int           @default(0)
+  maintenance   Int           @default(0)
+  outages       Int           @default(0) // outages that began this day
+  longestOutage Int           @default(0) // seconds, counted from the outage's start even if on an earlier day
+  runningOutage Int           @default(0) // seconds of the outage still open at the last write
+  lastStatus    DeviceStatus? // last known status, so an outage survives midnight and a restart
+
+  @@id([deviceId, day])
+  @@index([day])
+}
+
+// Reports settings (Settings -> Data collection, admin only). Single row; null
+// timeZone = the server's own.
+model ReportConfig {
+  id          String   @id @default(uuid())
+  timeZone    String?
+  updatedById String? // plain column: nothing to hand over when the user is deleted
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+}
+
 // Per device and source (device-rest | ssh | cloud): when its ports were last read,
 // whether that worked, and per-port counts (uplinks keep a count, not clients).
 model PortReadState {

@@ -97,6 +97,25 @@ const routes = [
     }
   },
   {
+    path: '/reports',
+    name: 'Reports',
+    component: () => import('@/views/reports/ReportsView.vue'),
+    meta: {
+      requiresAuth: true,
+      title: 'Reports',
+      icon: 'mdi-file-chart-outline'
+    }
+  },
+  {
+    path: '/reports/:id',
+    name: 'Report',
+    component: () => import('@/views/reports/ReportView.vue'),
+    meta: {
+      requiresAuth: true,
+      title: 'Report'
+    }
+  },
+  {
     path: '/devices/firmware',
     name: 'FirmwareStatus',
     component: FirmwareStatusView,

@@ -17,6 +17,8 @@ const mockPrisma = {
 jest.mock('../../src/config/database', () => ({ getPrisma: () => mockPrisma }));
 const mockPingRollup = { prune: jest.fn(async () => ({ pingHours: 7 })) };
 jest.mock('../../src/services/ping-rollup.service', () => mockPingRollup);
+const mockStatusRecorder = { prune: jest.fn(async () => ({ statusDays: 9 })) };
+jest.mock('../../src/services/reports/status-recorder.service', () => mockStatusRecorder);
 
 const { HousekeepingService, STALE_RUN_MS, INTERRUPTED } = require('../../src/services/housekeeping.service');
 
@@ -97,6 +99,12 @@ it('prunes the hourly ping history as its own step', async () => {
   const result = await service.run(NOW);
   expect(mockPingRollup.prune).toHaveBeenCalledWith(NOW);
   expect(result.pingHistory).toEqual({ pingHours: 7 });
+});
+
+test('daily status rows go as their own step', async () => {
+  const result = await service.run(NOW);
+  expect(mockStatusRecorder.prune).toHaveBeenCalledWith(NOW);
+  expect(result.statusHistory).toEqual({ statusDays: 9 });
 });
 
 test('service check status changes go after their retention', async () => {
