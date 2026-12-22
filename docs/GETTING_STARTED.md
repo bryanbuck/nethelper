@@ -67,8 +67,9 @@ The status column comes from ping first, then the cloud:
 | Status | Meaning |
 |---|---|
 | online | Answers ping, or isn't pinged (no IP) and its cloud reports it online |
-| offline | Doesn't answer ping and its cloud (if any) agrees, or hasn't been checked yet |
+| offline | Doesn't answer ping and its cloud (if any) agrees, or isn't pinged and its cloud reports it offline |
 | warning | The cloud and ping disagree: the cloud says online but ping fails (no route or ICMP filtered), or the cloud says offline but its address answers (possibly another device now has that IP). Hover the status for the reason |
+| unknown | Nothing has observed it: a device with no cloud that hasn't been pinged yet, or whose ping is turned off |
 
 **Other devices worth keeping an eye on** (a printer, a camera, a server) can be added as *watched devices*: on **Discovery**, select the hosts and press **Watch**, or use **Devices → Watched → Watch a Device**. They are only pinged, need no credential, and are listed apart from your network gear. Each has a History tab (with response time per hour) and an availability summary, by month too; turn on **Alert when offline** for the ones that matter, and pick how soon (as soon as it is offline, after 15 minutes, ...) on the device page.
 

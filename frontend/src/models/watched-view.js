@@ -12,7 +12,7 @@
  */
 import { WATCHED_CATEGORIES } from './watched-devices'
 
-export const WATCHED_STATUSES = ['online', 'offline', 'warning']
+export const WATCHED_STATUSES = ['online', 'offline', 'warning', 'unknown']
 // Columns the Watched table sorts by (a subset of the backend's SORT_FIELDS)
 export const WATCHED_SORT_KEYS = ['name', 'status', 'ipAddress', 'lastSeen']
 export const WATCHED_PAGE_SIZES = [10, 25, 50, 100, -1]

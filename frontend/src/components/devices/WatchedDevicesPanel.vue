@@ -4,7 +4,7 @@
        straight from the service so the store's network-gear page is untouched. -->
   <div>
     <v-row class="mb-4">
-      <v-col v-for="card in statCards" :key="card.key" cols="6" md="3">
+      <v-col v-for="card in shownCards" :key="card.key" cols="6" :md="shownCards.length > 4 ? true : 3">
         <v-card
           :variant="status === card.status && card.status ? 'flat' : 'tonal'"
           :color="card.color"
@@ -236,7 +236,7 @@ const isAdmin = computed(() => authStore.userRole === 'admin')
 
 const rows = ref([])
 const total = ref(0)
-const summary = ref({ total: 0, online: 0, offline: 0, warning: 0 })
+const summary = ref({ total: 0, online: 0, offline: 0, warning: 0, unknown: 0 })
 const loading = ref(false)
 const error = ref('')
 const selected = ref([])
@@ -300,8 +300,13 @@ const statCards = [
   { key: 'online', status: 'online', label: 'Online', color: 'success', icon: 'mdi-check-circle' },
   { key: 'offline', status: 'offline', label: 'Offline', color: 'error', icon: 'mdi-close-circle' },
   { key: 'warning', status: 'warning', label: 'Warning', color: 'warning', icon: 'mdi-alert-circle' },
+  { key: 'unknown', status: 'unknown', label: 'Unknown', color: 'grey', icon: 'mdi-help-circle' },
   { key: 'total', status: null, label: 'Watched', color: 'primary', icon: 'mdi-eye-outline' }
 ]
+
+// Unknown (never observed) shows only while there is something in it
+const shownCards = computed(() => statCards.filter((card) =>
+  card.key !== 'unknown' || summary.value.unknown > 0 || status.value === 'unknown'))
 
 const headers = [
   { title: 'Name', key: 'name', sortable: true },

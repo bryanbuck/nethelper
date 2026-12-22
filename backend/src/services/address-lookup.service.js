@@ -58,7 +58,7 @@ async function sameIpDevices(prisma, device) {
   const rows = await prisma.device.findMany({
     where: { ipAddress: device.ipAddress, id: { not: device.id } },
     select: {
-      id: true, name: true, model: true, managementMode: true, pingStatus: true, cloudStatus: true,
+      id: true, name: true, model: true, managementMode: true, pingStatus: true, checkStatus: true, cloudStatus: true,
       cloudIntegration: { select: { name: true } },
     },
     orderBy: { name: 'asc' },

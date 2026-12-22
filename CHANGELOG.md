@@ -15,9 +15,10 @@ All notable changes to NetHelper. Versions follow [Semantic Versioning](https://
 ### Fixed
 - **Renaming a service check could clear an active alert.** Renaming a check or saving it with an unchanged masked credential now preserves its last result, failure count and open alerts.
 - **Merging devices left references to the merged-away rows.** A Port Identity client that had moved to a merged switch, a Manual or Schedule trigger's device list, and a saved Network Map position now follow the kept device.
-- **Nagios could report a direct device offline before its first ping or with ping turned off.** Without a deciding service check or an open warning or critical alert, `/metrics/check` now returns UNKNOWN for that device and leaves it out of the fleet's offline count.
+- **A direct device NetHelper has never observed no longer reads offline.** With ping turned off, or before its first ping, its status is now **Unknown** everywhere: the Devices page (chip, filter, counts, default order), automation conditions, Prometheus, the inventory list and the MCP tools. In Nagios, `/metrics/check` returns UNKNOWN for it unless an open alert says more.
 
 ### Upgrading
+- **Offline counts may drop**: direct devices with ping turned off move from offline to unknown. `nethelper_device_status` has a new `status="unknown"` series and `/metrics/inventory` can return `unknown`. An automation that relied on `status = offline` to match such devices no longer does; `status != online` still matches them.
 - One database migration (where each discovered MAC came from), applied automatically when the backend starts.
 - **Settings that were never checked are now checked at startup**: the ping monitor (`PING_MONITOR_*`), `SSH_PORT`, `NETCONF_PORT`, `SSH_CONNECT_TIMEOUT`, `SSH_COMMAND_TIMEOUT`, `DISCOVERY_SCAN_TIMEOUT`, `BACKUP_GIT_TIMEOUT_MS`, `SERVICE_LOG_LEVELS`, `DEBUG_SERVICES` and the legacy `ARUBA_CENTRAL_*`. A value the backend can't use used to fall back to the default without a word; now the backend refuses to start and names the variable. For example `PING_MONITOR_TIMEOUT` is in seconds (1–30), so `2000` is refused. Defaults are unchanged.
 

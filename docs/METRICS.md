@@ -103,7 +103,7 @@ Each entry:
 }
 ```
 
-A value NetHelper doesn't have is `""` (a Zabbix macro takes a string). `location` is the cloud site for a cloud-managed device, else what you entered. `group` is the first of `groups` by name. `status` is the displayed status (online, warning, offline). Nothing per client or port, no credentials, no configs. The list is cached like a scrape (`METRICS_CACHE_SECONDS`).
+A value NetHelper doesn't have is `""` (a Zabbix macro takes a string). `location` is the cloud site for a cloud-managed device, else what you entered. `group` is the first of `groups` by name. `status` is the displayed status (online, warning, offline, or unknown when nothing has observed the device). Nothing per client or port, no credentials, no configs. The list is cached like a scrape (`METRICS_CACHE_SECONDS`).
 
 ## Nagios and Icinga
 
@@ -157,7 +157,7 @@ Gauges unless marked counter. Timestamps are Unix seconds. A value NetHelper doe
 | Metric | Meaning |
 |---|---|
 | `nethelper_device_info` | 1 per device; labels `name`, `ip`, `class` (network\|watched), `type`, `vendor`, `platform`, `management_mode` (cloud\|direct), `location` |
-| `nethelper_device_status{status}` | The displayed status, as on the Devices page (ping first, then the cloud; `warning` when they disagree): 1 for the current one of online, warning, offline, maintenance |
+| `nethelper_device_status{status}` | The displayed status, as on the Devices page (ping first, then the cloud; `warning` when they disagree): 1 for the current one of online, warning, offline, maintenance, unknown (nothing has observed it: a direct device with ping off or not pinged yet) |
 | `nethelper_device_ping_up` | 1 when it answers ping, 0 when not; absent when ping is off or hasn't settled |
 | `nethelper_device_ping_rtt_seconds` | Last ping round-trip time, while it answers |
 | `nethelper_device_ping_last_seen_timestamp_seconds` | Last ping reply |

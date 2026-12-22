@@ -42,7 +42,15 @@ describe('effectiveStatus', () => {
     expect(effectiveStatus(cloud({ managementMode: 'direct' }))).toBe('offline');
     expect(effectiveStatus(cloud({ pingStatus: 'online', cloudStatus: 'online' }))).toBe('online');
     expect(effectiveStatus(cloud({ pingStatus: null, cloudStatus: 'offline' }))).toBe('offline');
-    expect(effectiveStatus({})).toBe('offline');
+  });
+
+  test('a device nothing has observed is unknown, not offline', () => {
+    // Device.cloudStatus is required and defaults to offline: on a direct device it says nothing.
+    for (const cloudStatus of ['offline', 'online']) {
+      expect(effectiveStatus({ managementMode: 'direct', pingStatus: null, cloudStatus })).toBe('unknown');
+    }
+    expect(effectiveStatus({ managementMode: 'direct', pingStatus: null, cloudStatus: 'offline', checkStatus: 'online' })).toBe('online');
+    expect(effectiveStatus({})).toBe('unknown');
   });
 
   test('a deciding service check wins over ping (ping is context only)', () => {
@@ -71,7 +79,7 @@ describe('statusWhere matches effectiveStatus', () => {
     }
   }
 
-  test.each(['online', 'offline', 'warning'])('%s', (status) => {
+  test.each(['online', 'offline', 'warning', 'unknown'])('%s', (status) => {
     for (const row of rows) {
       expect([row, matches(statusWhere(status), row)]).toEqual([row, effectiveStatus(row) === status]);
     }

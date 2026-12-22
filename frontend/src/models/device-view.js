@@ -22,7 +22,7 @@ export const FILTER_KEYS = [
 export const TEXT_FILTER_KEYS = ['location']
 export const LIST_FILTER_KEYS = FILTER_KEYS.filter((k) => !TEXT_FILTER_KEYS.includes(k))
 export const SORT_KEYS = ['name', 'type', 'managementMode', 'ipAddress', 'location', 'cloudStatus', 'lastSeen', 'status']
-export const STATUSES = ['online', 'offline', 'warning', 'maintenance']
+export const STATUSES = ['online', 'offline', 'warning', 'maintenance', 'unknown']
 export const CONNECTION_VALUES = ['connected', 'failed', 'untested', 'no-credential']
 export const MONITORING_VALUES = ['ping-off', 'live']
 export const NO_VALUE = 'none'

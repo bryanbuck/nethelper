@@ -18,7 +18,7 @@
  * Output: `NETHELPER <STATE> - <summary> | <perfdata>`, one line.
  */
 const { getPrisma } = require('../../config/database');
-const { effectiveStatus } = require('../../utils/device-status');
+const { effectiveStatus, UNKNOWN } = require('../../utils/device-status');
 const { CHECK_STATES } = require('../../constants/monitoring');
 const metricsService = require('./metrics.service');
 
@@ -69,15 +69,11 @@ const STATUS_SELECT = {
   managementMode: true, pingEnabled: true, pingStatus: true, checkStatus: true, cloudStatus: true,
 };
 
-// Even direct devices have a required cloudStatus (default offline). Only a
-// cloud-managed device has a cloud observation. A disabled ping may be stale.
-function observedStatus(device) {
-  const { managementMode, checkStatus } = device;
-  const pingStatus = device.pingEnabled === false ? null : device.pingStatus;
-  const cloudStatus = managementMode === 'cloud' ? device.cloudStatus : null;
-  if (!checkStatus && !pingStatus && !cloudStatus) return null;
-  return effectiveStatus({ managementMode, checkStatus, pingStatus, cloudStatus });
-}
+// The displayed status, except that a ping result left over from before ping
+// was turned off doesn't count (a sweep under way can still write one).
+const observedStatus = (device) => effectiveStatus({
+  ...device, pingStatus: device.pingEnabled === false ? null : device.pingStatus,
+});
 
 async function checkDevice(ref, scope) {
   const { resolveDevice } = require('../ai/tools/helpers'); // eslint-disable-line global-require
@@ -106,7 +102,7 @@ async function checkDevice(ref, scope) {
   const who = `${clean(device.name)}${device.ipAddress && device.ipAddress !== device.name ? ` (${device.ipAddress})` : ''}`;
   const rtt = device.pingEnabled !== false && device.pingStatus === 'online' && Number.isFinite(device.pingResponseTime)
     ? device.pingResponseTime : null;
-  const parts = [status
+  const parts = [status !== UNKNOWN
     ? `${who} is ${status}${rtt !== null ? `, ping ${rtt} ms` : ''}`
     : `${who}: NetHelper has no status for it (${device.pingEnabled === false ? 'ping is off' : 'not pinged yet'}, no cloud status)`];
   const alerts = alertsText(open);
@@ -137,7 +133,7 @@ async function checkFleet(scope) {
   const counts = { online: 0, warning: 0, offline: 0 };
   for (const d of devices) {
     const s = observedStatus(d);
-    if (s && s in counts) counts[s] += 1;
+    if (s in counts) counts[s] += 1;
   }
   const critical = open.filter((a) => a.severity === 'critical').length;
   const warning = open.length - critical;

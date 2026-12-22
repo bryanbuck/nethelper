@@ -11,7 +11,7 @@ Rules the code depends on that aren't obvious from reading one file. Workflow is
 - **Nothing writes configuration** to devices or clouds yet. `CapabilityError` is the honest answer when a plane can't do something: surface it, don't fake a result.
 - **Direct sessions go through the device gate** (`utils/device-gate.js`): open them with `devicePollerService.withCxSession`, `JunosAPI.withSession` or `sshDeviceService.runCommands`, and never call one from inside another for the same device. Fleet loops use `utils/pool.js` `mapPool`, never `Promise.all` over every device.
 - **A connection test contacts the device.** Never report success without it (`connection-test.service.js`).
-- **Displayed status is `effectiveStatus()`** (`utils/device-status.js`, mirrored in `frontend/src/models/Device.js`). Never re-derive it inline.
+- **Displayed status is `effectiveStatus()`** (`utils/device-status.js`, mirrored in `frontend/src/models/Device.js`). Never re-derive it inline. A direct device with no ping result is `unknown`: its `cloudStatus` is only the column's default, so a query feeding it must select `managementMode`.
 - **Serials are optional** (NULL, never `''`). Anything stored per device on disk uses `deviceStorageKey(device)`.
 - **A new model with a `deviceId`** (or JSON holding device ids) is re-pointed in `device-merge.service.js` `merge()`, or merging orphans it.
 - **Port lists sort with `comparePorts`** (`backend/src/utils/port-order.js`, mirrored by `frontend/src/utils/port-order.js`, parity-tested): device order, Junos media types by number, Cisco types kept apart, LAGs then logical interfaces last. Never `localeCompare` port names.

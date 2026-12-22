@@ -23,7 +23,7 @@ const printerRow = {
   id: 'd2', name: 'printer-1', ipAddress: null, type: 'endpoint', category: 'printer',
   vendor: 'other', platform: null, model: '', serial: null, macAddress: null,
   firmwareVersion: null, location: null, managementMode: 'direct', pingEnabled: true,
-  pingStatus: null, cloudStatus: null, cloudIntegration: null, deviceGroups: [],
+  pingStatus: null, cloudStatus: 'offline', cloudIntegration: null, deviceGroups: [],
 };
 
 beforeEach(() => {
@@ -44,7 +44,7 @@ test('one entry per device, plain values, "" for what is missing', async () => {
     {
       id: 'd2', name: 'printer-1', ip: '', class: 'watched', type: 'endpoint', category: 'printer',
       vendor: 'other', platform: '', model: '', serial: '', mac: '', firmware: '', location: '',
-      managementMode: 'direct', cloud: '', cloudName: '', groups: [], group: '', status: 'offline', pingEnabled: true,
+      managementMode: 'direct', cloud: '', cloudName: '', groups: [], group: '', status: 'unknown', pingEnabled: true,
     },
   ]);
 });

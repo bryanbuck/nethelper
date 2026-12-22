@@ -21,7 +21,8 @@ export const useDevicesStore = defineStore('devices', () => {
     total: 0,
     online: 0,
     offline: 0,
-    warning: 0
+    warning: 0,
+    unknown: 0
   })
   
   // Pagination state
@@ -48,7 +49,7 @@ export const useDevicesStore = defineStore('devices', () => {
   // `stats` are the server's fleet-wide summary rather than counted here.
   const devicesComplete = ref(false)
   // Watched devices (type endpoint) by status, counted from the whole inventory
-  const watchedStats = ref({ total: 0, online: 0, offline: 0, warning: 0 })
+  const watchedStats = ref({ total: 0, online: 0, offline: 0, warning: 0, unknown: 0 })
 
   // Firmware polling state
   const firmwareData = ref([])
@@ -312,7 +313,8 @@ export const useDevicesStore = defineStore('devices', () => {
       total: rows.length,
       online: rows.filter((d) => d.status === 'online').length,
       offline: rows.filter((d) => d.status === 'offline').length,
-      warning: rows.filter((d) => d.status === 'warning').length
+      warning: rows.filter((d) => d.status === 'warning').length,
+      unknown: rows.filter((d) => d.status === 'unknown').length
     })
     stats.value = count(devices.value.filter(isNetworkGear))
     // Known only from the whole inventory, not from a table page of network gear
