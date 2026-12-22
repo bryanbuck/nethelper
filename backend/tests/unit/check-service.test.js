@@ -289,6 +289,28 @@ describe('sweep', () => {
 });
 
 describe('update', () => {
+  test.each([
+    ['renaming a check', { name: 'Renamed' }],
+    ['saving a masked credential', { params: { authType: 'bearer', authSecret: '***' } }],
+  ])('%s preserves the failure and its alert when JSONB keys are reordered', async (_, edit) => {
+    const params = normalizeParams('http', { authType: 'bearer', authSecret: 'enc:stored' });
+    const current = check({
+      params: Object.fromEntries(Object.entries(params).reverse()),
+      status: 'down', failures: 3, lastResult: 'HTTP 502', lastCheckedAt: new Date(),
+    });
+    mockPrisma.serviceCheck.findUnique.mockResolvedValueOnce(current);
+    mockPrisma.serviceCheck.update.mockImplementationOnce(async ({ data }) => ({ ...current, ...data }));
+    service.schedule = jest.fn();
+
+    const row = await service.update('c1', edit);
+
+    expect(row).toMatchObject({ status: 'down', failures: 3, lastResult: 'HTTP 502', lastCheckedAt: current.lastCheckedAt });
+    expect(mockPrisma.serviceCheck.update.mock.calls[0][0].data.params).toEqual(params);
+    expect(mockPrisma.checkEvent.create).not.toHaveBeenCalled();
+    expect(mockAlerts.clear).not.toHaveBeenCalled();
+    expect(service.schedule).not.toHaveBeenCalled();
+  });
+
   test('turning a check off pauses it, records it and clears its alerts', async () => {
     const current = check({ status: 'down', failures: 3 });
     mockPrisma.serviceCheck.findUnique.mockResolvedValueOnce(current);
@@ -299,13 +321,17 @@ describe('update', () => {
     expect(mockAlerts.clear).toHaveBeenCalledWith('check.failed', expect.anything());
   });
 
-  test('a new target starts over from unknown', async () => {
+  test.each([
+    { host: 'portal2.example.test' },
+    { params: { path: '/health' } },
+  ])('a new target %j starts over from unknown', async (edit) => {
     const current = check({ status: 'down', failures: 3, lastResult: 'HTTP 502' });
     mockPrisma.serviceCheck.findUnique.mockResolvedValueOnce(current);
     mockPrisma.serviceCheck.update.mockImplementationOnce(async ({ data }) => ({ ...current, ...data }));
     service.schedule = jest.fn();
-    await service.update('c1', { host: 'portal2.example.test' });
+    await service.update('c1', edit);
     expect(mockPrisma.serviceCheck.update.mock.calls[0][0].data).toMatchObject({ status: 'unknown', failures: 0, lastResult: null });
+    expect(mockAlerts.clear).toHaveBeenCalledWith('check.failed', expect.anything());
     expect(service.schedule).toHaveBeenCalled();
   });
 });

@@ -13,6 +13,7 @@ All notable changes to NetHelper. Versions follow [Semantic Versioning](https://
 - **Scheduled work stopped now covers cron schedules.** Config backup and automation schedules raise that alert once three of their own firings have passed without a finished run (a weekday-only schedule isn't late over the weekend). Until now they never raised it.
 
 ### Fixed
+- **Renaming a service check could clear an active alert.** Renaming a check or saving it with an unchanged masked credential now preserves its last result, failure count and open alerts.
 - **Merging devices left references to the merged-away rows.** A Port Identity client that had moved to a merged switch, a Manual or Schedule trigger's device list, and a saved Network Map position now follow the kept device.
 
 ### Upgrading
