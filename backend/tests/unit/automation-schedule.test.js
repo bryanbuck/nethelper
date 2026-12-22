@@ -138,6 +138,22 @@ test('syncAll drops stale automation repeatables (not backup ones) and re-regist
   expect(mockQueue.add).toHaveBeenCalledTimes(1);
 });
 
+test('syncAll warns about an active automation whose stored schedule cannot run, and schedules the rest', async () => {
+  const warn = jest.spyOn(require('../../src/utils/logger'), 'warn').mockImplementation(() => {});
+  try {
+    scheduled('bad', { schedule: 'H 2 * * *' });
+    scheduled('off', { schedule: 'H 2 * * *' }, { active: false });
+    scheduled('good', { schedule: '0 2 * * *' });
+    await service.syncAll();
+    expect(mockQueue.add).toHaveBeenCalledTimes(1);
+    expect(mockSchedules.map((s) => s.automationId)).toEqual(['good']);
+    expect(warn).toHaveBeenCalledTimes(1);
+    expect(warn.mock.calls[0][0]).toMatch(/Automation "bad" is active but its schedule is not running: .*H 2 \* \* \*/);
+  } finally {
+    warn.mockRestore();
+  }
+});
+
 test('a schedule is declared to run-stats with its cron, and forgotten when it goes', async () => {
   const runStats = require('../../src/services/run-stats');
   scheduled('a1', { schedule: '0 2 * * 1-5', timezone: 'America/Chicago' });
