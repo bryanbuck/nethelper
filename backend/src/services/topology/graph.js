@@ -123,6 +123,7 @@ function deviceNode(device, state, extra = {}) {
       managementMode: device.managementMode,
       pingStatus: device.pingStatus,
       cloudStatus: device.cloudStatus,
+      checkStatus: device.checkStatus,
       topology: state
         ? {
           status: state.status,

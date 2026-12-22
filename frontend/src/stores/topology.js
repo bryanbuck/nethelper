@@ -113,7 +113,7 @@ export const useTopologyStore = defineStore('topology', () => {
     staleAt.value = Date.now()
   }
 
-  /** Patch a device node's status in place (ping monitor updates). */
+  /** Patch a device node's status in place (ping, cloud and check updates). */
   function applyDeviceStatus(deviceId, patch) {
     const node = graph.value.nodes.find((n) => n.id === `device:${deviceId}`)
     if (node) node.data = { ...node.data, ...patch }
