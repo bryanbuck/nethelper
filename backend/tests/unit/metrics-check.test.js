@@ -17,7 +17,7 @@ const access = { role: 'viewer', deviceScope: null };
 
 const device = (over = {}) => ({
   id: 'd1', name: 'core-sw1', ipAddress: '10.0.0.2', managementMode: 'direct', pingEnabled: true,
-  pingStatus: 'online', pingResponseTime: 2, cloudStatus: null, ...over,
+  pingStatus: 'online', pingResponseTime: 2, cloudStatus: 'offline', ...over,
 });
 
 beforeEach(() => {
@@ -43,6 +43,10 @@ describe('one device', () => {
     [{ pingStatus: 'offline' }, 'CRITICAL'],
     [{ managementMode: 'cloud', pingStatus: 'offline', cloudStatus: 'online' }, 'WARNING'],
     [{ pingStatus: null, cloudStatus: 'online', managementMode: 'cloud' }, 'OK'],
+    [{ managementMode: 'cloud', pingEnabled: false, pingStatus: null, cloudStatus: 'offline' }, 'CRITICAL'],
+    [{ managementMode: 'cloud', pingEnabled: false, pingStatus: 'offline', cloudStatus: 'online' }, 'OK'],
+    [{ pingStatus: null, checkStatus: 'warning' }, 'WARNING'],
+    [{ pingStatus: 'offline', checkStatus: 'online' }, 'OK'],
     [{ pingStatus: 'maintenance' }, 'OK'],
   ])('status %j → %s', async (over, state) => {
     expect((await run(device(over))).state).toBe(state);
@@ -50,15 +54,29 @@ describe('one device', () => {
 
   test('no status at all (ping off, no cloud) is UNKNOWN and says why', async () => {
     const r = await run(device({ pingStatus: null, pingEnabled: false }));
-    expect(r.state).toBe('UNKNOWN');
+    expect(r).toMatchObject({ state: 'UNKNOWN', code: 3 });
     expect(r.summary).toMatch(/no status for it \(ping is off, no cloud status\)/);
+  });
+
+  test('a direct device awaiting its first ping has no observed status', async () => {
+    const r = await run(device({ pingStatus: null }));
+    expect(r).toMatchObject({ state: 'UNKNOWN', code: 3 });
+    expect(r.summary).toContain('not pinged yet');
+  });
+
+  test('turning ping off ignores the last reply and its latency', async () => {
+    const r = await run(device({ pingEnabled: false }));
+    expect(r.state).toBe('UNKNOWN');
+    expect(r.output).not.toContain('rtt=');
   });
 
   test('an open alert raises the state; the worst wins', async () => {
     const warn = await run(device(), [{ severity: 'warning', title: 'Config backup failed' }]);
     expect(warn.state).toBe('WARNING');
     expect(warn.summary).toBe('core-sw1 (10.0.0.2) is online, ping 2 ms; 1 open alert: Config backup failed');
-    expect((await run(device({ pingStatus: null, pingEnabled: false }), [{ severity: 'critical', title: 'x' }])).state).toBe('CRITICAL');
+    const unknown = device({ pingStatus: null, pingEnabled: false });
+    expect((await run(unknown, [{ severity: 'warning', title: 'x' }])).state).toBe('WARNING');
+    expect((await run(unknown, [{ severity: 'critical', title: 'x' }])).state).toBe('CRITICAL');
     expect((await run(device({ pingStatus: 'offline' }), [{ severity: 'warning', title: 'x' }])).state).toBe('CRITICAL');
   });
 
@@ -106,10 +124,10 @@ describe('the fleet', () => {
     return check(access, {}, { resolveScope: async () => scope });
   };
   const devices = [
-    { managementMode: 'direct', pingStatus: 'online', cloudStatus: null },
-    { managementMode: 'direct', pingStatus: 'offline', cloudStatus: null },
+    { managementMode: 'direct', pingStatus: 'online', cloudStatus: 'offline' },
+    { managementMode: 'direct', pingStatus: 'offline', cloudStatus: 'offline' },
     { managementMode: 'cloud', pingStatus: 'offline', cloudStatus: 'online' },
-    { managementMode: 'direct', pingStatus: null, cloudStatus: null },
+    { managementMode: 'direct', pingStatus: null, cloudStatus: 'offline' },
   ];
 
   test('no open alerts is OK, with device counts as performance data', async () => {
@@ -117,6 +135,15 @@ describe('the fleet', () => {
     expect(r.state).toBe('OK');
     expect(r.output).toBe('NETHELPER OK - no open critical or warning alerts; 2 acknowledged; 4 devices: 1 online, 1 warning, 1 offline'
       + ' | devices=4;;;0 online=1;;;0 warning=1;;;0 offline=1;;;0 alerts_critical=0;;;0 alerts_warning=0;;;0 alerts_acknowledged=2;;;0');
+  });
+
+  test('fleet counts use deciding checks and cloud reports and ignore disabled pings', async () => {
+    const r = await run({ devices: [
+      device({ pingEnabled: false }),
+      device({ pingStatus: null, checkStatus: 'warning' }),
+      device({ managementMode: 'cloud', pingEnabled: false, pingStatus: null, cloudStatus: 'online' }),
+    ] });
+    expect(r.summary).toContain('3 devices: 1 online, 1 warning, 0 offline');
   });
 
   test('open alerts set the state by their worst severity', async () => {
