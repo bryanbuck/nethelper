@@ -166,5 +166,7 @@ backend/pnpm-lock.yaml
 # style/additions without them being pushed to or overwritten by others.
 CLAUDE.md
 **/CLAUDE.md
+# Claude Code rules and settings, local-only for the same reason
+.claude/
 # Local-only notes (e.g. GOING_PUBLIC.local.md)
 *.local.md
