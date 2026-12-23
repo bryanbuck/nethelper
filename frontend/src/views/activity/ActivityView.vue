@@ -1,14 +1,13 @@
 <template>
   <div>
     <v-container fluid class="pa-4">
-      <div class="d-flex align-center flex-wrap mb-4 ga-2">
-        <div>
-          <h1 class="text-h4 font-weight-bold">Activity</h1>
-          <p class="text-body-2 text-medium-emphasis mb-0">
+      <div class="page-header">
+        <div class="page-heading">
+          <h1 class="page-title">Activity</h1>
+          <p class="page-subtitle">
             What happened to your devices lately, newest first. Repeated changes are folded together.
           </p>
         </div>
-        <v-spacer />
         <v-btn variant="text" prepend-icon="mdi-refresh" :loading="loading" @click="load">Refresh</v-btn>
       </div>
 

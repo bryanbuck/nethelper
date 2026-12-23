@@ -3,10 +3,10 @@
     <div class="settings-view">
       <v-container fluid class="pa-4">
         <!-- Header Section -->
-        <div class="d-flex flex-wrap align-center justify-space-between ga-2 mb-6">
-          <div>
-            <h1 class="text-h4 font-weight-bold mb-1">Settings</h1>
-            <p class="text-subtitle-1 text-medium-emphasis mb-0">
+        <div class="page-header">
+          <div class="page-heading">
+            <h1 class="page-title">Settings</h1>
+            <p class="page-subtitle">
               Manage application settings and configurations
             </p>
           </div>

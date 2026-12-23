@@ -2,14 +2,13 @@
   <div>
     <v-container fluid class="pa-4">
       <!-- Header -->
-      <div class="d-flex align-center flex-wrap mb-4">
-        <div>
-          <h1 class="text-h4 font-weight-bold">Configuration Backups</h1>
-          <p class="text-body-2 text-medium-emphasis mb-0">
+      <div class="page-header">
+        <div class="page-heading">
+          <h1 class="page-title">Configuration Backups</h1>
+          <p class="page-subtitle">
             Scheduled and on-demand device configuration backups with change detection
           </p>
         </div>
-        <v-spacer />
         <v-chip
           :color="connected ? 'success' : 'warning'"
           size="small"

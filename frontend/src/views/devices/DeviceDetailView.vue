@@ -3,7 +3,7 @@
     <!-- Header with breadcrumbs and actions -->
     <v-row>
       <v-col cols="12">
-        <div class="d-flex flex-wrap align-center justify-space-between ga-3 mb-4">
+        <div class="d-flex flex-wrap align-center justify-space-between ga-2">
           <div class="header-title">
             <v-breadcrumbs
               :items="breadcrumbs"
@@ -20,7 +20,7 @@
                 </v-breadcrumbs-item>
               </template>
             </v-breadcrumbs>
-            <h1 class="text-h4 mt-2">
+            <h1 class="page-title">
               {{ device?.name || 'Loading...' }}
               <v-chip
                 v-if="device"

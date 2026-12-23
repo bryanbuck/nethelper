@@ -1,14 +1,13 @@
 <template>
   <div>
     <v-container fluid class="pa-4">
-      <div class="d-flex align-center flex-wrap mb-4">
-        <div>
-          <h1 class="text-h4 font-weight-bold">Users</h1>
-          <p class="text-body-2 text-medium-emphasis mb-0">
+      <div class="page-header">
+        <div class="page-heading">
+          <h1 class="page-title">Users</h1>
+          <p class="page-subtitle">
             Who can sign in, and what they can do. There is no self-signup: accounts are created here.
           </p>
         </div>
-        <v-spacer />
         <v-btn color="primary" prepend-icon="mdi-account-plus" @click="openCreate">Add user</v-btn>
       </div>
 
