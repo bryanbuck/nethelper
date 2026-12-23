@@ -4,6 +4,10 @@ All notable changes to NetHelper. Versions follow [Semantic Versioning](https://
 
 ## [Unreleased]
 
+## [0.9.3-beta.3] — 2026-12-23
+
+The third beta of 0.9.3: Reports, built on a daily history of each device's status, a dashboard that shows the last 30 days, a clearer Network Map with View settings, and slimmer pages that leave more room for the content.
+
 ### Added
 - **Reports.** A new Reports page with four reports over a week, a month, 90 days or a year, by site, group or vendor: a **network summary**, **availability** (by site, type and device), **inventory and firmware** (which models run mixed versions), and **config protection** (devices without a recent backup, and what changed). Every table downloads as CSV. Every role can read them; they hold no config text and no client identities.
 - **Print a report or save it as PDF.** A **Print or save as PDF** button (or Ctrl+P) on every report prints a clean page on Letter or A4: a title with the dates and filters, all rows with the headings repeated on each page, and light colors whatever theme you use.
