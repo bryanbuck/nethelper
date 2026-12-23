@@ -19,8 +19,8 @@
     </v-alert>
 
     <v-card elevation="2" class="device-table-card">
-      <v-card-title class="d-flex flex-wrap align-center justify-space-between ga-2">
-        <div class="d-flex align-center">
+      <v-card-title ref="toolbar" class="table-title d-flex align-center justify-space-between ga-2">
+        <div v-if="!tightToolbar" class="table-heading d-flex align-center">
           <v-icon class="mr-2" color="primary">mdi-devices</v-icon>
           Network Devices
           <v-chip 
@@ -33,23 +33,25 @@
           </v-chip>
           <v-chip
             v-if="currentSaved"
-            class="ml-2"
+            class="saved-chip ml-2"
+            :title="currentSaved.name"
             size="small"
             color="primary"
             variant="tonal"
             prepend-icon="mdi-bookmark"
           >
-            {{ currentSaved.name }}
+            <span class="text-truncate">{{ currentSaved.name }}</span>
           </v-chip>
         </div>
         
-        <div class="table-toolbar d-flex flex-wrap flex-sm-nowrap align-center ga-2">
+        <div class="table-toolbar d-flex align-center ga-2" :class="{ tight: tightToolbar }">
           <v-text-field
             v-model="searchInput"
             density="compact"
             variant="outlined"
             hide-details
-            placeholder="Search devices..."
+            :placeholder="searchPlaceholder"
+            aria-label="Search devices"
             prepend-inner-icon="mdi-magnify"
             class="table-search"
             clearable
@@ -61,6 +63,7 @@
             v-if="canEdit"
             color="primary"
             icon="mdi-sync"
+            :compact="compactToolbar"
             label="Sync"
             :loading="devicesStore.loading"
             @click="syncDevices"
@@ -72,6 +75,7 @@
             v-if="hasFilters"
             variant="outlined"
             icon="mdi-filter-remove"
+            :compact="compactToolbar"
             label="Clear"
             @click="clearFilters"
           />
@@ -80,6 +84,7 @@
               <ActionButton
                 variant="outlined"
                 icon="mdi-filter-plus"
+                :compact="compactToolbar"
                 label="Filter"
                 v-bind="props"
               />
@@ -97,6 +102,7 @@
 
           <DeviceSavedFiltersMenu
             :view="view"
+            :compact="compactToolbar"
             :describe="describeView"
             @apply="applySaved"
           />
@@ -106,6 +112,7 @@
               <ActionButton
                 variant="outlined"
                 icon="mdi-dots-vertical"
+                :compact="compactToolbar"
                 label="Actions"
                 v-bind="props"
               />
@@ -642,6 +649,7 @@ import { useAuthStore } from '@/stores/auth'
 import { useNotificationsStore } from '@/stores/notifications'
 import deviceService from '@/services/device.service'
 import { useWebSocket } from '@/composables/useWebSocket'
+import { useElementWidth } from '@/composables/useElementWidth'
 import { usePhoneColumns } from '@/composables/usePhoneColumns'
 import { timeAgo } from '@/models/activity'
 import { debounce } from 'lodash-es'
@@ -768,6 +776,24 @@ const headers = [
 ]
 
 const { xs } = useDisplay()
+
+// The toolbar stays on one row: as its card narrows the buttons lose their
+// labels, then the title goes (the Network switch above says the same) and the
+// search takes its room.
+const LABELS_WIDTH = 1060
+const TITLE_WIDTH = 680
+// Room for a readable part of the saved filter's name beside the title
+const SAVED_WIDTH = 250
+const toolbar = ref(null)
+const toolbarWidth = useElementWidth(toolbar)
+const savedRoom = computed(() => (currentSaved.value ? SAVED_WIDTH : 0))
+const compactToolbar = computed(() => toolbarWidth.value !== null && toolbarWidth.value - savedRoom.value < LABELS_WIDTH)
+const tightToolbar = computed(() => toolbarWidth.value !== null && toolbarWidth.value - savedRoom.value < TITLE_WIDTH)
+// Without the title, the search says how many devices are listed
+const searchPlaceholder = computed(() => {
+  const total = devicesStore.pagination.total
+  return tightToolbar.value && total > 0 ? `Search ${total} devices...` : 'Search devices...'
+})
 // Phones: name (with model), type, status, address and actions per row; rows
 // stack there, so nothing is pinned.
 const shownHeaders = usePhoneColumns(
@@ -1418,13 +1444,53 @@ defineExpose({ refreshTable })
 }
 
 .device-data-table :deep(.v-table__wrapper) {
-  height: calc(100vh - 400px);
+  height: calc(100dvh - 352px);
   min-height: 400px;
 }
 
-.table-search {
+/* One row at every width (see compactToolbar) */
+.table-title {
+  flex-wrap: nowrap !important;
+}
+
+.table-heading {
+  flex: 0 1 auto;
+  min-width: 0;
+  white-space: nowrap;
+}
+
+.table-heading > * {
+  flex-shrink: 0;
+}
+
+/* A long saved-filter name gives way first; hover shows it all */
+.table-heading > .saved-chip {
+  flex-shrink: 1;
+  min-width: 0;
+}
+
+.saved-chip :deep(.v-chip__content) {
+  min-width: 0;
+}
+
+.table-toolbar {
+  flex: 0 0 auto;
+}
+
+.table-toolbar .table-search {
+  flex: none;
   width: 250px;
-  min-width: 250px;
+}
+
+.table-toolbar.tight {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.table-toolbar.tight .table-search {
+  flex: 1 1 0;
+  width: auto;
+  min-width: 0;
 }
 
 /* Fields share the row: a few grow (up to the cap) so long values show,
@@ -1455,15 +1521,11 @@ defineExpose({ refreshTable })
 }
 
 /* Phones: rows stack, so the table grows with the page instead of scrolling
-   inside a box; the toolbar takes its own line with a full-width search. */
+   inside a box. */
 @media (max-width: 599.98px) {
   .device-data-table :deep(.v-table__wrapper) {
     height: auto;
     min-height: 0;
-  }
-
-  .table-toolbar {
-    width: 100%;
   }
 
   .filter-bar {
@@ -1474,12 +1536,6 @@ defineExpose({ refreshTable })
   .filter-field {
     flex: 1 1 140px;
     min-width: 140px;
-  }
-
-  .table-search {
-    flex: 1 1 100%;
-    width: auto;
-    min-width: 0;
   }
 }
 

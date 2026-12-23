@@ -3,41 +3,22 @@
        servers...) NetHelper only pings. Its own, simpler table; the data comes
        straight from the service so the store's network-gear page is untouched. -->
   <div>
-    <v-row class="mb-4">
-      <v-col v-for="card in shownCards" :key="card.key" cols="6" :md="shownCards.length > 4 ? true : 3">
-        <v-card
-          :variant="status === card.status && card.status ? 'flat' : 'tonal'"
-          :color="card.color"
-          link
-          :aria-pressed="status === card.status && Boolean(card.status)"
-          @click="selectStatus(card.status)"
-        >
-          <v-card-text class="d-flex align-center">
-            <div class="flex-grow-1">
-              <div class="text-h5 font-weight-bold">{{ summary[card.key] }}</div>
-              <div class="text-body-2">{{ card.label }}</div>
-            </div>
-            <v-icon size="32">{{ status === card.status && card.status ? 'mdi-filter' : card.icon }}</v-icon>
-          </v-card-text>
-        </v-card>
-      </v-col>
-    </v-row>
-
     <v-card elevation="2">
-      <v-card-title class="d-flex flex-wrap align-center justify-space-between ga-2">
-        <div class="d-flex align-center">
+      <v-card-title ref="toolbar" class="watched-title d-flex align-center justify-space-between ga-2">
+        <div v-if="!tightToolbar" class="d-flex align-center text-no-wrap">
           <v-icon class="mr-2" color="primary">mdi-eye-outline</v-icon>
           Watched Devices
           <v-chip v-if="total > 0" class="ml-2" size="small" variant="outlined">{{ total }} devices</v-chip>
         </div>
-        <div class="d-flex flex-wrap flex-sm-nowrap align-center ga-2">
+        <div class="watched-toolbar d-flex align-center ga-2" :class="{ tight: tightToolbar }">
           <v-text-field
             v-model="searchInput"
             density="compact"
             variant="outlined"
             hide-details
             clearable
-            placeholder="Search watched devices..."
+            :placeholder="tightToolbar ? 'Search...' : 'Search watched devices...'"
+            aria-label="Search watched devices"
             prepend-inner-icon="mdi-magnify"
             class="watched-search"
             @update:model-value="onSearch"
@@ -52,7 +33,7 @@
             label="Category"
             class="watched-category"
           />
-          <ActionButton variant="outlined" icon="mdi-refresh" label="Refresh" :loading="loading" @click="load" />
+          <ActionButton variant="outlined" icon="mdi-refresh" label="Refresh" :compact="tightToolbar" :loading="loading" @click="load" />
         </div>
       </v-card-title>
 
@@ -217,6 +198,7 @@ import deviceService from '@/services/device.service'
 import { useAuthStore } from '@/stores/auth'
 import { useNotificationsStore } from '@/stores/notifications'
 import { useWebSocket } from '@/composables/useWebSocket'
+import { useElementWidth } from '@/composables/useElementWidth'
 import { usePhoneColumns } from '@/composables/usePhoneColumns'
 import { DeviceStatusInfo, displayStatus } from '@/models/Device'
 import { timeAgo } from '@/models/activity'
@@ -306,7 +288,8 @@ const statCards = [
 
 // Unknown (never observed) shows only while there is something in it
 const shownCards = computed(() => statCards.filter((card) =>
-  card.key !== 'unknown' || summary.value.unknown > 0 || status.value === 'unknown'))
+  card.key !== 'unknown' || summary.value.unknown > 0 || status.value === 'unknown')
+  .map((card) => ({ ...card, count: summary.value[card.key], active: Boolean(card.status) && status.value === card.status })))
 
 const headers = [
   { title: 'Name', key: 'name', sortable: true },
@@ -461,21 +444,36 @@ async function remove() {
   }
 }
 
-defineExpose({ load })
+// The Devices page shows the counts in its status strip, beside the class switch
+defineExpose({ load, statusItems: shownCards, selectStatus })
+
+// The toolbar stays on one row: a narrow card drops its title
+const TITLE_WIDTH = 940
+const toolbar = ref(null)
+const toolbarWidth = useElementWidth(toolbar)
+const tightToolbar = computed(() => toolbarWidth.value !== null && toolbarWidth.value < TITLE_WIDTH)
 </script>
 
 <style scoped>
+.watched-title {
+  flex-wrap: nowrap !important;
+}
 .watched-search {
-  min-width: 220px;
+  flex: none;
+  width: 240px;
 }
 .watched-category {
-  min-width: 170px;
+  flex: none;
+  width: 170px;
 }
-@media (max-width: 599.98px) {
-  .watched-search,
-  .watched-category {
-    min-width: 140px;
-    flex: 1 1 140px;
-  }
+.watched-toolbar.tight {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+.watched-toolbar.tight .watched-search,
+.watched-toolbar.tight .watched-category {
+  flex: 1 1 0;
+  width: auto;
+  min-width: 0;
 }
 </style>
