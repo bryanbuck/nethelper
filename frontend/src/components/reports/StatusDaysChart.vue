@@ -55,7 +55,7 @@ const quiet = computed(() => highest.value === 0)
 const heightOf = (hours) => `${(hours / top.value) * 100}%`
 const short = (day) => formatDay(day, { month: 'short', day: 'numeric' })
 const dateText = (c) => (c.from === c.to ? formatDay(c.from) : `${short(c.from)} to ${formatDay(c.to)}`)
-const lines = (c) => [`Availability ${formatPercent(c.availability)}`, ...shareSummary(c.shares)]
+const lines = (c) => [`Availability ${formatPercent(c.availability)}`, ...shareSummary(c.shares), ...(c.estimated ? ['Estimated from logged status changes'] : [])]
 
 const tipStyle = computed(() => {
   const pct = ((active.value + 0.5) / columns.value.length) * 100

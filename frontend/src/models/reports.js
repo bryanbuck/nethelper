@@ -153,6 +153,7 @@ export function dayColumns (points, maxColumns = 92) {
     columns.unshift({
       from: days[0].day,
       to: days[days.length - 1].day,
+      estimated: days.some((d) => d.estimated),
       shares,
       // The same definition the server uses, from the same seconds.
       availability: days.length === 1 ? days[0].availability : ratio(shares),

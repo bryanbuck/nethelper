@@ -166,7 +166,7 @@ function stopPruning() {
 }
 
 module.exports = {
-  record, recordStateIfChanged, recordStateOnce, prune, startPruning, stopPruning, events,
+  retentionDays, record, recordStateIfChanged, recordStateOnce, prune, startPruning, stopPruning, events,
   PRUNE_BATCH,
   _resetCheckedStates: () => checkedStates.clear(),
 };

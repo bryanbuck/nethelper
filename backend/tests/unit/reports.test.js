@@ -77,14 +77,14 @@ describe('backupObstacle', () => {
 
 describe('coverage notes', () => {
   const period = { from: '2026-11-01', to: '2026-11-30' };
-  const notes = (over) => coverageNotes({ from: null, recordedFrom: null, devices: [], ...over }, period).join(' ');
+  const notes = (over) => coverageNotes({ from: null, recordedFrom: null, devices: [], days: [], ...over }, period).join(' ');
   it('nothing recorded ever, and nothing in this period, are told apart', () => {
     expect(notes({})).toMatch(/No availability has been recorded yet/);
     expect(notes({ recordedFrom: '2026-12-22' })).toMatch(/since 2026-12-22; there is none for this period/);
   });
   it('a period that began before recording says where the figures start', () => {
-    expect(notes({ from: '2026-11-10' })).toMatch(/recorded since 2026-11-10, so this report starts there/);
-    expect(notes({ from: '2026-11-01' })).not.toMatch(/recorded since/);
+    expect(notes({ from: '2026-11-10' })).toMatch(/no availability before 2026-11-10, so this report starts there/);
+    expect(notes({ from: '2026-11-01' })).not.toMatch(/starts there/);
   });
   it('recording turned off is said, with and without stored days', () => {
     process.env.STATUS_HISTORY_ENABLED = 'false';
@@ -94,6 +94,11 @@ describe('coverage notes', () => {
     } finally {
       delete process.env.STATUS_HISTORY_ENABLED;
     }
+  });
+  it('estimated days are named, recorded ones are not', () => {
+    const days = [{ day: '2026-11-01', estimated: true }, { day: '2026-11-02', estimated: true }, { day: '2026-11-03', estimated: false }];
+    expect(notes({ from: '2026-11-01', days })).toMatch(/2026-11-01 to 2026-11-02 are estimated/);
+    expect(notes({ from: '2026-11-01', days: days.slice(2) })).not.toMatch(/estimated/);
   });
   it('devices no longer in the inventory are counted', () => {
     expect(notes({ from: '2026-11-01', devices: [{ device: { id: null } }, { device: { id: 'a' } }] })).toMatch(/Includes 1 device no longer/);

@@ -26,6 +26,7 @@ const logger = require('../../utils/logger');
 const { effectiveStatus, UNKNOWN } = require('../../utils/device-status');
 const { dayKeyOf, splitByDay, DAY_MS } = require('../../utils/zoned-days');
 const reportConfig = require('./report-config.service');
+const statusBackfill = require('./status-backfill');
 
 const TICK_MS = 60 * 1000;
 const FLUSH_MS = 10 * 60 * 1000;
@@ -101,7 +102,8 @@ class StatusRecorderService {
     }
     this.timer = setInterval(() => this.run(), TICK_MS);
     this.timer.unref?.();
-    this.run();
+    // Once there is a first recorded day, the days before it can be estimated.
+    this.run().then(() => statusBackfill.run());
   }
 
   /** One read, and a write when one is due. Never throws. */
@@ -266,16 +268,16 @@ class StatusRecorderService {
   async mergeDays(tx, sourceIds, targetId) {
     await tx.$executeRaw`
       INSERT INTO "DeviceDay" AS kept ("deviceId", "day", "name", "type", "vendor", "model", "site", "online", "warning", "offline",
-                                       "maintenance", "outages", "longestOutage", "runningOutage", "lastStatus")
+                                       "maintenance", "outages", "longestOutage", "runningOutage", "lastStatus", "estimated")
       SELECT DISTINCT ON ("day") ${targetId}, "day", "name", "type", "vendor", "model", "site", "online", "warning", "offline",
-             "maintenance", "outages", "longestOutage", "runningOutage", "lastStatus"
+             "maintenance", "outages", "longestOutage", "runningOutage", "lastStatus", "estimated"
       FROM "DeviceDay" WHERE "deviceId" = ANY(${sourceIds}::text[])
       ORDER BY "day", "online" + "warning" + "offline" + "maintenance" DESC
       ON CONFLICT ("deviceId", "day") DO UPDATE SET
         "name" = EXCLUDED."name", "type" = EXCLUDED."type", "vendor" = EXCLUDED."vendor", "model" = EXCLUDED."model", "site" = EXCLUDED."site",
         "online" = EXCLUDED."online", "warning" = EXCLUDED."warning", "offline" = EXCLUDED."offline", "maintenance" = EXCLUDED."maintenance",
         "outages" = EXCLUDED."outages", "longestOutage" = EXCLUDED."longestOutage", "runningOutage" = EXCLUDED."runningOutage",
-        "lastStatus" = EXCLUDED."lastStatus"
+        "lastStatus" = EXCLUDED."lastStatus", "estimated" = EXCLUDED."estimated"
       WHERE EXCLUDED."online" + EXCLUDED."warning" + EXCLUDED."offline" + EXCLUDED."maintenance"
           > kept."online" + kept."warning" + kept."offline" + kept."maintenance"`;
     await tx.deviceDay.deleteMany({ where: { deviceId: { in: sourceIds } } });

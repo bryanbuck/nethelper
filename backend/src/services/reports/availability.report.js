@@ -96,7 +96,7 @@ async function read({ period, filters }) {
         SELECT "deviceId", "site", "type"::text AS "type", substr(max(("day"::text || "name") COLLATE "C"), 11) AS "name", max("day")::text AS "lastDay", ${SUMS}
         FROM "DeviceDay" WHERE ${where} GROUP BY "deviceId", "site", "type" ORDER BY max("day")`,
     ]).then(([, rows]) => rows),
-    prisma.$queryRaw`SELECT "day"::text AS "day", ${SUMS} FROM "DeviceDay" WHERE ${where} GROUP BY "day" ORDER BY "day"`,
+    prisma.$queryRaw`SELECT "day"::text AS "day", bool_or("estimated") AS "estimated", ${SUMS} FROM "DeviceDay" WHERE ${where} GROUP BY "day" ORDER BY "day"`,
     prisma.device.findMany({ select: { id: true } }),
   ]);
 
@@ -134,7 +134,7 @@ async function read({ period, filters }) {
     })).sort(byAvailability),
     days: days.map((d) => {
       const length = (Math.min(period.endMs, dayStart(addDays(d.day, 1), period.timeZone)) - dayStart(d.day, period.timeZone)) / 1000;
-      return { day: d.day, ...figures(add(emptySums(), d), length * byDevice.size) };
+      return { day: d.day, estimated: d.estimated, ...figures(add(emptySums(), d), length * byDevice.size) };
     }),
   };
 }
@@ -149,7 +149,12 @@ function coverageNotes(data, period) {
       : 'No availability has been recorded yet. Recording starts when this version of NetHelper first runs, and a first figure appears within minutes.'];
   }
   const notes = [DEFINITION, OUTAGES, ...off];
-  if (data.from > period.from) notes.push(`Availability has been recorded since ${data.from}, so this report starts there and not on ${period.from}.`);
+  const estimated = data.days.filter((d) => d.estimated);
+  if (estimated.length) {
+    notes.push(`${estimated[0].day} to ${estimated[estimated.length - 1].day} are estimated from the status changes NetHelper had logged before it recorded this history. `
+      + 'Time NetHelper was stopped then may count as the status before it, and devices deleted since are missing.');
+  }
+  if (data.from > period.from) notes.push(`There is no availability before ${data.from}, so this report starts there and not on ${period.from}.`);
   const removed = data.devices.filter((d) => !d.device.id).length;
   if (removed) notes.push(`Includes ${plural(removed, 'device')} no longer in the inventory.`);
   return notes;
@@ -197,7 +202,7 @@ async function build({ period, filters }) {
       { key: 'offline', label: 'Time offline', value: data.from ? total.offline : null, kind: 'duration', detail: 'Added over all devices' },
       { key: 'notMeasured', label: 'Not measured', value: percent(total.notMeasured, whole), kind: 'percent', detail: 'Share of the period with no status on record' },
     ],
-    series: [{ key: 'days', title: 'Time not online', points: data.days.map((d) => ({ day: d.day, availability: d.availability, shares: d.shares })) }],
+    series: [{ key: 'days', title: 'Time not online', points: data.days.map((d) => ({ day: d.day, estimated: d.estimated, availability: d.availability, shares: d.shares })) }],
     tables: [
       { key: 'sites', title: 'By site', columns: [{ key: 'label', label: 'Site', kind: 'text' }, { key: 'devices', label: 'Devices', kind: 'number' }, ...FIGURE_COLUMNS], rows: data.sites },
       { key: 'types', title: 'By type', columns: [{ key: 'label', label: 'Type', kind: 'text' }, { key: 'devices', label: 'Devices', kind: 'number' }, ...FIGURE_COLUMNS], rows: data.types },
@@ -214,12 +219,12 @@ async function build({ period, filters }) {
 async function deviceMonths(deviceId, timeZone, now = Date.now()) {
   await statusRecorder.flush();
   const rows = await getPrisma().$queryRaw`
-    SELECT to_char("day", 'YYYY-MM') AS "month", min("day")::text AS "first", ${SUMS}
+    SELECT to_char("day", 'YYYY-MM') AS "month", min("day")::text AS "first", bool_or("estimated") AS "estimated", ${SUMS}
     FROM "DeviceDay" WHERE "deviceId" = ${deviceId} GROUP BY 1 ORDER BY 1 DESC`;
   return rows.map((r) => {
     const next = `${addDays(`${r.month}-01`, 31).slice(0, 7)}-01`;
     const span = Math.max(0, Math.min(now, dayStart(next, timeZone)) - dayStart(r.first, timeZone)) / 1000;
-    return { month: r.month, from: r.first, ...figures(add(emptySums(), r), span) };
+    return { month: r.month, from: r.first, estimated: r.estimated, ...figures(add(emptySums(), r), span) };
   });
 }
 

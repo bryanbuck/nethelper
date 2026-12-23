@@ -7,6 +7,8 @@ let mockZone = 'UTC';
 jest.mock('../../src/services/reports/report-config.service', () => ({ timeZone: jest.fn(async () => mockZone) }));
 const mockPrisma = { device: { findMany: jest.fn() }, $queryRaw: jest.fn(), $executeRaw: jest.fn() };
 jest.mock('../../src/config/database', () => ({ getPrisma: () => mockPrisma }));
+const mockBackfill = { run: jest.fn(async () => ({ days: 0 })) };
+jest.mock('../../src/services/reports/status-backfill', () => mockBackfill);
 
 const logger = require('../../src/utils/logger');
 const { effectiveStatus } = require('../../src/utils/device-status');
@@ -187,6 +189,17 @@ describe('writing', () => {
   });
 });
 
+it('fills in earlier days once the first day is recorded', async () => {
+  show(device());
+  mockBackfill.run.mockImplementationOnce(async () => { expect(written).toHaveLength(1); return { days: 0 }; });
+  service.start();
+  await new Promise(setImmediate);
+  await new Promise(setImmediate);
+  expect(mockBackfill.run).toHaveBeenCalledTimes(1);
+  await expect(mockBackfill.run.mock.results[0].value).resolves.toEqual({ days: 0 });
+  await service.stop();
+});
+
 describe('STATUS_HISTORY_ENABLED=false', () => {
   beforeEach(() => { process.env.STATUS_HISTORY_ENABLED = 'false'; });
   afterEach(() => { delete process.env.STATUS_HISTORY_ENABLED; });
@@ -195,6 +208,7 @@ describe('STATUS_HISTORY_ENABLED=false', () => {
     await service.stop();
     expect(service.timer).toBeNull();
     expect(mockPrisma.device.findMany).not.toHaveBeenCalled();
+    expect(mockBackfill.run).not.toHaveBeenCalled();
     expect(written).toEqual([]);
   });
 });
