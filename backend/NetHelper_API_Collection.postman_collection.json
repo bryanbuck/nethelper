@@ -781,6 +781,34 @@
           "response": []
         },
         {
+          "name": "POST /devices/acknowledge",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/devices/acknowledge",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "devices",
+                "acknowledge"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"ids\": [\n    \"<uuid>\"\n  ],\n  \"acknowledged\": false\n}"
+            },
+            "description": "Required: ids, acknowledged."
+          },
+          "response": []
+        },
+        {
           "name": "POST /devices/ping",
           "request": {
             "method": "POST",

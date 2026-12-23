@@ -313,6 +313,7 @@
                   />
                 </v-list>
               </v-menu>
+              <OfflineAckMenu v-if="canEdit" :device-ids="selectedItems" />
               <v-btn
                 v-if="canEdit"
                 variant="outlined"
@@ -655,6 +656,7 @@ import { timeAgo } from '@/models/activity'
 import { debounce } from 'lodash-es'
 import ConnectionStatusBadge from './ConnectionStatusBadge.vue'
 import DeviceMergeDialog from './DeviceMergeDialog.vue'
+import OfflineAckMenu from './OfflineAckMenu.vue'
 import DeviceCredentialDialog from './DeviceCredentialDialog.vue'
 import DeviceGroupMembershipDialog from './DeviceGroupMembershipDialog.vue'
 import { useGroupsStore } from '@/stores/groups'

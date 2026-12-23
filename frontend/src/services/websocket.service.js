@@ -212,10 +212,12 @@ class WebSocketService {
       const { deviceId } = data
       const fields = [
         'status', 'pingStatus', 'pingResponseTime', 'pingLastChecked', 'pingLastSeen',
-        'cloudStatus', 'lastSeen', 'cloudLastSeen', 'cloudCheckedAt', 'checkStatus'
+        'cloudStatus', 'lastSeen', 'cloudLastSeen', 'cloudCheckedAt', 'checkStatus', 'offlineAckedAt'
       ]
       const patch = Object.fromEntries(fields.filter((key) => data[key] !== undefined).map((key) => [key, data[key]]))
       if (!patch.status && patch.pingStatus) patch.status = patch.pingStatus
+      // An acknowledged outage is over once the device isn't offline (the next one is red again).
+      if (patch.status && patch.status !== 'offline') patch.offlineAckedAt = null
 
       // Use local update (no API call) to avoid unnecessary requests.
       this.stores.devices.updateDeviceLocally(deviceId, patch)

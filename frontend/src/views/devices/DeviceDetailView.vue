@@ -80,6 +80,15 @@
                 @click="backUpNow"
               />
               <ActionButton
+                v-if="canEdit && ackShown"
+                variant="outlined"
+                :icon="ackShown === 'acknowledged' ? 'mdi-undo-variant' : 'mdi-check-circle-outline'"
+                :label="ackShown === 'acknowledged' ? 'Remove Acknowledgement' : 'Acknowledge'"
+                :title="ackShown === 'acknowledged' ? 'Show it as offline again and reopen its offline alerts' : 'Show it grey instead of red until it is back'"
+                :loading="ackBusy"
+                @click="toggleAck"
+              />
+              <ActionButton
                 v-if="device && canEdit"
                 color="primary"
                 variant="tonal"
@@ -779,6 +788,7 @@ import { DEFAULT_ACTIVITY_CATEGORIES } from '@/models/activity'
 import ActionButton from '@/components/common/ActionButton.vue'
 import { useBackupsStore } from '@/stores/backups'
 import { useWebSocket } from '@/composables/useWebSocket'
+import { useOfflineAck } from '@/composables/useOfflineAck'
 import { backupEntryId } from '@/services/websocket.service'
 import deviceService from '@/services/device.service'
 import deviceApiService from '@/services/deviceApi.service'
@@ -793,6 +803,15 @@ const authStore = useAuthStore()
 const backupsStore = useBackupsStore()
 const { on: onSocket, off: offSocket } = useWebSocket()
 const canEdit = computed(() => ['admin', 'operator'].includes(authStore.userRole))
+const { ackBusy, setAcknowledged } = useOfflineAck()
+// 'offline' or 'acknowledged' while the device is down, else null (no button).
+const ackShown = computed(() => {
+  const status = device.value && displayStatus(device.value)
+  return ['offline', 'acknowledged'].includes(status) ? status : null
+})
+const toggleAck = async () => {
+  if (await setAcknowledged([device.value.id], ackShown.value !== 'acknowledged')) fetchDevice().catch(() => {})
+}
 // Phones: icon-only header buttons (Activity joins them), icon-free tabs.
 const { xs } = useDisplay()
 

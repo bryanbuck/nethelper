@@ -1,5 +1,6 @@
 const deviceService = require('../services/device.service');
 const { FILTER_KEYS } = require('../constants/device-view');
+const alertService = require('../services/alert.service');
 const deviceMerge = require('../services/device-merge.service');
 const deviceCredentials = require('../services/device-credential.service');
 const deviceHistory = require('../services/device-history.service');
@@ -185,6 +186,18 @@ class DeviceController {
   async setWatchedCategory(req, res, next) {
     try {
       const result = await deviceService.setWatchedCategory(req.body.ids, req.body.category);
+      res.json({ success: true, data: result });
+    } catch (error) {
+      next(error);
+    }
+  }
+
+  async acknowledgeOffline(req, res, next) {
+    try {
+      const { ids, acknowledged } = req.body;
+      const result = acknowledged
+        ? await alertService.acknowledgeDevices(ids, req.user)
+        : await alertService.unacknowledgeDevices(ids);
       res.json({ success: true, data: result });
     } catch (error) {
       next(error);

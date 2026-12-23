@@ -26,9 +26,13 @@ const { getPrisma } = require('../config/database');
 const { ALERT_RULES, SEVERITIES } = require('../constants/alert-rules');
 const logger = require('../utils/logger');
 const { WATCHED_OFFLINE_RULE } = require('../constants/watched-devices');
+const { effectiveStatus, statusWhere } = require('../utils/device-status');
 
 // The alerts whose acknowledgement means "this device is offline and that is expected".
-const OFFLINE_RULES = ['device.offline', WATCHED_OFFLINE_RULE];
+const OFFLINE_RULES = ['device.offline', 'device.cloud-offline', WATCHED_OFFLINE_RULE];
+// Every displayed status but offline. Spelled out: in SQL `NOT (pingStatus = 'offline' ...)`
+// is NULL for a device with no ping result, which would never match.
+const NOT_OFFLINE = ['online', 'warning', 'maintenance', 'unknown'];
 
 const UNRESOLVED = { not: 'resolved' };
 const DEVICE_SELECT = { id: true, name: true, vendor: true, platform: true, type: true, ipAddress: true };
@@ -67,6 +71,7 @@ class AlertService extends EventEmitter {
     this.pruneTimer = setInterval(() => this.pruneResolved().catch(() => {}), 24 * 3600 * 1000);
     this.pruneTimer.unref?.();
     this.pruneResolved().catch((error) => logger.warn(`Alert prune failed: ${error.message}`));
+    this.endOfflineAck();
   }
 
   stop() {
@@ -174,6 +179,7 @@ class AlertService extends EventEmitter {
     try {
       const key = dedupKey(ruleKey, subject);
       this.cancelPending(key);
+      if (OFFLINE_RULES.includes(ruleKey)) await this.endOfflineAck(subject.deviceId || subject.subjectKey);
       const existing = await getPrisma().alert.findUnique({ where: { openKey: key } });
       if (!existing) return null;
       const alert = await getPrisma().alert.update({
@@ -297,6 +303,7 @@ class AlertService extends EventEmitter {
     const severity = ALERT_RULES[ruleKey].callerSeverity && SEVERITIES.includes(payload.severity)
       ? payload.severity
       : rule.severity;
+    const known = await this.knownOutage(ruleKey, payload.deviceId);
     try {
       const alert = await getPrisma().alert.create({
         data: {
@@ -309,9 +316,14 @@ class AlertService extends EventEmitter {
           title: payload.title,
           message: payload.message || '',
           data: payload.data || {},
+          ...known,
         },
         include: INCLUDE,
       });
+      if (known) {
+        await this.emitUpdated([alert]);
+        return alert;
+      }
       emit('alert:new', { alert, summary: await this.summary() });
       this.notify('opened', [alert]);
       return alert;
@@ -442,8 +454,66 @@ class AlertService extends EventEmitter {
       },
     });
     const alerts = await this.findByIds(ids);
+    await this.markOfflineAcked(alerts);
     await this.emitUpdated(alerts);
     return alerts;
+  }
+
+  /**
+   * Acknowledge an outage by device (Devices page, device page): the ones
+   * displayed offline are marked, whether or not an alert is open, and their
+   * open offline alerts acknowledged. Others are left alone. It lasts until
+   * the device is no longer displayed offline (endOfflineAck).
+   * @returns {Promise<{ updated: number, notOffline: number }>}
+   */
+  async acknowledgeDevices(ids, user) {
+    const prisma = getPrisma();
+    const wanted = [...new Set(ids)];
+    const offline = await prisma.device.findMany({
+      where: { AND: [{ id: { in: wanted } }, statusWhere('offline')] },
+      select: { id: true, name: true, offlineAckedAt: true },
+    });
+    const offlineIds = offline.map((d) => d.id);
+    const fresh = offline.filter((d) => !d.offlineAckedAt);
+    if (fresh.length) {
+      const at = new Date();
+      await prisma.device.updateMany({ where: { id: { in: fresh.map((d) => d.id) } }, data: { offlineAckedAt: at } });
+      this.sendOfflineAck(fresh, at);
+    }
+    const open = offlineIds.length
+      ? await prisma.alert.findMany({ where: { deviceId: { in: offlineIds }, rule: { in: OFFLINE_RULES }, status: 'open' }, select: { id: true } })
+      : [];
+    if (open.length) await this.acknowledge(open.map((a) => a.id), user);
+    if (fresh.length) logger.info(`${fresh.length} offline device(s) acknowledged`, { userId: user?.id });
+    return { updated: fresh.length, notOffline: wanted.length - offline.length };
+  }
+
+  /** Undo acknowledgeDevices: the marks go, and the acknowledged offline alerts are open again. */
+  async unacknowledgeDevices(ids) {
+    const prisma = getPrisma();
+    const acked = await prisma.device.findMany({
+      where: { id: { in: [...new Set(ids)] }, offlineAckedAt: { not: null } },
+      select: { id: true, name: true },
+    });
+    if (!acked.length) return { updated: 0 };
+    const ackedIds = acked.map((d) => d.id);
+    await prisma.device.updateMany({ where: { id: { in: ackedIds } }, data: { offlineAckedAt: null } });
+    this.sendOfflineAck(acked, null);
+    const alerts = await prisma.alert.findMany({
+      where: { deviceId: { in: ackedIds }, rule: { in: OFFLINE_RULES }, status: 'acknowledged' },
+      select: { id: true },
+    });
+    if (alerts.length) {
+      const alertIds = alerts.map((a) => a.id);
+      await prisma.alert.updateMany({
+        where: { id: { in: alertIds }, status: 'acknowledged' },
+        data: {
+          status: 'open', acknowledgedAt: null, acknowledgedById: null, acknowledgedByAutomationId: null,
+        },
+      });
+      await this.emitUpdated(await this.findByIds(alertIds));
+    }
+    return { updated: acked.length };
   }
 
   /**
@@ -501,34 +571,86 @@ class AlertService extends EventEmitter {
   }
 
   /**
-   * Keep Device.offlineAckedAt (what the device lists sort and label by) in
-   * step with the device's offline alert: set while it is acknowledged,
-   * cleared when it is open again or gone. Best effort, never throws.
+   * Device.offlineAckedAt is what the device lists sort and label by: set
+   * when an offline alert of a device that is displayed offline is
+   * acknowledged. One that isn't (its cloud still hears from it) is not
+   * marked, so a real outage later still alerts. Best effort, never throws.
    */
-  async syncOfflineAck(alerts) {
+  async markOfflineAcked(alerts) {
+    const ids = [...new Set(alerts
+      .filter((a) => a.deviceId && a.status === 'acknowledged' && OFFLINE_RULES.includes(a.rule))
+      .map((a) => a.deviceId))];
+    if (!ids.length) return;
     try {
       const prisma = getPrisma();
-      for (const alert of alerts) {
-        if (!alert.deviceId || !OFFLINE_RULES.includes(alert.rule)) continue;
-        if (alert.status === 'acknowledged') {
-          await prisma.device.updateMany({
-            where: { id: alert.deviceId },
-            data: { offlineAckedAt: alert.acknowledgedAt || new Date() },
-          });
-        } else {
-          await prisma.device.updateMany({
-            where: { id: alert.deviceId, offlineAckedAt: { not: null } },
-            data: { offlineAckedAt: null },
-          });
-        }
-      }
+      const devices = await prisma.device.findMany({
+        where: { AND: [{ id: { in: ids } }, { offlineAckedAt: null }, statusWhere('offline')] },
+        select: { id: true, name: true },
+      });
+      if (!devices.length) return;
+      const at = new Date();
+      await prisma.device.updateMany({ where: { id: { in: devices.map((d) => d.id) } }, data: { offlineAckedAt: at } });
+      this.sendOfflineAck(devices, at);
     } catch (error) {
-      logger.warn(`Could not sync offline acknowledgement: ${error.message}`);
+      logger.warn(`Could not mark acknowledged devices: ${error.message}`);
+    }
+  }
+
+  /**
+   * The outage is over once the device is no longer displayed offline: the
+   * next one alerts again. Called by clear() for every offline rule, alert or
+   * not, as a device may be acknowledged without one, and at start for all
+   * of them (no id).
+   */
+  async endOfflineAck(deviceId = null) {
+    try {
+      await getPrisma().device.updateMany({
+        where: { ...(deviceId && { id: deviceId }), offlineAckedAt: { not: null }, OR: NOT_OFFLINE.map(statusWhere) },
+        data: { offlineAckedAt: null },
+      });
+    } catch (error) {
+      logger.warn(`Could not end an offline acknowledgement: ${error.message}`);
+    }
+  }
+
+  /**
+   * For an offline alert about an outage already acknowledged (the cloud
+   * noticing what ping saw, or the reverse): the fields that open it
+   * acknowledged and quiet. Null for a new one, or when it can't be read.
+   */
+  async knownOutage(ruleKey, deviceId) {
+    if (!deviceId || !OFFLINE_RULES.includes(ruleKey)) return null;
+    try {
+      const prisma = getPrisma();
+      const device = await prisma.device.findUnique({
+        where: { id: deviceId },
+        select: {
+          offlineAckedAt: true, pingStatus: true, cloudStatus: true, managementMode: true, checkStatus: true,
+        },
+      });
+      if (!device?.offlineAckedAt || effectiveStatus(device) !== 'offline') return null;
+      const sibling = await prisma.alert.findFirst({
+        where: { deviceId, rule: { in: OFFLINE_RULES }, status: 'acknowledged' },
+        select: { acknowledgedById: true, acknowledgedByAutomationId: true },
+      });
+      return { status: 'acknowledged', acknowledgedAt: device.offlineAckedAt, ...sibling };
+    } catch (error) {
+      logger.warn(`Could not read an offline acknowledgement: ${error.message}`);
+      return null;
+    }
+  }
+
+  /** Tell open pages, as a status update that carries only the mark. */
+  sendOfflineAck(devices, offlineAckedAt) {
+    const broadcast = require('../utils/status-broadcast');
+    for (const device of devices) {
+      broadcast.send({
+        deviceId: device.id, deviceName: device.name, status: 'offline', offlineAckedAt,
+      });
     }
   }
 
   async emitUpdated(alerts) {
-    await this.syncOfflineAck(alerts);
     emit('alert:updated', { alerts, summary: await this.summary() });
   }
 

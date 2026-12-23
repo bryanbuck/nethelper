@@ -6,7 +6,9 @@
 const { getPrisma } = require('../../config/database');
 
 // A run executes at most once: a retry could repeat steps that already ran
-// (raise an alert, take a backup). The queue's default is 3 attempts.
+// (raise an alert, take a backup). The queue's default is 3 attempts. One cut
+// off by a crash isn't repeated either (config/bull.js maxStalledCount): it is
+// marked failed (jobs/automation.job.js interrupted()).
 const RUN_JOB_OPTIONS = { attempts: 1, removeOnComplete: 100, removeOnFail: 100 };
 
 async function queueRuns({ automationId, devices, trigger, userId = null }) {

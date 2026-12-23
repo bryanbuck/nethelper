@@ -20,7 +20,7 @@ Rules the code depends on that aren't obvious from reading one file. Workflow is
 ## Events, alerts, automations
 
 - **Record device events through `device-events.service.js`**, never `prisma.deviceEvent.create`. Events are raw: anything acting on them applies its own settle time.
-- **Alerts are conditions.** Report them with `alertService.raise`/`clear` where the condition is detected; never create `Alert` rows. Callers that report every check pass `{ bump: false }`. New rules go in `constants/alert-rules.js` and `frontend/src/models/alerts.js`.
+- **Alerts are conditions.** Report them with `alertService.raise`/`clear` where the condition is detected; never create `Alert` rows. Callers that report every check pass `{ bump: false }`. New rules go in `constants/alert-rules.js` and `frontend/src/models/alerts.js`. Clear a device's offline rules only after its new status is saved: `clear()` also ends its acknowledgement when it is no longer displayed offline.
 - **Automation schedules live in the graph.** Never write `Schedule` rows; a route that writes an automation calls the schedule service's `sync()`.
 - **Cron expressions go through `utils/cron.js` `parseCron()`** before they are saved and before they reach a Bull `repeat`: Bull times jobs with its own older `cron-parser`, which refuses some of what ours accepts (`H`, `@weekdays`) and has no size limit.
 - **A runnable automation node** is added to `services/automation/nodes.js` and `frontend/src/models/automation-nodes.js` together. An unknown node fails validation; never let one pretend to run.

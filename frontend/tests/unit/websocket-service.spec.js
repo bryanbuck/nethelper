@@ -241,8 +241,19 @@ describe('websocket service', () => {
       deviceId: 'd1', status: 'online', cloudStatus: 'online', cloudLastSeen: 'a', cloudCheckedAt: 'b', pingLastSeen: 'c', extra: 1
     })
     expect(updateDeviceLocally).toHaveBeenCalledWith('d1', {
-      status: 'online', cloudStatus: 'online', cloudLastSeen: 'a', cloudCheckedAt: 'b', pingLastSeen: 'c'
+      status: 'online', cloudStatus: 'online', cloudLastSeen: 'a', cloudCheckedAt: 'b', pingLastSeen: 'c', offlineAckedAt: null
     })
+  })
+
+  test('an acknowledgement reaches the row, stays through another offline update and ends when the device is back', () => {
+    const updateDeviceLocally = vi.fn()
+    service.stores = { ...service.stores, devices: { updateDeviceLocally }, topology: null }
+    service.handleDeviceStatusUpdate({ deviceId: 'd1', status: 'offline', offlineAckedAt: 'now' })
+    expect(updateDeviceLocally).toHaveBeenLastCalledWith('d1', { status: 'offline', offlineAckedAt: 'now' })
+    service.handleDeviceStatusUpdate({ deviceId: 'd1', status: 'offline', cloudStatus: 'offline' })
+    expect(updateDeviceLocally).toHaveBeenLastCalledWith('d1', { status: 'offline', cloudStatus: 'offline' })
+    service.handleDeviceStatusUpdate({ deviceId: 'd1', status: 'warning', pingStatus: 'online' })
+    expect(updateDeviceLocally).toHaveBeenLastCalledWith('d1', { status: 'warning', pingStatus: 'online', offlineAckedAt: null })
   })
 
   test('a deciding check\'s status reaches the device row and the map, and null hands it back to ping', () => {
@@ -284,7 +295,7 @@ describe('websocket service', () => {
     ] })
     expect(updateDeviceLocally.mock.calls).toEqual([
       ['d1', { status: 'offline', pingStatus: 'offline' }],
-      ['d2', { status: 'online', cloudStatus: 'online' }],
+      ['d2', { status: 'online', cloudStatus: 'online', offlineAckedAt: null }],
     ])
 
     // A real socket lists them: a view's own listener hears each update too.
@@ -293,7 +304,7 @@ describe('websocket service', () => {
     socket.fire('device:status:updates', { updates: [{ deviceId: 'd3', status: 'warning' }] })
     expect(socket.listeners).toHaveBeenCalledWith('device:status:update')
     expect(view).toHaveBeenCalledWith({ deviceId: 'd3', status: 'warning' })
-    expect(updateDeviceLocally).toHaveBeenLastCalledWith('d3', { status: 'warning' })
+    expect(updateDeviceLocally).toHaveBeenLastCalledWith('d3', { status: 'warning', offlineAckedAt: null })
 
     socket.fire('device:status:updates', {})
     expect(updateDeviceLocally).toHaveBeenCalledTimes(3)
