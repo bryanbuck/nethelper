@@ -364,7 +364,7 @@ describe('engine: AI Investigate', () => {
 
     expect(results.find((r) => r.nodeId === 'check').result).toBe('true');
     expect(mockAlerts.raise).toHaveBeenCalledWith('automation.raised', expect.objectContaining({ title: VERDICT.summary, message: VERDICT.report }));
-    expect(mockPrisma.aiUsage.upsert).toHaveBeenCalledTimes(4);
+    expect(mockPrisma.aiUsage.upsert).toHaveBeenCalledTimes(5); // the started step, then its 4 calls
     expect(mockAudit.record).toHaveBeenCalledWith(expect.objectContaining({
       action: 'ai.llm-call', entityId: 'auto1', userId: 'u1', changes: expect.objectContaining({ step: 'investigate', ok: true, calls: 4, executionId: 'e1' }),
     }));
@@ -443,7 +443,7 @@ describe('engine: AI Investigate', () => {
       await jest.advanceTimersByTimeAsync(5000);
       const { results } = await pending;
       expect(results.find((r) => r.nodeId === 'ai').error).toBe('The run was cancelled');
-      expect(mockPrisma.aiUsage.upsert).toHaveBeenCalledTimes(1); // the aborted call is counted as a failure
+      expect(mockPrisma.aiUsage.upsert).toHaveBeenCalledTimes(2); // the started step, and the aborted call as a failure
     });
 
     test('the time limit aborts the call and fails the step with the reason', async () => {

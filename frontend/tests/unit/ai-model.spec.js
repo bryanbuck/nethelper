@@ -38,6 +38,12 @@ describe('models/ai mirrors backend constants/ai.js', () => {
 })
 
 describe('text helpers', () => {
+  test('spenderText', () => {
+    expect(model.spenderText({ source: 'automation', name: 'Triage' })).toBe('Automation: Triage')
+    expect(model.spenderText({ source: 'ask', name: null })).toBe('Ask: Deleted user')
+    expect(model.spenderText({ source: 'test', name: null })).toBe('Test button')
+  })
+
   test('budgetText', () => {
     expect(model.budgetText(12300, 50000)).toBe(`${(12300).toLocaleString()} of ${(50000).toLocaleString()} tokens (25%)`)
     expect(model.budgetText(5, null)).toBe('5 tokens')

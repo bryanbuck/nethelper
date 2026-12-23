@@ -11,7 +11,7 @@ const POLL_MS = 5000
  * socket; a poll every few seconds covers a socket that is down.
  */
 export const useAskStore = defineStore('ask', () => {
-  const availability = ref(null) // { available, reason, ... } or null before the first check
+  const availability = ref(null) // { available, reason, questionsLeft, ... } or null before the first check
   const userId = ref(null)
   const open = ref(false)
   const entries = ref([]) // { id, question, status, tools, answer, error, ai, deviceName }
@@ -79,7 +79,8 @@ export const useAskStore = defineStore('ask', () => {
   }
 
   async function ask(question, device = null) {
-    const ask = await askService.start({ question, history: history(), deviceId: device?.id })
+    const { questionsLeft, ...ask } = await askService.start({ question, history: history(), deviceId: device?.id })
+    if (availability.value && questionsLeft !== undefined) availability.value = { ...availability.value, questionsLeft }
     entries.value.push({ ...ask, deviceName: device?.name || null })
     startPolling()
     return ask

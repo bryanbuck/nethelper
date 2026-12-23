@@ -31,16 +31,17 @@ const aiSettingsController = {
   /** One small model call with the saved settings, or the card's unsaved ones (`settings`); `data.ok` says whether it worked. */
   async test(req, res, next) {
     try {
-      res.json({ success: true, data: await aiConfig.test(req.body?.settings) });
+      res.json({ success: true, data: await aiConfig.test(req.body?.settings, req.user?.id) });
     } catch (error) {
       next(error);
     }
   },
 
-  /** Tokens today and this month, the budgets, the hourly cap and the last error. */
+  /** Tokens today and this month, the budgets, who spent the most, the hourly cap and the last error. */
   async usage(req, res, next) {
     try {
-      res.json({ success: true, data: await usage.stats(await aiConfig.current()) });
+      const [stats, spenders] = await Promise.all([usage.stats(await aiConfig.current()), usage.spenders()]);
+      res.json({ success: true, data: { ...stats, ...spenders } });
     } catch (error) {
       next(error);
     }

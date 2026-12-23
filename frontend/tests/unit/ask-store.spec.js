@@ -34,7 +34,7 @@ describe('ask store', () => {
 
   test('asks with the earlier answers and the device, then follows the socket', async () => {
     askService.availability.mockResolvedValue({ available: true })
-    askService.start.mockResolvedValue({ id: 'a2', status: 'running', question: 'and now?', tools: [] })
+    askService.start.mockResolvedValue({ id: 'a2', status: 'running', question: 'and now?', tools: [], questionsLeft: 4 })
     const store = useAskStore()
     await store.load('u1')
     store.entries.push({ id: 'a1', status: 'done', question: 'what is down?', answer: { text: 'nothing' }, tools: [] })
@@ -42,6 +42,7 @@ describe('ask store', () => {
     await store.ask('and now?', { id: 'd1', name: 'core-sw' })
     expect(askService.start).toHaveBeenCalledWith({ question: 'and now?', history: [{ id: 'a1', question: 'what is down?', answer: 'nothing' }], deviceId: 'd1' })
     expect(store.running.id).toBe('a2')
+    expect(store.availability).toEqual({ available: true, questionsLeft: 4 })
     expect(store.running.deviceName).toBe('core-sw')
 
     store.handleProgress({ id: 'a2', tool: 'get_device', turn: 1 })

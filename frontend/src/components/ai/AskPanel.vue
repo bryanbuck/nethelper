@@ -90,7 +90,10 @@
           @keydown.enter.exact.prevent="submit"
         />
         <div class="d-flex align-center mt-2">
-          <span class="text-caption text-medium-emphasis">Enter to ask, Shift+Enter for a new line</span>
+          <span class="text-caption text-medium-emphasis">
+            <template v-if="fewLeft">{{ left ? `${left} question${left === 1 ? '' : 's'} left today` : 'No questions left today (starts over at midnight UTC)' }}</template>
+            <template v-else>Enter to ask, Shift+Enter for a new line</template>
+          </span>
           <v-spacer />
           <v-btn
             color="primary"
@@ -136,6 +139,10 @@ const contextDevice = computed(() => {
   return { id, name: row?.name || 'This device' }
 })
 watch(contextDevice, () => { useContext.value = true })
+
+// Settings → AI's questions a day per person; mentioned once it gets close.
+const left = computed(() => store.availability?.questionsLeft ?? null)
+const fewLeft = computed(() => left.value !== null && left.value <= 5)
 
 const canAsk = computed(() => {
   const text = question.value.trim()

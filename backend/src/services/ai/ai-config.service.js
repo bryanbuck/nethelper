@@ -136,6 +136,9 @@ class AiConfigService {
       callsPerHour: row.callsPerHour,
       dailyTokenBudget: row.dailyTokenBudget ?? null,
       monthlyTokenBudget: row.monthlyTokenBudget ?? null,
+      askQuestionsPerDay: row.askQuestionsPerDay ?? null,
+      automationRunsPerDay: row.automationRunsPerDay ?? null,
+      automationShare: row.automationShare ?? AI_DEFAULTS.automationShare,
       dataClasses: row.dataClasses || [],
       deviceScope: row.deviceScope?.groupIds ? { groupIds: row.deviceScope.groupIds } : null,
       askMinRole: row.askMinRole || AI_DEFAULTS.askMinRole,
@@ -201,6 +204,9 @@ class AiConfigService {
       callsPerHour: intField(fields, 'callsPerHour'),
       dailyTokenBudget,
       monthlyTokenBudget,
+      askQuestionsPerDay: intField(fields, 'askQuestionsPerDay', { optional: true }),
+      automationRunsPerDay: intField(fields, 'automationRunsPerDay', { optional: true }),
+      automationShare: intField(fields, 'automationShare'),
       dataClasses: classesField(fields.dataClasses),
       deviceScope: await scopeField(fields.deviceScope),
       askMinRole: askRoleField(fields.askMinRole),
@@ -242,13 +248,14 @@ class AiConfigService {
    * call, but ignores the kill switch and the budgets: it is how an admin
    * checks the key before turning steps on.
    */
-  async test(fields) {
+  async test(fields, userId) {
     const stored = await this.current();
     const config = fields && Object.keys(fields).length ? await this.fromFields(fields, stored) : stored;
     if (!config) throw httpError(400, 'Nothing to test: save the provider first or send its settings');
     const { complete } = require('./llm-client');
     const usage = require('./usage');
     const started = Date.now();
+    const who = { source: 'test', id: userId };
     try {
       const answer = await complete({
         config,
@@ -258,10 +265,10 @@ class AiConfigService {
         maxTokens: 1024,
         timeoutMs: Math.min(config.timeoutSeconds, 60) * 1000,
       });
-      await usage.record({ model: answer.model, usage: answer.usage, ok: true });
+      await usage.record({ model: answer.model, usage: answer.usage, ok: true, who });
       return { ok: answer.data.ok === true, model: answer.model, ms: Date.now() - started, usage: answer.usage };
     } catch (error) {
-      if (error.usage) await usage.record({ model: config.model, usage: error.usage, ok: false });
+      if (error.usage) await usage.record({ model: config.model, usage: error.usage, ok: false, who });
       return { ok: false, error: error.code ? error.message : 'The call failed', code: error.code || 'FAILED', ms: Date.now() - started };
     }
   }

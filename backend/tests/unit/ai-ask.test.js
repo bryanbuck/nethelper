@@ -113,6 +113,19 @@ describe('who may ask', () => {
     await expect(ask.start(user, { question: 'hi' })).rejects.toMatchObject({ status: 403, code: reason });
   });
 
+  test('the day\'s questions: how many are left, and none refuses at once', async () => {
+    mockConfig.value = provider({ askQuestionsPerDay: 3 });
+    const asked = (runs) => mockPrisma.aiUsage.findMany.mockResolvedValueOnce([{ day: new Date(new Date().toISOString().slice(0, 10)), model: 'm', source: 'ask', sourceId: 'u-op', runs, calls: 1, inputTokens: 1, outputTokens: 1 }]);
+    asked(1);
+    const started = await ask.start(operator, { question: 'one more' });
+    expect(started.questionsLeft).toBe(1);
+    await finished(started.id);
+    asked(3);
+    await expect(ask.start(operator, { question: 'too many' })).rejects.toMatchObject({ status: 429, code: 'daily-limit' });
+    mockConfig.value = provider();
+    expect((await ask.availability(operator)).questionsLeft).toBeNull();
+  });
+
   test('a viewer may ask when Settings → AI allows viewers', async () => {
     mockConfig.value = provider({ askMinRole: 'viewer' });
     expect(await ask.availability(viewer)).toMatchObject({ available: true });

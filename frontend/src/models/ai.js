@@ -29,7 +29,10 @@ export const AI_LIMITS = {
   concurrency: [1, 4],
   callsPerHour: [1, 1000],
   dailyTokenBudget: [1000, 1000000000],
-  monthlyTokenBudget: [1000, 1000000000]
+  monthlyTokenBudget: [1000, 1000000000],
+  askQuestionsPerDay: [1, 1000],
+  automationRunsPerDay: [1, 10000],
+  automationShare: [0, 90]
 }
 
 // What an AI Analyze step can send (backend AI_CONTEXT_SECTIONS)
@@ -158,6 +161,21 @@ export const TEXT_OPERATORS = [
   { title: 'Is not', value: '!=' },
   { title: 'Contains', value: 'contains' }
 ]
+
+// Who spent it when the ledger has no name to show (usage.js spenders())
+const SPENDER_FALLBACK = {
+  automation: 'Deleted automation',
+  ask: 'Deleted user',
+  test: 'Test button',
+  other: 'Before this was recorded'
+}
+
+/** "Automation: Triage", "Ask: Ana", "Test button" for a row of the usage card. */
+export function spenderText({ source, name }) {
+  const label = name || SPENDER_FALLBACK[source] || source
+  if (source === 'automation') return `Automation: ${label}`
+  return source === 'ask' ? `Ask: ${label}` : label
+}
 
 const fmt = (n) => Number(n || 0).toLocaleString()
 

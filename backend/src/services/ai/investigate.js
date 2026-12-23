@@ -188,8 +188,9 @@ function stopSignal(ctx, deadline) {
  * @param {string} o.model
  * @param {{ maxTurns, maxRunTokens, timeoutMinutes }} o.limits
  * @param {{ signal, state }} o.stop  aborts on cancel or at the hard time limit
+ * @param {{ source, id }} o.who  who spends it (usage.js)
  */
-function newInvestigation({ provider, model, limits, stop }) {
+function newInvestigation({ provider, model, limits, stop, who }) {
   const usage = require('./usage');
   const aiConfig = require('./ai-config.service');
   const started = Date.now();
@@ -217,7 +218,7 @@ function newInvestigation({ provider, model, limits, stop }) {
       inv.spent.calls += 1;
       inv.spent.inputTokens += error.usage?.inputTokens || 0;
       inv.spent.outputTokens += error.usage?.outputTokens || 0;
-      await usage.record({ model, usage: error.usage, ok: false, error });
+      await usage.record({ model, usage: error.usage, ok: false, error, who });
       if (error.code === 'CANCELLED' && stop.state.timedOut) {
         throw Object.assign(new Error(`The investigation ran past its time limit (${limits.timeoutMinutes} min)`), { code: 'TIMEOUT' });
       }
@@ -226,7 +227,7 @@ function newInvestigation({ provider, model, limits, stop }) {
     inv.spent.calls += 1;
     inv.spent.inputTokens += answer.usage.inputTokens;
     inv.spent.outputTokens += answer.usage.outputTokens;
-    await usage.record({ model: answer.model, usage: answer.usage, ok: true });
+    await usage.record({ model: answer.model, usage: answer.usage, ok: true, who });
     return answer;
   };
   inv.nextAllowed = async () => {
@@ -236,7 +237,7 @@ function newInvestigation({ provider, model, limits, stop }) {
       });
     }
     // The settings as they are now: AI turned off or a budget spent stops it.
-    await usage.admit(await aiConfig.current());
+    await usage.admit(await aiConfig.current(), who);
   };
   inv.record = (entry) => {
     if (inv.trail.length < LIMITS.MAX_TRAIL) inv.trail.push(entry);
@@ -370,7 +371,8 @@ async function run(ctx, config, { nodeId }) {
   const owner = await analyze.ownerOf(ctx.automation.id);
   const model = (config.modelTier === 'fast' && provider?.fastModel) || provider?.model;
   const stop = stopSignal(ctx, Date.now() + limits.timeoutMinutes * 60 * 1000);
-  const inv = newInvestigation({ provider, model, limits, stop });
+  const who = { source: 'automation', id: ctx.automation.id };
+  const inv = newInvestigation({ provider, model, limits, stop, who });
 
   try {
     return await usage.gate(provider, async (live) => {
@@ -395,7 +397,7 @@ async function run(ctx, config, { nodeId }) {
         changes: { executionId: ctx.executionId ?? null, nodeId, step: 'investigate', ok: true, ...ai },
       });
       return { ...result, ai };
-    }, { signal: stop.signal, abort: stop.abort });
+    }, { who, model, signal: stop.signal, abort: stop.abort });
   } catch (error) {
     if (error instanceof StepHeld) throw error;
     usage.cooldownAfterFailure(key, analyze.cooldownOf(config), error, inv.spent.inputTokens + inv.spent.outputTokens);

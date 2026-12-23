@@ -3,7 +3,7 @@
     <div class="mb-4">
       <h2 class="text-h6 font-weight-bold mb-1">AI</h2>
       <p class="text-body-2 text-medium-emphasis mb-0">
-        The model automation AI steps (Analyze, Investigate) call, what it may read, and how much it may spend.
+        The model that automation AI steps (Analyze, Investigate) and the Ask panel call, what it may read, and how much it may spend.
         Assistants connected over MCP (Settings → API tokens) don't use this: they bring their own model.
       </p>
     </div>
@@ -23,7 +23,7 @@
             v-model="form.enabled"
             color="primary"
             hide-details
-            label="Let automation AI steps call the model"
+            label="Let NetHelper call the model"
             class="mb-2"
           />
           <p class="text-caption text-medium-emphasis mb-4">
@@ -198,7 +198,7 @@
                 :placeholder="form[budget.off] ? 'No limit' : ''"
                 :persistent-placeholder="form[budget.off]"
                 :rules="form[budget.off] ? [] : [rules.range(budget.key)]"
-                hint="Input and output together, reset at midnight UTC"
+                :hint="budget.hint"
                 persistent-hint
               />
               <v-checkbox
@@ -253,22 +253,44 @@
           <tbody>
             <tr>
               <td class="text-medium-emphasis">Today (UTC)</td>
-              <td data-label="Today (UTC)">{{ budgetText(usage.today.tokens, usage.budgets.daily) }} · {{ usage.today.calls }} calls<template v-if="usage.today.failures">, {{ usage.today.failures }} failed</template></td>
+              <td>{{ budgetText(usage.today.tokens, usage.budgets.daily) }} · {{ usage.today.calls }} calls<template v-if="usage.today.failures">, {{ usage.today.failures }} failed</template></td>
             </tr>
             <tr>
               <td class="text-medium-emphasis">This month (UTC)</td>
-              <td data-label="This month (UTC)">{{ budgetText(usage.month.tokens, usage.budgets.monthly) }} · {{ usage.month.calls }} calls</td>
+              <td>{{ budgetText(usage.month.tokens, usage.budgets.monthly) }} · {{ usage.month.calls }} calls</td>
             </tr>
             <tr>
               <td class="text-medium-emphasis">Last hour</td>
-              <td data-label="Last hour">{{ usage.lastHour.calls }} of {{ usage.lastHour.cap }} calls<template v-if="usage.inFlight || usage.waiting"> · {{ usage.inFlight }} running, {{ usage.waiting }} waiting</template></td>
+              <td>{{ usage.lastHour.calls }} of {{ usage.lastHour.cap }} calls<template v-if="usage.inFlight || usage.waiting"> · {{ usage.inFlight }} running, {{ usage.waiting }} waiting</template></td>
             </tr>
             <tr v-for="row in usage.byModel" :key="row.model">
               <td class="text-medium-emphasis">{{ row.model }}</td>
-              <td :data-label="row.model">{{ row.tokens.toLocaleString() }} tokens this month, {{ row.calls }} calls</td>
+              <td>{{ row.tokens.toLocaleString() }} tokens this month, {{ row.calls }} calls</td>
             </tr>
           </tbody>
         </v-table>
+        <template v-if="usage.spenders?.length">
+          <div class="text-subtitle-2 mt-4 mb-1">Who spent it this month</div>
+          <v-table density="compact" class="table-stack">
+            <thead>
+              <tr>
+                <th>Automation or person</th>
+                <th>Steps or questions</th>
+                <th>Tokens</th>
+                <th>Today</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr v-for="row in usage.spenders" :key="`${row.source}:${row.id}`">
+                <td>{{ spenderText(row) }}</td>
+                <td data-label="Steps or questions">{{ row.runs.toLocaleString() }}</td>
+                <td data-label="Tokens">{{ row.tokens.toLocaleString() }}</td>
+                <td data-label="Today">{{ row.tokensToday.toLocaleString() }} tokens, {{ row.runsToday.toLocaleString() }} run{{ row.runsToday === 1 ? '' : 's' }}</td>
+              </tr>
+            </tbody>
+          </v-table>
+          <p v-if="usage.moreSpenders" class="text-caption text-medium-emphasis mt-1 mb-0">And {{ usage.moreSpenders }} more.</p>
+        </template>
         <v-alert v-if="usage.lastError" type="warning" variant="tonal" density="compact" class="mt-3">
           Last failure {{ timeAgo(usage.lastError.at) }}: {{ usage.lastError.message }}
         </v-alert>
@@ -303,7 +325,7 @@ import { useNotificationsStore } from '@/stores/notifications'
 import { useGroupsStore } from '@/stores/groups'
 import { timeAgo } from '@/models/activity'
 import { DATA_CLASSES } from '@/models/api-tokens'
-import { AI_PROVIDERS, ANTHROPIC_MODELS, AI_EFFORTS, AI_LIMITS, AI_ASK_ROLES, budgetText } from '@/models/ai'
+import { AI_PROVIDERS, ANTHROPIC_MODELS, AI_EFFORTS, AI_LIMITS, AI_ASK_ROLES, budgetText, spenderText } from '@/models/ai'
 
 const notifications = useNotificationsStore()
 const groupsStore = useGroupsStore()
@@ -332,11 +354,15 @@ const numberFields = [
   { key: 'maxContextChars', label: 'Context per call (characters)', hint: 'Data past this is cut' },
   { key: 'timeoutSeconds', label: 'Call timeout (seconds)' },
   { key: 'concurrency', label: 'Calls at once' },
-  { key: 'callsPerHour', label: 'Calls per hour' }
+  { key: 'callsPerHour', label: 'Calls per hour' },
+  { key: 'automationShare', label: 'Kept for automations (%)', hint: 'Of the budgets and hourly calls: questions can\'t use it' }
 ]
+const BUDGET_HINT = 'Input and output together, reset at midnight UTC'
 const budgetFields = [
-  { key: 'dailyTokenBudget', label: 'Daily token budget', off: 'noDailyLimit', offLabel: 'No daily limit' },
-  { key: 'monthlyTokenBudget', label: 'Monthly token budget', off: 'noMonthlyLimit', offLabel: 'No monthly limit' }
+  { key: 'dailyTokenBudget', label: 'Daily token budget', hint: BUDGET_HINT, off: 'noDailyLimit', offLabel: 'No daily limit' },
+  { key: 'monthlyTokenBudget', label: 'Monthly token budget', hint: BUDGET_HINT, off: 'noMonthlyLimit', offLabel: 'No monthly limit' },
+  { key: 'askQuestionsPerDay', label: 'Questions a day per person', hint: 'In the Ask panel, admins too', off: 'noAskLimit', offLabel: 'No limit per person' },
+  { key: 'automationRunsPerDay', label: 'AI steps a day per automation', hint: 'Each device a run covers counts', off: 'noRunLimit', offLabel: 'No limit per automation' }
 ]
 
 const rules = {
@@ -387,6 +413,11 @@ function toForm(c, d) {
     monthlyTokenBudget: source.monthlyTokenBudget ?? '',
     noDailyLimit: Boolean(c) && c.dailyTokenBudget == null,
     noMonthlyLimit: Boolean(c) && c.monthlyTokenBudget == null,
+    askQuestionsPerDay: source.askQuestionsPerDay ?? '',
+    noAskLimit: Boolean(c) && c.askQuestionsPerDay == null,
+    automationRunsPerDay: source.automationRunsPerDay ?? '',
+    noRunLimit: Boolean(c) && c.automationRunsPerDay == null,
+    automationShare: source.automationShare,
     dataClasses: [...(source.dataClasses || ['inventory', 'network'])],
     scope: c?.deviceScope?.groupIds?.length ? 'groups' : 'all',
     groupIds: [...(c?.deviceScope?.groupIds || [])],
@@ -413,6 +444,9 @@ function payload() {
     callsPerHour: num(f.callsPerHour),
     dailyTokenBudget: f.noDailyLimit ? null : num(f.dailyTokenBudget),
     monthlyTokenBudget: f.noMonthlyLimit ? null : num(f.monthlyTokenBudget),
+    askQuestionsPerDay: f.noAskLimit ? null : num(f.askQuestionsPerDay),
+    automationRunsPerDay: f.noRunLimit ? null : num(f.automationRunsPerDay),
+    automationShare: num(f.automationShare),
     dataClasses: f.dataClasses,
     deviceScope: f.scope === 'groups' ? { groupIds: f.groupIds } : null,
     askMinRole: f.askMinRole,

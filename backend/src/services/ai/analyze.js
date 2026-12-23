@@ -327,6 +327,7 @@ async function run(ctx, config, { nodeId }) {
   const model = (config.modelTier === 'fast' && provider?.fastModel) || provider?.model;
   const started = Date.now();
   const watch = cancelWatch(ctx);
+  const who = { source: 'automation', id: ctx.automation.id };
   let sent = [];
   let spent = 0;
   const spend = (u) => { spent += (u?.inputTokens || 0) + (u?.outputTokens || 0); };
@@ -350,12 +351,12 @@ async function run(ctx, config, { nodeId }) {
         });
       } catch (error) {
         spend(error.usage);
-        await usage.record({ model, usage: error.usage, ok: false, error });
+        await usage.record({ model, usage: error.usage, ok: false, error, who });
         throw error;
       }
       // Counted before the answer is checked: an unusable one was paid for too.
       spend(answer.usage);
-      await usage.record({ model: answer.model, usage: answer.usage, ok: true });
+      await usage.record({ model: answer.model, usage: answer.usage, ok: true, who });
       const checked = normalizeAnswer(pseudo ? pseudo.restoreDeep(answer.data) : answer.data, config);
       const result = await withResolvedProposals(checked, ctx, live);
       usage.startCooldown(key, cooldownOf(config));
@@ -377,7 +378,7 @@ async function run(ctx, config, { nodeId }) {
         changes: { executionId: ctx.executionId ?? null, nodeId, ok: true, ...ai },
       });
       return { ...result, ai };
-    }, { signal: watch.signal, abort: watch.abort });
+    }, { who, model, signal: watch.signal, abort: watch.abort });
   } catch (error) {
     if (error instanceof StepHeld) throw error;
     usage.cooldownAfterFailure(key, cooldownOf(config), error, spent);

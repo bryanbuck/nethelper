@@ -50,9 +50,10 @@ jest.mock('../../src/services/audit.service', () => mockAudit);
 
 const mockPrisma = {
   aiUsage: { upsert: jest.fn(async () => ({})), findMany: jest.fn(async () => []) },
-  automation: { findUnique: jest.fn(async () => ({ userId: 'u1', createdBy: { id: 'u1', role: 'operator' } })) },
+  automation: { findMany: jest.fn(async () => [{ id: 'auto1', name: 'Triage' }]), findUnique: jest.fn(async () => ({ userId: 'u1', createdBy: { id: 'u1', role: 'operator' } })) },
   deviceGroup: { findMany: jest.fn(async ({ where }) => where.id.in.map((id) => ({ id }))) },
   aiConfig: { findFirst: jest.fn(async () => null) },
+  user: { findMany: jest.fn(async () => [{ id: 'u1', name: null, email: 'ana@example.com' }]) },
 };
 jest.mock('../../src/config/database', () => ({ getPrisma: () => mockPrisma }));
 
@@ -257,6 +258,66 @@ describe('usage limits', () => {
     await expect(usage.gate(config, async () => 1)).rejects.toMatchObject({ code: 'BUDGET' });
     expect(mockAlerts.clear).toHaveBeenLastCalledWith('ai.budget-low', { subjectKey: 'daily' });
     expect(mockAlerts.raise).toHaveBeenLastCalledWith('ai.budget-exhausted', expect.anything(), { bump: false });
+  });
+
+  describe('fair shares', () => {
+    const auto = { source: 'automation', id: 'auto1' };
+    const ana = { source: 'ask', id: 'u1' };
+    const row = (who, extra) => ({ day: usage.dayOf(), model: 'm', source: who.source, sourceId: who.id, runs: 0, calls: 1, failures: 0, inputTokens: 0, outputTokens: 0, ...extra });
+    const ledger = (...rows) => mockPrisma.aiUsage.findMany.mockResolvedValueOnce(rows);
+    const start = (config, who) => usage.gate(config, async () => 'ran', { who });
+
+    test('a day\'s questions per person and AI steps per automation; others are not held back', async () => {
+      const config = providerConfig({ askQuestionsPerDay: 2, automationRunsPerDay: 3, callsPerHour: 100 });
+      const rows = [row(ana, { runs: 2 }), row(auto, { runs: 2 }), row(auto, { model: 'fast', runs: 1 })];
+      ledger(...rows);
+      await expect(start(config, ana)).rejects.toMatchObject({ code: 'DAILY_LIMIT', message: expect.stringContaining('your 2 questions') });
+      ledger(...rows);
+      await expect(start(config, auto)).rejects.toMatchObject({ code: 'DAILY_LIMIT', message: expect.stringContaining('its 3 AI steps') });
+      ledger(...rows);
+      expect(await start(config, { source: 'ask', id: 'u2' })).toBe('ran');
+      // Yesterday's don't count, and a started run is counted once, at its start.
+      ledger(row(ana, { runs: 2, day: new Date(usage.dayOf().getTime() - 86400000) }));
+      mockPrisma.aiUsage.upsert.mockClear();
+      expect(await start(config, ana)).toBe('ran');
+      expect(mockPrisma.aiUsage.upsert.mock.calls).toEqual([[expect.objectContaining({
+        create: expect.objectContaining({ source: 'ask', sourceId: 'u1', runs: 1 }), update: { runs: { increment: 1 } },
+      })]]);
+      // Later calls of the same run are not new runs.
+      ledger(...rows);
+      await usage.admit(config, ana);
+    });
+
+    test('questions stop at their part of a budget; automations go on to all of it', async () => {
+      const config = providerConfig({ dailyTokenBudget: 1000, automationShare: 30 });
+      ledger(row(ana, { inputTokens: 700 }));
+      await expect(start(config, { source: 'ask', id: 'u2' })).rejects.toMatchObject({ code: 'BUDGET', message: expect.stringContaining('700 of 700') });
+      ledger(row(ana, { inputTokens: 700 }));
+      expect(await start(config, auto)).toBe('ran');
+      // What automations used doesn't count against the questions' part.
+      ledger(row(auto, { inputTokens: 900 }));
+      expect(await start(config, ana)).toBe('ran');
+    });
+
+    test('questions stop at their part of the hourly cap', async () => {
+      const config = providerConfig({ callsPerHour: 4, automationShare: 50 });
+      await start(config, ana);
+      await start(config, ana);
+      await expect(start(config, ana)).rejects.toMatchObject({ code: 'RATE_CAP', message: expect.stringContaining('kept for automations') });
+      expect(await start(config, auto)).toBe('ran');
+    });
+
+    test('the biggest spenders by name; the Test button is one line', async () => {
+      ledger(
+        row(ana, { runs: 1, inputTokens: 10 }), row(auto, { runs: 2, inputTokens: 500, outputTokens: 50 }), row({ source: 'automation', id: 'gone' }, { runs: 1, inputTokens: 5 }),
+        row({ source: 'test', id: 'u1' }, { inputTokens: 1 }), row({ source: 'test', id: 'u2' }, { inputTokens: 1 }),
+      );
+      const { spenders, moreSpenders } = await usage.spenders();
+      expect(moreSpenders).toBe(0);
+      expect(spenders.map((s) => [s.source, s.name, s.runs, s.tokens])).toEqual([
+        ['automation', 'Triage', 2, 550], ['ask', 'ana@example.com', 1, 10], ['automation', null, 1, 5], ['test', null, 0, 2],
+      ]);
+    });
   });
 
   describe('while one step runs and another waits', () => {
@@ -477,7 +538,7 @@ describe('engine: AI Analyze, step outputs and held steps', () => {
     mockBetaCreate.mockResolvedValueOnce(answerMessage({ summary: ' ' }));
     const failed = await run(automation, { device, executionId: 'e1' });
     expect(failed.results.find((r) => r.nodeId === 'ai').status).toBe('failed');
-    expect(mockPrisma.aiUsage.upsert).toHaveBeenCalledTimes(1);
+    expect(mockPrisma.aiUsage.upsert).toHaveBeenCalledTimes(2); // the started step, then its call
     const again = await run(automation, { device, executionId: 'e2' });
     expect(again.results.find((r) => r.nodeId === 'ai').status).toBe('held');
     expect(mockBetaCreate).toHaveBeenCalledTimes(1);

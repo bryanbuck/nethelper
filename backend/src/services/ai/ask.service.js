@@ -62,7 +62,8 @@ async function availability(user) {
   const min = config.askMinRole || 'operator';
   if (min === 'off') return { available: false, reason: 'off' };
   if ((ROLE_RANK[user.role] ?? -1) < ROLE_RANK[min]) return { available: false, reason: 'role', minRole: min };
-  return { available: true, limits: { maxQuestionChars: AI_ASK.MAX_QUESTION_CHARS, maxHistory: AI_ASK.MAX_HISTORY } };
+  const questionsLeft = await require('./usage').questionsLeft(config, user.id);
+  return { available: true, questionsLeft, limits: { maxQuestionChars: AI_ASK.MAX_QUESTION_CHARS, maxHistory: AI_ASK.MAX_HISTORY } };
 }
 
 const REASONS = {
@@ -193,7 +194,8 @@ async function execute(entry, user, history, device) {
   const limits = { maxTurns: AI_ASK.TURNS, maxRunTokens: AI_ASK.RUN_TOKENS, timeoutMinutes: AI_ASK.TIMEOUT_MINUTES };
   const provider = await aiConfig.current();
   const stop = stopFor(entry, Date.now() + limits.timeoutMinutes * 60 * 1000);
-  const inv = investigate.newInvestigation({ provider, model: provider?.model, limits, stop });
+  const who = { source: 'ask', id: user.id };
+  const inv = investigate.newInvestigation({ provider, model: provider?.model, limits, stop, who });
   const done = (patch) => {
     Object.assign(entry, patch, { endedAt: new Date() });
     running.delete(user.id);
@@ -234,7 +236,7 @@ async function execute(entry, user, history, device) {
         changes: { via: 'ask', ok: true, questionChars: entry.question.length, history: earlier.length, ...ai },
       });
       done({ status: 'done', answer: { text: answer, confidence }, ai: { model: ai.model, inputTokens: ai.inputTokens, outputTokens: ai.outputTokens, calls: ai.calls, turns: ai.turns, ms: ai.ms, stoppedBy: ai.stoppedBy, ...(ai.pseudonymized ? { pseudonymized: ai.pseudonymized } : {}) } });
-    }, { signal: stop.signal, abort: stop.abort });
+    }, { who, signal: stop.signal, abort: stop.abort });
   } catch (error) {
     const cancelled = error.code === 'CANCELLED' && !stop.state.timedOut;
     await audit.record({
@@ -267,6 +269,7 @@ async function start(user, { question, history, deviceId } = {}) {
   if (text.length > AI_ASK.MAX_QUESTION_CHARS) throw new AskError(400, `The question is longer than ${AI_ASK.MAX_QUESTION_CHARS} characters`);
   const earlier = historyOf(history);
   if (running.has(user.id)) throw new AskError(409, 'Your previous question is still being answered');
+  if (allowed.questionsLeft === 0) throw new AskError(429, 'You have asked all your questions for today; it starts over at midnight UTC', 'daily-limit');
 
   let device = null;
   if (deviceId) {
@@ -289,7 +292,7 @@ async function start(user, { question, history, deviceId } = {}) {
       running.delete(user.id);
     });
   });
-  return view(entry);
+  return { ...view(entry), questionsLeft: allowed.questionsLeft === null ? null : allowed.questionsLeft - 1 };
 }
 
 /** The user's own ask (another user's is "not found"). */

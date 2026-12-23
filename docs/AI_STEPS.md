@@ -20,7 +20,7 @@ This is separate from [MCP](MCP.md). There, an assistant you run brings its own 
 
 | Setting | What it does |
 |---|---|
-| **Let automation AI steps call the model** | The kill switch. Off: every AI step fails at once with the reason, and nothing is sent. |
+| **Let NetHelper call the model** | The kill switch. Off: every AI step fails at once with the reason, and nothing is sent. |
 | **Provider** | **Anthropic** (Claude, through Anthropic's API; data leaves your network). Or an **OpenAI-compatible endpoint**: Ollama, vLLM or any server with `/chat/completions` on your own network. The model must support JSON schema output (`response_format`). |
 | **Endpoint URL** | OpenAI-compatible only, up to and including `/v1`, e.g. `http://ollama:11434/v1`. |
 | **API key** | Stored encrypted and shown as `***`. It is reused only for the same provider and endpoint: if you change either, type the key again. |
@@ -29,8 +29,9 @@ This is separate from [MCP](MCP.md). There, an assistant you run brings its own 
 | **What the model may read** | The same data classes and device-group scope as an API token. A step's section that needs a class not allowed here is left out, and the run says so. `config` (config diffs, secrets removed) also needs the automation's owner to be an operator or admin. |
 | **Hide addresses and usernames from the model** | On by default. MAC and IP addresses anywhere in what is sent, and usernames, client hostnames and port owners, go to the model as tokens (`MAC#1`, `IP#2`, `USER#1`, `HOST#1`; the same value is the same token throughout a run). A tool argument the model writes with a token is given the real value, and the answer gets the real values back before anything stores or shows it. The run line says how many were hidden. Not hidden: device names (watched devices and LLDP neighbors too), port labels, and names typed into free text (a port note, an alarm summary, your question). And in free text a version number shaped like an IPv4 address becomes a token too. Recommended for a cloud model; with a model on your own network you can turn it off. |
 | **Limits** | Output tokens per call, context per call (characters; data past it is cut), call timeout, calls at once, calls per hour, and daily and monthly token budgets (500,000 a day and 5,000,000 a month to start with; **No limit** turns one off). |
+| **Fair shares** | Questions a day per person (20), AI steps a day per automation (50; a run over 30 devices is 30 steps), and the percentage of the budgets and hourly calls kept for automations (30), which the Ask panel can't use. |
 
-**Test** makes one small call with the settings in the card, saved or not. **Usage** shows tokens today and this month against the budgets, calls in the last hour, and the last failure.
+**Test** makes one small call with the settings in the card, saved or not. **Usage** shows tokens today and this month against the budgets, calls in the last hour, which automations and people spent the most this month, and the last failure.
 
 ## Add an AI Analyze step
 
@@ -120,7 +121,7 @@ Type a question, for example "Why did core-sw-1 go offline last night?" or "Wher
 - It changes nothing, and it can be wrong. The answer names what it could not check.
 - With **Only devices in these groups** set in Settings → AI, the name of a device you are looking at outside those groups is not sent. An automation run keeps its device's and alert's name back the same way, unless a placeholder in the step's prompt (such as `{{device.name}}`) puts it there.
 - Follow-up questions send the earlier questions and answers along (text only, the last 6). With **Hide addresses and usernames from the model** on, only those from the last hour and since NetHelper last started are sent, because the names in older answers could no longer be hidden. **Start over** clears them. The conversation is kept only in your browser tab. The server keeps an answer for an hour so the panel can fetch it if the live connection dropped.
-- One question at a time per person. Each question counts against the same budgets, hourly cap and concurrency as the automation steps.
+- One question at a time per person. Each question counts against the same budgets, hourly cap and concurrency as the automation steps, minus the part kept for automations, and each person has a number of questions a day.
 - The audit log has every tool call as you (`ai.tool-call`, `via: ask`) and one `ai.llm-call` row per question with its tokens. The question's text is not stored, only its length.
 
 > **Status:** on `feat/ai-analyze` (ROADMAP item 25, phase 4c). Not tried with a real model or in a browser yet.
@@ -131,8 +132,11 @@ Every model call passes, in order (an AI Investigate step checks again before ea
 
 1. the kill switch,
 2. the daily and monthly token budgets, counted per UTC day from what the provider reported (input and output together),
-3. calls per hour,
-4. AI steps at once (the rest wait their turn; an investigation holds its place until it finishes). The switch and the budgets are checked again when a waiting step's turn comes.
+3. the day's limit for this person (questions) or automation (AI steps), checked once at the start,
+4. calls per hour,
+5. AI steps at once (the rest wait their turn; an investigation holds its place until it finishes). The switch and the budgets are checked again when a waiting step's turn comes.
+
+For the Ask panel, the budgets and calls per hour end earlier, at the part not kept for automations. So a busy day of questions can't stop the automations, while automations may use everything. Days are UTC. The daily limits count started steps and questions, failed ones too.
 
 Turning AI off also stops what is running or waiting: the step or question fails with the reason.
 

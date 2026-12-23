@@ -71,6 +71,9 @@ const AI_DEFAULTS = {
   // Off only when an admin picks "no limit" (null).
   dailyTokenBudget: 500000,
   monthlyTokenBudget: 5000000,
+  askQuestionsPerDay: 20,
+  automationRunsPerDay: 50,
+  automationShare: 30,
   dataClasses: ['inventory', 'network'],
   askMinRole: 'operator',
   pseudonymize: true,
@@ -88,6 +91,9 @@ const AI_LIMITS = {
   callsPerHour: [1, 1000],
   dailyTokenBudget: [1000, 1000000000],
   monthlyTokenBudget: [1000, 1000000000],
+  askQuestionsPerDay: [1, 1000],
+  automationRunsPerDay: [1, 10000],
+  automationShare: [0, 90],
 };
 
 // What an AI Analyze step can put in front of the model, each read through a

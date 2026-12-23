@@ -8,14 +8,18 @@
  *                 `AiUsage` ledger, so they survive a restart. Checked before
  *                 a call: one call can overshoot by at most its own size.
  *   hourly cap    `callsPerHour` model calls in any 60 minutes (in memory)
+ *   fair shares   the spender (`who`): questions per person a day, AI steps
+ *                 per automation a day, and the Ask panel stays out of the
+ *                 `automationShare` percent of the budgets and hourly cap
+ *                 kept for automations
  *   concurrency   at most `concurrency` calls at once; the rest wait, and
  *                 the switch and budgets are checked again when one's turn
  *                 comes
  *
  * Turning AI off also aborts what is running (`configChanged()`).
  *
- * and `record()` adds what a call spent to the ledger (one row per UTC day
- * and model). Cooldowns (per automation, step and device) keep a flapping
+ * and `record()` adds what a call spent to the ledger (one row per UTC day,
+ * model and spender). Cooldowns (per automation, step and device) keep a flapping
  * trigger from paying for the same analysis again and again; one that failed
  * after spending tokens cools down too (`cooldownAfterFailure()`).
  *
@@ -36,7 +40,7 @@ const HOUR_MS = 60 * 60 * 1000;
 const PROVIDER_ALERT_CODES = new Set(['AUTH', 'UNAVAILABLE', 'TIMEOUT']);
 
 class AiLimitError extends Error {
-  /** code: DISABLED | NOT_CONFIGURED | CHANGED | BUDGET | RATE_CAP | CANCELLED */
+  /** code: DISABLED | NOT_CONFIGURED | CHANGED | BUDGET | RATE_CAP | DAILY_LIMIT | CANCELLED */
   constructor(code, message) {
     super(message);
     this.code = code;
@@ -44,7 +48,7 @@ class AiLimitError extends Error {
 }
 
 const state = {
-  calls: [], // start times of calls in the last hour
+  calls: [], // { at, source } of calls in the last hour
   inFlight: 0,
   waiters: [], // { resolve, reject }
   held: new Set(), // { abort, stopped } of every step past admit(), waiting or running
@@ -63,10 +67,18 @@ function monthStart(date = new Date()) {
   return new Date(Date.UTC(date.getUTCFullYear(), date.getUTCMonth(), 1));
 }
 
+/** The ledger's rows of this month (UTC). */
+const monthRows = (now = new Date()) => getPrisma().aiUsage.findMany({ where: { day: { gte: monthStart(now) } } });
+
+const isToday = (row, now = new Date()) => new Date(row.day).getTime() === dayOf(now).getTime();
+const isBy = (row, { source, id }) => row.source === source && row.sourceId === String(id ?? '');
+const tokensOf = (rows) => rows.reduce((n, r) => n + r.inputTokens + r.outputTokens, 0);
+
+/** AI steps or questions `who` started today. */
+const runsToday = (rows, who) => rows.filter((r) => isToday(r) && isBy(r, who)).reduce((n, r) => n + (r.runs || 0), 0);
+
 /** Tokens and calls today and this month (UTC), all models together. */
-async function totals(now = new Date()) {
-  const rows = await getPrisma().aiUsage.findMany({ where: { day: { gte: monthStart(now) } } });
-  const today = dayOf(now).getTime();
+function totals(rows, now = new Date()) {
   const sum = (list) => list.reduce((acc, r) => ({
     calls: acc.calls + r.calls,
     failures: acc.failures + r.failures,
@@ -75,9 +87,9 @@ async function totals(now = new Date()) {
     tokens: acc.tokens + r.inputTokens + r.outputTokens,
   }), { calls: 0, failures: 0, inputTokens: 0, outputTokens: 0, tokens: 0 });
   return {
-    today: sum(rows.filter((r) => new Date(r.day).getTime() === today)),
+    today: sum(rows.filter((r) => isToday(r, now))),
     month: sum(rows),
-    byModel: Object.values(rows.reduce((acc, r) => {
+    byModel: Object.values(rows.filter((r) => r.calls).reduce((acc, r) => {
       const m = acc[r.model] || { model: r.model, calls: 0, tokens: 0 };
       m.calls += r.calls;
       m.tokens += r.inputTokens + r.outputTokens;
@@ -88,13 +100,12 @@ async function totals(now = new Date()) {
 }
 
 function pruneCalls(now = Date.now()) {
-  while (state.calls.length && state.calls[0] <= now - HOUR_MS) state.calls.shift();
+  while (state.calls.length && state.calls[0].at <= now - HOUR_MS) state.calls.shift();
 }
 
 /** Keep the budget alerts in step with what is spent. Returns the periods as [period, budget, used]. */
-async function budgetState(config) {
-  if (!config.dailyTokenBudget && !config.monthlyTokenBudget) return [];
-  const { today, month } = await totals();
+function budgetState(config, rows) {
+  const { today, month } = totals(rows);
   const periods = [
     ['daily', config.dailyTokenBudget, today.tokens],
     ['monthly', config.monthlyTokenBudget, month.tokens],
@@ -123,9 +134,37 @@ async function budgetState(config) {
   return periods;
 }
 
-async function checkBudgets(config) {
-  const spent = (await budgetState(config)).find(([, budget, used]) => used >= budget);
+/** The part of a limit the Ask panel may use: what isn't kept for automations. */
+const askPart = (limit, config) => Math.max(1, Math.floor((limit * (100 - (config.automationShare || 0))) / 100));
+
+function checkBudgets(config, rows, who) {
+  const periods = budgetState(config, rows);
+  const spent = periods.find(([, budget, used]) => used >= budget);
   if (spent) throw new AiLimitError('BUDGET', `The AI ${spent[0]} token budget is spent (${spent[2]} of ${spent[1]})`);
+  if (who?.source !== 'ask' || !config.automationShare) return;
+  const asked = rows.filter((r) => r.source === 'ask');
+  for (const [period, budget] of periods) {
+    const used = tokensOf(period === 'daily' ? asked.filter((r) => isToday(r)) : asked);
+    const part = askPart(budget, config);
+    if (used >= part) throw new AiLimitError('BUDGET', `Questions have used their part of the AI ${period} token budget (${used} of ${part}); the rest is kept for automations (Settings → AI)`);
+  }
+}
+
+const dailyLimit = (config, who) => ({ ask: config.askQuestionsPerDay, automation: config.automationRunsPerDay }[who?.source] || null);
+
+/** One person's questions, or one automation's AI steps, a day. */
+function checkDailyLimit(config, rows, who) {
+  const limit = dailyLimit(config, who);
+  if (!limit || runsToday(rows, who) < limit) return;
+  throw new AiLimitError('DAILY_LIMIT', who.source === 'ask'
+    ? `You have asked your ${limit} questions for today; it starts over at midnight UTC (Settings → AI)`
+    : `This automation has run its ${limit} AI steps for today; it starts over at midnight UTC (Settings → AI)`);
+}
+
+/** Questions this person may still ask today, or null without a limit. */
+async function questionsLeft(config, userId) {
+  if (!config?.askQuestionsPerDay) return null;
+  return Math.max(0, config.askQuestionsPerDay - runsToday(await monthRows(), { source: 'ask', id: userId }));
 }
 
 /** Take a slot, or wait for one. Resolves to whether it had to wait. */
@@ -163,14 +202,14 @@ function checkSwitch(config) {
 }
 
 /** After waiting for a slot: the settings as they are now, if they still allow the call. */
-async function readmit(config) {
+async function readmit(config, who) {
   const now = await require('./ai-config.service').current();
   checkSwitch(now);
   // The step already picked its model from the old settings.
   if (['provider', 'baseUrl', 'model', 'fastModel'].some((k) => (now[k] ?? null) !== (config[k] ?? null))) {
     throw new AiLimitError('CHANGED', 'The AI provider or model was changed (Settings → AI) while this waited its turn');
   }
-  await checkBudgets(now);
+  checkBudgets(now, await monthRows(), who);
   return now;
 }
 
@@ -180,14 +219,22 @@ async function readmit(config) {
  * Investigate) admits each further one with the settings as they are now,
  * so turning AI off or a spent budget stops it between calls.
  */
-async function admit(config) {
+async function admit(config, who, { first = false } = {}) {
   checkSwitch(config);
-  await checkBudgets(config);
+  const rows = await monthRows();
+  checkBudgets(config, rows, who);
+  if (first) checkDailyLimit(config, rows, who);
   pruneCalls();
   if (state.calls.length >= config.callsPerHour) {
     throw new AiLimitError('RATE_CAP', `The AI call cap is reached (${config.callsPerHour} an hour, Settings → AI)`);
   }
-  state.calls.push(Date.now()); // counted from the start, so waiting calls count too
+  if (who?.source === 'ask' && config.automationShare) {
+    const part = askPart(config.callsPerHour, config);
+    if (state.calls.filter((c) => c.source === 'ask').length >= part) {
+      throw new AiLimitError('RATE_CAP', `Questions have used their part of the AI call cap (${part} an hour); the rest is kept for automations (Settings → AI)`);
+    }
+  }
+  state.calls.push({ at: Date.now(), source: who?.source || 'other' }); // counted from the start, so waiting calls count too
 }
 
 /**
@@ -197,17 +244,19 @@ async function admit(config) {
  * when a limit refuses it.
  * @param {Object} config  the provider config in the clear (ai-config.service current())
  * @param {(config) => Promise} fn
- * @param {{ signal?: AbortSignal, abort?: () => void }} options  `signal` is
+ * @param {{ who: { source, id }, model?: string, signal?: AbortSignal, abort?: () => void }} options
+ *   `who` spends it: source 'automation' or 'ask', and that id. `signal` is
  *   the step's own; `abort` fires it, when AI is turned off meanwhile
  */
-async function gate(config, fn, { signal, abort } = {}) {
-  await admit(config);
+async function gate(config, fn, { who, model, signal, abort } = {}) {
+  await admit(config, who, { first: true });
+  await addToLedger(model || config.model, who, { runs: 1 });
   const held = { abort, stopped: false };
   state.held.add(held);
   try {
     const waited = await acquire(config.concurrency, signal);
     try {
-      return await fn(waited ? await readmit(config) : config);
+      return await fn(waited ? await readmit(config, who) : config);
     } finally {
       release();
     }
@@ -219,28 +268,32 @@ async function gate(config, fn, { signal, abort } = {}) {
   }
 }
 
-/** Add one call to the ledger and keep the provider alert in step. Never throws. */
-async function record({ model, usage, ok, error }) {
-  const inputTokens = usage?.inputTokens || 0;
-  const outputTokens = usage?.outputTokens || 0;
+/** Add to the ledger row of today, `model` and `who`. Never throws. */
+async function addToLedger(model, who, counts) {
+  const key = { day: dayOf(), model: model || 'unknown', source: who?.source || 'other', sourceId: String(who?.id ?? '') };
   try {
-    const day = dayOf();
     await getPrisma().aiUsage.upsert({
-      where: { day_model: { day, model: model || 'unknown' } },
-      create: { day, model: model || 'unknown', calls: 1, failures: ok ? 0 : 1, inputTokens, outputTokens },
-      update: {
-        calls: { increment: 1 },
-        failures: { increment: ok ? 0 : 1 },
-        inputTokens: { increment: inputTokens },
-        outputTokens: { increment: outputTokens },
-      },
+      where: { day_model_source_sourceId: key },
+      create: { ...key, ...counts },
+      update: Object.fromEntries(Object.entries(counts).map(([k, n]) => [k, { increment: n }])),
     });
-    if (inputTokens + outputTokens > 0) {
-      const config = await require('./ai-config.service').current();
-      if (config) await budgetState(config);
-    }
   } catch (err) {
     logger.error('AI usage not recorded', { error: err.message });
+  }
+}
+
+/** Add one call to the ledger and keep the provider alert in step. Never throws. */
+async function record({ model, usage, ok, error, who }) {
+  const inputTokens = usage?.inputTokens || 0;
+  const outputTokens = usage?.outputTokens || 0;
+  await addToLedger(model, who, { calls: 1, failures: ok ? 0 : 1, inputTokens, outputTokens });
+  if (inputTokens + outputTokens > 0) {
+    try {
+      const config = await require('./ai-config.service').current();
+      if (config) budgetState(config, await monthRows());
+    } catch (err) {
+      logger.warn('AI budget alerts not updated', { error: err.message });
+    }
   }
   if (ok) {
     state.lastSuccessAt = new Date();
@@ -310,10 +363,41 @@ function configChanged({ enabled = true } = {}) {
   state.lastError = null;
 }
 
+const TOP_SPENDERS = 10;
+
+/** This month's biggest spenders, by name, for Settings → AI. */
+async function spenders() {
+  const by = new Map();
+  for (const row of await monthRows()) {
+    // One line for the Test button, whoever pressed it.
+    const id = row.source === 'test' ? '' : row.sourceId;
+    const key = `${row.source}:${id}`;
+    const entry = by.get(key) || { source: row.source, id, runs: 0, calls: 0, tokens: 0, runsToday: 0, tokensToday: 0 };
+    const tokens = row.inputTokens + row.outputTokens;
+    entry.runs += row.runs || 0;
+    entry.calls += row.calls;
+    entry.tokens += tokens;
+    if (isToday(row)) {
+      entry.runsToday += row.runs || 0;
+      entry.tokensToday += tokens;
+    }
+    by.set(key, entry);
+  }
+  const all = [...by.values()].filter((s) => s.tokens || s.runs).sort((a, b) => b.tokens - a.tokens || b.runs - a.runs);
+  const top = all.slice(0, TOP_SPENDERS);
+  const ids = (source) => top.filter((s) => s.source === source).map((s) => s.id);
+  const [automations, users] = await Promise.all([
+    getPrisma().automation.findMany({ where: { id: { in: ids('automation') } }, select: { id: true, name: true } }),
+    getPrisma().user.findMany({ where: { id: { in: ids('ask') } }, select: { id: true, name: true, email: true } }),
+  ]);
+  const names = new Map([...automations.map((a) => [a.id, a.name]), ...users.map((u) => [u.id, u.name || u.email])]);
+  return { spenders: top.map((s) => ({ ...s, name: names.get(s.id) || null })), moreSpenders: all.length - top.length };
+}
+
 /** For Settings → AI and System Status. */
 async function stats(config) {
   pruneCalls();
-  const sums = await totals();
+  const sums = totals(await monthRows());
   return {
     enabled: Boolean(config?.enabled),
     provider: config?.provider || null,
@@ -347,6 +431,8 @@ module.exports = {
   admit,
   record,
   totals,
+  questionsLeft,
+  spenders,
   stats,
   cooldownKey,
   cooldownUntil,
