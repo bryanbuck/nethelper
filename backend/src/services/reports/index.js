@@ -11,7 +11,9 @@ const reportConfig = require('./report-config.service');
 const monthly = require('./monthly-summary');
 const statusDays = require('./status-days');
 
-const REPORTS = [require('./summary.report'), require('./availability.report'), require('./inventory.report'), require('./config-protection.report')];
+const REPORTS = [
+  require('./summary.report'), require('./availability.report'), require('./problems.report'), require('./inventory.report'), require('./config-protection.report'),
+];
 const CACHE_MS = 60 * 1000;
 const CACHE_MAX = 50;
 

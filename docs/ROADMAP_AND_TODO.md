@@ -250,4 +250,5 @@ Decided 2026-12-22: useful rollups from data NetHelper already has, because the 
 - **Phase 2** (built 2026-12-22): a print layout (Letter and A4) to print or save as PDF from the browser; saved monthly summaries (the last 13), compared side by side. ⏳ Look at a print from a current Chrome, Edge and Firefox (page numbers need Chrome or Edge 131; waiting list).
 - **Earlier days filled in** (built 2026-12-22): at the first start, up to `DEVICE_EVENT_RETENTION_DAYS` (30) of availability from the logged status changes, marked as estimated.
 - **Offline throughout** (built 2026-12-22): devices not online at all in the period are listed apart and left out of the availability figures.
-- ⏳ Phase 3, only to consider: an emailed PDF, port capacity, a report of recurring problems.
+- **Problems** (built 2026-12-23): a fifth report, the devices and sites with the most problems, what is still open, how long problems take to acknowledge and resolve, and the clouds' own alarms.
+- ⏳ Phase 3, only to consider, after 0.9.3: an emailed PDF; switch port capacity (used and free ports), which needs full port lists: the clouds mostly give NetHelper the ports with something connected, so first check whether Central, Mist and Meraki can list the rest.

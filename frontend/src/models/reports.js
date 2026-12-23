@@ -17,6 +17,7 @@ export const NO_VALUE = '—'
 export const REPORT_ICONS = {
   summary: 'mdi-file-chart-outline',
   availability: 'mdi-chart-timeline-variant',
+  problems: 'mdi-alert-circle-outline',
   inventory: 'mdi-format-list-numbered',
   'config-protection': 'mdi-shield-check-outline'
 }

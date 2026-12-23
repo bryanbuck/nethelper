@@ -5,6 +5,7 @@ All notable changes to NetHelper. Versions follow [Semantic Versioning](https://
 ## [Unreleased]
 
 ### Added
+- **A Problems report.** What keeps going wrong: the devices and sites with the most problems, what is open and for how long, how long problems usually take to acknowledge and resolve, and the alarms each cloud raised. An outage seen both by ping and by the device's cloud counts once.
 - **The Internet and other clouds on the Network Map.** The map now shows where the network leads: an Internet cloud above the gateways, with a line for each WAN uplink Aruba Central reports (up, down, LTE), and a dashed line where NetHelper only worked it out, from a default route (read from AOS-CX switches and Juniper Mist). A default gateway that isn't in the inventory, such as a firewall that sends no LLDP, gets a box of its own between the cloud and the devices that route to it, with the switch port it is on when NetHelper knows it. When nothing shows that a route reaches the Internet, the line ends at "Unknown network" instead. A device's panel lists its way out: its WAN uplinks, its default route and which device that is, and the public address Mist sees it from.
 - **Draw your own clouds.** For what no device reports, such as an ISP, an MPLS network or a partner: **View → Add a cloud**, or the same button on a device. It replaces the worked-out line of the devices it connects to. Admins and operators can draw them; everyone sees them.
 - **View → Internet and other clouds** turns them off. Trace path, VLAN overlays and link counts never go through a cloud.

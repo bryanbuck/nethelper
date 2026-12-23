@@ -30,7 +30,7 @@ const call = (method, path, role = 'viewer') => request(app)[method](`/api/v1${p
 
 test('every role lists the reports and reads one', async () => {
   const list = await call('get', '/reports');
-  expect(list.body.data.reports.map((r) => r.id)).toEqual(['summary', 'availability', 'inventory', 'config-protection']);
+  expect(list.body.data.reports.map((r) => r.id)).toEqual(['summary', 'availability', 'problems', 'inventory', 'config-protection']);
   expect(list.body.data.savedMonths).toEqual([]);
   const one = await call('get', '/reports/inventory?period=7d');
   expect(one.status).toBe(200);
