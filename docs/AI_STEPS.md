@@ -28,7 +28,7 @@ This is separate from [MCP](MCP.md). There, an assistant you run brings its own 
 | **Effort** | Claude only: how hard the model thinks. Higher costs more tokens. Default `medium`. |
 | **What the model may read** | The same data classes and device-group scope as an API token. A step's section that needs a class not allowed here is left out, and the run says so. `config` (config diffs, secrets removed) also needs the automation's owner to be an operator or admin. |
 | **Hide addresses and usernames from the model** | On by default. MAC and IP addresses anywhere in what is sent, and usernames, client hostnames and port owners, go to the model as tokens (`MAC#1`, `IP#2`, `USER#1`, `HOST#1`; the same value is the same token throughout a run). A tool argument the model writes with a token is given the real value, and the answer gets the real values back before anything stores or shows it. The run line says how many were hidden. Not hidden: device names (watched devices and LLDP neighbors too), port labels, and names typed into free text (a port note, an alarm summary, your question). And in free text a version number shaped like an IPv4 address becomes a token too. Recommended for a cloud model; with a model on your own network you can turn it off. |
-| **Limits** | Output tokens per call, context per call (characters; data past it is cut), call timeout, calls at once, calls per hour, and daily and monthly token budgets (blank = no limit). |
+| **Limits** | Output tokens per call, context per call (characters; data past it is cut), call timeout, calls at once, calls per hour, and daily and monthly token budgets (500,000 a day and 5,000,000 a month to start with; **No limit** turns one off). |
 
 **Test** makes one small call with the settings in the card, saved or not. **Usage** shows tokens today and this month against the budgets, calls in the last hour, and the last failure.
 
@@ -132,9 +132,15 @@ Every model call passes, in order (an AI Investigate step checks again before ea
 1. the kill switch,
 2. the daily and monthly token budgets, counted per UTC day from what the provider reported (input and output together),
 3. calls per hour,
-4. AI steps at once (the rest wait their turn; an investigation holds its place until it finishes).
+4. AI steps at once (the rest wait their turn; an investigation holds its place until it finishes). The switch and the budgets are checked again when a waiting step's turn comes.
 
-A budget is checked before each call, so one call can go past it by its own size. A spent budget raises the **AI token budget spent** alert. A refused key, an unreachable provider or a timeout raises **AI provider call failed**. Both clear on their own (Settings → Alerts can turn them off).
+Turning AI off also stops what is running or waiting: the step or question fails with the reason.
+
+A call that times out or is stopped is not repeated, since the provider may bill it anyway, and an estimate of its tokens counts against the budgets. NetHelper tries again (twice at most, within the call timeout) only when Anthropic answers that it is busy or failing. A step that fails after spending tokens starts its cooldown like one that worked.
+
+A budget is checked before each call, so one call can go past it by its own size. At 80% of a budget the **AI token budget nearly spent** alert is raised, and at 100% **AI token budget spent**. A refused key, an unreachable provider or a timeout raises **AI provider call failed**. These clear on their own (Settings → Alerts can turn them off).
+
+These limits live in NetHelper. For Claude, also set a spend limit in the Claude Console, on a workspace of its own for NetHelper's key.
 
 ## What is kept, and where
 

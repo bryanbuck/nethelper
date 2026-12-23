@@ -27,7 +27,8 @@
             class="mb-2"
           />
           <p class="text-caption text-medium-emphasis mb-4">
-            Off stops every AI step at once: they fail with the reason instead of calling the model.
+            Off stops all AI at once, the Ask panel and calls already running included. Steps fail with the reason instead of
+            calling the model.
           </p>
 
           <v-select
@@ -186,6 +187,32 @@
               class="ai-narrow mb-2"
             />
           </div>
+          <div class="d-flex flex-wrap ga-2">
+            <div v-for="budget in budgetFields" :key="budget.key" class="ai-wide">
+              <v-text-field
+                v-model="form[budget.key]"
+                :label="budget.label"
+                type="number"
+                variant="outlined"
+                :disabled="form[budget.off]"
+                :placeholder="form[budget.off] ? 'No limit' : ''"
+                :persistent-placeholder="form[budget.off]"
+                :rules="form[budget.off] ? [] : [rules.range(budget.key)]"
+                hint="Input and output together, reset at midnight UTC"
+                persistent-hint
+              />
+              <v-checkbox
+                v-model="form[budget.off]"
+                :label="budget.offLabel"
+                density="compact"
+                hide-details
+                @update:model-value="(off) => onNoLimit(budget.key, off)"
+              />
+            </div>
+          </div>
+          <v-alert v-if="form.noDailyLimit && form.noMonthlyLimit" type="warning" variant="tonal" density="compact" class="mt-2">
+            Without a token budget, only the calls per hour hold spending back.
+          </v-alert>
         </v-form>
 
         <v-alert
@@ -246,8 +273,8 @@
           Last failure {{ timeAgo(usage.lastError.at) }}: {{ usage.lastError.message }}
         </v-alert>
         <p class="text-caption text-medium-emphasis mt-3 mb-0">
-          Tokens are what the provider reported (input and output together). A budget is checked before each call,
-          so one call can go past it by its own size.
+          Tokens are what the provider reported (input and output together), or an estimate for a call that timed out or
+          was stopped. A budget is checked before each call, so one call can go past it by its own size.
         </p>
       </v-card-text>
     </v-card>
@@ -305,9 +332,11 @@ const numberFields = [
   { key: 'maxContextChars', label: 'Context per call (characters)', hint: 'Data past this is cut' },
   { key: 'timeoutSeconds', label: 'Call timeout (seconds)' },
   { key: 'concurrency', label: 'Calls at once' },
-  { key: 'callsPerHour', label: 'Calls per hour' },
-  { key: 'dailyTokenBudget', label: 'Daily token budget', hint: 'Blank: no limit', optional: true },
-  { key: 'monthlyTokenBudget', label: 'Monthly token budget', hint: 'Blank: no limit', optional: true }
+  { key: 'callsPerHour', label: 'Calls per hour' }
+]
+const budgetFields = [
+  { key: 'dailyTokenBudget', label: 'Daily token budget', off: 'noDailyLimit', offLabel: 'No daily limit' },
+  { key: 'monthlyTokenBudget', label: 'Monthly token budget', off: 'noMonthlyLimit', offLabel: 'No monthly limit' }
 ]
 
 const rules = {
@@ -354,8 +383,10 @@ function toForm(c, d) {
     timeoutSeconds: source.timeoutSeconds,
     concurrency: source.concurrency,
     callsPerHour: source.callsPerHour,
-    dailyTokenBudget: c?.dailyTokenBudget ?? '',
-    monthlyTokenBudget: c?.monthlyTokenBudget ?? '',
+    dailyTokenBudget: source.dailyTokenBudget ?? '',
+    monthlyTokenBudget: source.monthlyTokenBudget ?? '',
+    noDailyLimit: Boolean(c) && c.dailyTokenBudget == null,
+    noMonthlyLimit: Boolean(c) && c.monthlyTokenBudget == null,
     dataClasses: [...(source.dataClasses || ['inventory', 'network'])],
     scope: c?.deviceScope?.groupIds?.length ? 'groups' : 'all',
     groupIds: [...(c?.deviceScope?.groupIds || [])],
@@ -380,8 +411,8 @@ function payload() {
     timeoutSeconds: num(f.timeoutSeconds),
     concurrency: num(f.concurrency),
     callsPerHour: num(f.callsPerHour),
-    dailyTokenBudget: num(f.dailyTokenBudget),
-    monthlyTokenBudget: num(f.monthlyTokenBudget),
+    dailyTokenBudget: f.noDailyLimit ? null : num(f.dailyTokenBudget),
+    monthlyTokenBudget: f.noMonthlyLimit ? null : num(f.monthlyTokenBudget),
     dataClasses: f.dataClasses,
     deviceScope: f.scope === 'groups' ? { groupIds: f.groupIds } : null,
     askMinRole: f.askMinRole,
@@ -398,6 +429,10 @@ function apply(data) {
   form.value = toForm(data.config, data.defaults)
   saved.value = JSON.stringify(payload())
   loaded.value = true
+}
+
+function onNoLimit(key, off) {
+  form.value[key] = off ? '' : (defaults.value?.[key] ?? '')
 }
 
 function onProviderChange(provider) {

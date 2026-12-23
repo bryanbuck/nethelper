@@ -8,14 +8,20 @@
  *                 `AiUsage` ledger, so they survive a restart. Checked before
  *                 a call: one call can overshoot by at most its own size.
  *   hourly cap    `callsPerHour` model calls in any 60 minutes (in memory)
- *   concurrency   at most `concurrency` calls at once; the rest wait
+ *   concurrency   at most `concurrency` calls at once; the rest wait, and
+ *                 the switch and budgets are checked again when one's turn
+ *                 comes
+ *
+ * Turning AI off also aborts what is running (`configChanged()`).
  *
  * and `record()` adds what a call spent to the ledger (one row per UTC day
  * and model). Cooldowns (per automation, step and device) keep a flapping
- * trigger from paying for the same analysis again and again.
+ * trigger from paying for the same analysis again and again; one that failed
+ * after spending tokens cools down too (`cooldownAfterFailure()`).
  *
- * Alerts: `ai.budget-exhausted` (subject daily|monthly) while a budget is
- * spent, cleared by the first check under it; `ai.provider-failed` when the
+ * Alerts: `ai.budget-low` (subject daily|monthly) from 80% of a budget and
+ * `ai.budget-exhausted` once it is spent, kept in step after every call and
+ * before the next; `ai.provider-failed` when the
  * provider refuses the key or can't be reached, cleared by the next success.
  *
  * In memory (hourly window, waiters, cooldowns): single instance, like the
@@ -24,12 +30,13 @@
 
 const { getPrisma } = require('../../config/database');
 const logger = require('../../utils/logger');
+const { AI_BUDGET_WARN_AT } = require('../../constants/ai');
 
 const HOUR_MS = 60 * 60 * 1000;
 const PROVIDER_ALERT_CODES = new Set(['AUTH', 'UNAVAILABLE', 'TIMEOUT']);
 
 class AiLimitError extends Error {
-  /** code: DISABLED | NOT_CONFIGURED | BUDGET | RATE_CAP | CANCELLED */
+  /** code: DISABLED | NOT_CONFIGURED | CHANGED | BUDGET | RATE_CAP | CANCELLED */
   constructor(code, message) {
     super(message);
     this.code = code;
@@ -40,6 +47,7 @@ const state = {
   calls: [], // start times of calls in the last hour
   inFlight: 0,
   waiters: [], // { resolve, reject }
+  held: new Set(), // { abort, stopped } of every step past admit(), waiting or running
   cooldowns: new Map(), // key → until (ms)
   lastSuccessAt: null,
   lastError: null, // { at, code, message }
@@ -83,31 +91,48 @@ function pruneCalls(now = Date.now()) {
   while (state.calls.length && state.calls[0] <= now - HOUR_MS) state.calls.shift();
 }
 
-async function checkBudgets(config) {
-  if (!config.dailyTokenBudget && !config.monthlyTokenBudget) return;
+/** Keep the budget alerts in step with what is spent. Returns the periods as [period, budget, used]. */
+async function budgetState(config) {
+  if (!config.dailyTokenBudget && !config.monthlyTokenBudget) return [];
   const { today, month } = await totals();
-  const spent = [
+  const periods = [
     ['daily', config.dailyTokenBudget, today.tokens],
     ['monthly', config.monthlyTokenBudget, month.tokens],
-  ];
-  for (const [period, budget, used] of spent) {
-    if (budget && used >= budget) {
+  ].filter(([, budget]) => budget);
+  for (const [period, budget, used] of periods) {
+    const when = period === 'daily' ? 'today (UTC)' : 'this month (UTC)';
+    const spent = used >= budget;
+    const low = !spent && used >= budget * AI_BUDGET_WARN_AT;
+    if (spent) {
       alerts().raise('ai.budget-exhausted', {
         subjectKey: period,
         title: `AI ${period} token budget spent`,
-        message: `AI steps used ${used} of the ${budget} tokens allowed ${period === 'daily' ? 'today (UTC)' : 'this month (UTC)'}; they fail until the budget resets or is raised in Settings → AI.`,
+        message: `AI used ${used} of the ${budget} tokens allowed ${when}; AI steps and questions fail until the budget resets or is raised in Settings → AI.`,
         data: { period, budget, used },
       }, { bump: false });
-      throw new AiLimitError('BUDGET', `The AI ${period} token budget is spent (${used} of ${budget})`);
-    }
-    alerts().clear('ai.budget-exhausted', { subjectKey: period });
+    } else alerts().clear('ai.budget-exhausted', { subjectKey: period });
+    if (low) {
+      alerts().raise('ai.budget-low', {
+        subjectKey: period,
+        title: `AI ${period} token budget nearly spent`,
+        message: `AI used ${used} of the ${budget} tokens allowed ${when} (${Math.floor((used / budget) * 100)}%). At 100% AI steps and questions fail until the budget resets or is raised in Settings → AI.`,
+        data: { period, budget, used },
+      }, { bump: false });
+    } else alerts().clear('ai.budget-low', { subjectKey: period });
   }
+  return periods;
 }
 
+async function checkBudgets(config) {
+  const spent = (await budgetState(config)).find(([, budget, used]) => used >= budget);
+  if (spent) throw new AiLimitError('BUDGET', `The AI ${spent[0]} token budget is spent (${spent[2]} of ${spent[1]})`);
+}
+
+/** Take a slot, or wait for one. Resolves to whether it had to wait. */
 function acquire(limit, signal) {
   if (state.inFlight < limit) {
     state.inFlight += 1;
-    return Promise.resolve();
+    return Promise.resolve(false);
   }
   return new Promise((resolve, reject) => {
     const waiter = { resolve, reject, limit };
@@ -126,10 +151,27 @@ function release() {
   const next = state.waiters[0];
   if (next && state.inFlight - 1 < next.limit) {
     state.waiters.shift();
-    next.resolve(); // the slot passes to the waiter
+    next.resolve(true); // the slot passes to the waiter
     return;
   }
   state.inFlight = Math.max(0, state.inFlight - 1);
+}
+
+function checkSwitch(config) {
+  if (!config) throw new AiLimitError('NOT_CONFIGURED', 'No AI provider is set up (Settings → AI)');
+  if (!config.enabled) throw new AiLimitError('DISABLED', 'AI steps are turned off (Settings → AI)');
+}
+
+/** After waiting for a slot: the settings as they are now, if they still allow the call. */
+async function readmit(config) {
+  const now = await require('./ai-config.service').current();
+  checkSwitch(now);
+  // The step already picked its model from the old settings.
+  if (['provider', 'baseUrl', 'model', 'fastModel'].some((k) => (now[k] ?? null) !== (config[k] ?? null))) {
+    throw new AiLimitError('CHANGED', 'The AI provider or model was changed (Settings → AI) while this waited its turn');
+  }
+  await checkBudgets(now);
+  return now;
 }
 
 /**
@@ -139,8 +181,7 @@ function release() {
  * so turning AI off or a spent budget stops it between calls.
  */
 async function admit(config) {
-  if (!config) throw new AiLimitError('NOT_CONFIGURED', 'No AI provider is set up (Settings → AI)');
-  if (!config.enabled) throw new AiLimitError('DISABLED', 'AI steps are turned off (Settings → AI)');
+  checkSwitch(config);
   await checkBudgets(config);
   pruneCalls();
   if (state.calls.length >= config.callsPerHour) {
@@ -156,14 +197,25 @@ async function admit(config) {
  * when a limit refuses it.
  * @param {Object} config  the provider config in the clear (ai-config.service current())
  * @param {(config) => Promise} fn
+ * @param {{ signal?: AbortSignal, abort?: () => void }} options  `signal` is
+ *   the step's own; `abort` fires it, when AI is turned off meanwhile
  */
-async function gate(config, fn, { signal } = {}) {
+async function gate(config, fn, { signal, abort } = {}) {
   await admit(config);
-  await acquire(config.concurrency, signal);
+  const held = { abort, stopped: false };
+  state.held.add(held);
   try {
-    return await fn(config);
+    const waited = await acquire(config.concurrency, signal);
+    try {
+      return await fn(waited ? await readmit(config) : config);
+    } finally {
+      release();
+    }
+  } catch (error) {
+    if (held.stopped) throw new AiLimitError('DISABLED', 'AI was turned off (Settings → AI) while this was running');
+    throw error;
   } finally {
-    release();
+    state.held.delete(held);
   }
 }
 
@@ -183,6 +235,10 @@ async function record({ model, usage, ok, error }) {
         outputTokens: { increment: outputTokens },
       },
     });
+    if (inputTokens + outputTokens > 0) {
+      const config = await require('./ai-config.service').current();
+      if (config) await budgetState(config);
+    }
   } catch (err) {
     logger.error('AI usage not recorded', { error: err.message });
   }
@@ -225,11 +281,32 @@ function startCooldown(key, minutes, now = Date.now()) {
   }
 }
 
-/** Settings were saved or removed: drop alerts that described the old settings. */
-function configChanged() {
+/**
+ * A step failed. When its calls spent tokens it cools down like one that
+ * worked, so a flapping trigger can't pay for the same failure again and
+ * again; stopping it (a person, or AI turned off) or a call that cost nothing
+ * (a refused key, a limit) doesn't.
+ */
+function cooldownAfterFailure(key, minutes, error, tokens) {
+  if (tokens > 0 && !['CANCELLED', 'DISABLED'].includes(error?.code)) startCooldown(key, minutes);
+}
+
+/**
+ * Settings were saved or removed: drop alerts that described the old
+ * settings, and with AI now off stop what is waiting or running.
+ */
+function configChanged({ enabled = true } = {}) {
+  if (!enabled) {
+    for (const held of state.held) {
+      held.stopped = true;
+      held.abort?.();
+    }
+  }
   alerts().clear('ai.provider-failed', { subjectKey: 'provider' });
   alerts().clear('ai.budget-exhausted', { subjectKey: 'daily' });
   alerts().clear('ai.budget-exhausted', { subjectKey: 'monthly' });
+  alerts().clear('ai.budget-low', { subjectKey: 'daily' });
+  alerts().clear('ai.budget-low', { subjectKey: 'monthly' });
   state.lastError = null;
 }
 
@@ -259,6 +336,7 @@ function reset() {
   state.calls = [];
   state.inFlight = 0;
   state.waiters = [];
+  state.held.clear();
   state.cooldowns.clear();
   state.lastSuccessAt = null;
   state.lastError = null;
@@ -273,6 +351,7 @@ module.exports = {
   cooldownKey,
   cooldownUntil,
   startCooldown,
+  cooldownAfterFailure,
   configChanged,
   reset,
   AiLimitError,

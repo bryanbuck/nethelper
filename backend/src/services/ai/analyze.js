@@ -295,12 +295,12 @@ function proposalBlock(stepConfig) {
 /** Polls ctx.shouldStop while the call runs, and aborts it when the run is cancelled. */
 function cancelWatch(ctx) {
   const controller = new AbortController();
-  if (!ctx.shouldStop) return { signal: controller.signal, stop: () => {} };
+  if (!ctx.shouldStop) return { signal: controller.signal, abort: () => controller.abort(), stop: () => {} };
   const timer = setInterval(() => {
     ctx.shouldStop().then((stop) => { if (stop) controller.abort(); }).catch(() => {});
   }, STOP_POLL_MS);
   timer.unref?.();
-  return { signal: controller.signal, stop: () => clearInterval(timer) };
+  return { signal: controller.signal, abort: () => controller.abort(), stop: () => clearInterval(timer) };
 }
 
 /**
@@ -328,6 +328,8 @@ async function run(ctx, config, { nodeId }) {
   const started = Date.now();
   const watch = cancelWatch(ctx);
   let sent = [];
+  let spent = 0;
+  const spend = (u) => { spent += (u?.inputTokens || 0) + (u?.outputTokens || 0); };
   try {
     return await usage.gate(provider, async (live) => {
       const pseudo = pseudonymizerFor(live);
@@ -347,11 +349,14 @@ async function run(ctx, config, { nodeId }) {
           config: live, model, system: systemPrompt(SYSTEM_PROMPT, pseudo), user: message.user, schema: answerSchema(config), signal: watch.signal,
         });
       } catch (error) {
+        spend(error.usage);
         await usage.record({ model, usage: error.usage, ok: false, error });
         throw error;
       }
-      const checked = normalizeAnswer(pseudo ? pseudo.restoreDeep(answer.data) : answer.data, config);
+      // Counted before the answer is checked: an unusable one was paid for too.
+      spend(answer.usage);
       await usage.record({ model: answer.model, usage: answer.usage, ok: true });
+      const checked = normalizeAnswer(pseudo ? pseudo.restoreDeep(answer.data) : answer.data, config);
       const result = await withResolvedProposals(checked, ctx, live);
       usage.startCooldown(key, cooldownOf(config));
       const ai = {
@@ -372,9 +377,10 @@ async function run(ctx, config, { nodeId }) {
         changes: { executionId: ctx.executionId ?? null, nodeId, ok: true, ...ai },
       });
       return { ...result, ai };
-    }, { signal: watch.signal });
+    }, { signal: watch.signal, abort: watch.abort });
   } catch (error) {
     if (error instanceof StepHeld) throw error;
+    usage.cooldownAfterFailure(key, cooldownOf(config), error, spent);
     await audit.record({
       action: 'ai.llm-call',
       entity: 'Automation',

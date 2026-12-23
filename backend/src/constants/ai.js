@@ -68,10 +68,16 @@ const AI_DEFAULTS = {
   timeoutSeconds: 120,
   concurrency: 1,
   callsPerHour: 30,
+  // Off only when an admin picks "no limit" (null).
+  dailyTokenBudget: 500000,
+  monthlyTokenBudget: 5000000,
   dataClasses: ['inventory', 'network'],
   askMinRole: 'operator',
   pseudonymize: true,
 };
+
+// Share of a token budget at which `ai.budget-low` is raised.
+const AI_BUDGET_WARN_AT = 0.8;
 
 // [min, max] of each number setting.
 const AI_LIMITS = {
@@ -184,6 +190,7 @@ module.exports = {
   AI_EFFORTS,
   AI_DEFAULTS,
   AI_LIMITS,
+  AI_BUDGET_WARN_AT,
   AI_CONTEXT_SECTIONS,
   AI_HISTORY_RANGES,
   AI_ANALYSIS,

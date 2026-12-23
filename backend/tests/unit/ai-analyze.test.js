@@ -153,6 +153,32 @@ describe('llm-client: Anthropic', () => {
     await expect(complete({ config: providerConfig(), system: 's', user: 'u', schema })).rejects.toMatchObject({ code: 'BAD_REQUEST' });
   });
 
+  test('a busy or failing API is tried again; a timeout is not, and its tokens are estimated', async () => {
+    const Anthropic = require('@anthropic-ai/sdk').default;
+    const input = { config: providerConfig(), system: 's'.repeat(3000), user: 'u', schema };
+    mockBetaCreate.mockRejectedValueOnce(new Anthropic.APIError(529, 'overloaded')).mockResolvedValueOnce(answerMessage({ ok: true }));
+    expect((await complete(input)).data).toEqual({ ok: true });
+    expect(mockBetaCreate).toHaveBeenCalledTimes(2);
+
+    mockBetaCreate.mockClear();
+    mockBetaCreate.mockRejectedValueOnce(new Anthropic.APIConnectionTimeoutError('timeout'));
+    const timedOut = await complete(input).catch((e) => e);
+    expect(timedOut).toMatchObject({ code: 'TIMEOUT', usage: { estimated: true } });
+    expect(timedOut.usage.inputTokens).toBeGreaterThan(1000);
+    expect(mockBetaCreate).toHaveBeenCalledTimes(1);
+
+    mockBetaCreate.mockClear();
+    mockBetaCreate.mockRejectedValueOnce(Object.assign(new Anthropic.APIError(429, 'slow down'), { headers: new Map([['retry-after', '60']]) }));
+    await expect(complete(input)).rejects.toMatchObject({ code: 'RATE_LIMITED', usage: null });
+    expect(mockBetaCreate).toHaveBeenCalledTimes(1);
+  });
+
+  test('stopped before it is sent: no call, nothing spent', async () => {
+    const stopped = AbortSignal.abort();
+    await expect(complete({ config: providerConfig(), system: 's', user: 'u', schema, signal: stopped })).rejects.toMatchObject({ code: 'CANCELLED', usage: null });
+    expect(mockBetaCreate).not.toHaveBeenCalled();
+  });
+
   test('no key, no call', async () => {
     await expect(complete({ config: providerConfig({ apiKey: null }), system: 's', user: 'u', schema })).rejects.toMatchObject({ code: 'AUTH' });
     expect(mockBetaCreate).not.toHaveBeenCalled();
@@ -220,8 +246,81 @@ describe('usage limits', () => {
     expect(mockAlerts.clear).toHaveBeenCalledWith('ai.budget-exhausted', { subjectKey: 'monthly' });
   });
 
+  test('80% of a budget raises the early warning; spent replaces it', async () => {
+    const day = usage.dayOf();
+    const used = (inputTokens) => mockPrisma.aiUsage.findMany.mockResolvedValueOnce([{ day, model: 'm', calls: 1, failures: 0, inputTokens, outputTokens: 0 }]);
+    const config = providerConfig({ dailyTokenBudget: 1000 });
+    used(800);
+    await usage.gate(config, async () => 1);
+    expect(mockAlerts.raise).toHaveBeenCalledWith('ai.budget-low', expect.objectContaining({ subjectKey: 'daily' }), { bump: false });
+    used(1000);
+    await expect(usage.gate(config, async () => 1)).rejects.toMatchObject({ code: 'BUDGET' });
+    expect(mockAlerts.clear).toHaveBeenLastCalledWith('ai.budget-low', { subjectKey: 'daily' });
+    expect(mockAlerts.raise).toHaveBeenLastCalledWith('ai.budget-exhausted', expect.anything(), { bump: false });
+  });
+
+  describe('while one step runs and another waits', () => {
+    const settle = () => new Promise((resolve) => setImmediate(resolve));
+    let current;
+    beforeEach(() => { current = jest.spyOn(aiConfig, 'current'); });
+    afterEach(() => current.mockRestore());
+
+    async function oneWaiting(config) {
+      let finish;
+      const first = usage.gate(config, () => new Promise((resolve) => { finish = resolve; }));
+      await settle();
+      const fn = jest.fn(async (live) => live);
+      const second = usage.gate(config, fn).catch((e) => e);
+      await settle();
+      return { release: async () => { finish(); await first; return second; }, fn };
+    }
+
+    test('its turn comes with AI off, the budget spent or another model: it is refused', async () => {
+      const config = providerConfig({ dailyTokenBudget: 1000 });
+      const day = usage.dayOf();
+      for (const [now, rows, code] of [
+        [{ enabled: false }, [], 'DISABLED'],
+        [{}, [{ day, model: 'm', calls: 1, failures: 0, inputTokens: 1000, outputTokens: 0 }], 'BUDGET'],
+        [{ model: 'claude-sonnet-5-5' }, [], 'CHANGED'],
+      ]) {
+        const { release, fn } = await oneWaiting(config);
+        current.mockResolvedValue({ ...config, ...now });
+        mockPrisma.aiUsage.findMany.mockResolvedValueOnce(rows);
+        expect(await release()).toMatchObject({ code });
+        expect(fn).not.toHaveBeenCalled();
+      }
+      // The refused ones gave their slot back.
+      expect(await usage.gate(config, async () => 'ran')).toBe('ran');
+    });
+
+    test('turning AI off stops the running and the waiting one', async () => {
+      const config = providerConfig();
+      const outcomes = [1, 2].map(() => {
+        const stop = new AbortController();
+        return usage.gate(config, () => new Promise((_, reject) => {
+          stop.signal.addEventListener('abort', () => reject(Object.assign(new Error('cancelled'), { code: 'CANCELLED' })));
+        }), { signal: stop.signal, abort: () => stop.abort() }).catch((e) => e);
+      });
+      await settle();
+      usage.configChanged({ enabled: true });
+      await settle();
+      expect((await usage.stats(config))).toMatchObject({ inFlight: 1, waiting: 1 });
+      usage.configChanged({ enabled: false });
+      for (const error of await Promise.all(outcomes)) expect(error).toMatchObject({ code: 'DISABLED', message: expect.stringContaining('turned off') });
+      expect((await usage.stats(config))).toMatchObject({ inFlight: 0, waiting: 0 });
+    });
+  });
+
+  test('a failure that spent tokens cools down; one that cost nothing or was stopped does not', () => {
+    usage.cooldownAfterFailure('a', 15, { code: 'TIMEOUT' }, 500);
+    usage.cooldownAfterFailure('b', 15, { code: 'AUTH' }, 0);
+    usage.cooldownAfterFailure('c', 15, { code: 'CANCELLED' }, 500);
+    expect(['a', 'b', 'c'].map((k) => usage.cooldownUntil(k) !== null)).toEqual([true, false, false]);
+  });
+
   test('concurrency: the second call waits for the first', async () => {
     const config = providerConfig({ concurrency: 1 });
+    const current = jest.spyOn(aiConfig, 'current').mockResolvedValue(config);
     const order = [];
     let finishFirst;
     const first = usage.gate(config, () => new Promise((resolve) => { order.push('first start'); finishFirst = resolve; }));
@@ -232,6 +331,7 @@ describe('usage limits', () => {
     finishFirst();
     await Promise.all([first, second]);
     expect(order).toEqual(['first start', 'second start']);
+    current.mockRestore();
   });
 
   test('record adds to the day row and keeps the provider alert in step', async () => {
@@ -373,6 +473,16 @@ describe('engine: AI Analyze, step outputs and held steps', () => {
     expect(mockAlerts.raise).not.toHaveBeenCalled();
   });
 
+  test('a step that failed after spending tokens is held the next time; the failed answer is counted', async () => {
+    mockBetaCreate.mockResolvedValueOnce(answerMessage({ summary: ' ' }));
+    const failed = await run(automation, { device, executionId: 'e1' });
+    expect(failed.results.find((r) => r.nodeId === 'ai').status).toBe('failed');
+    expect(mockPrisma.aiUsage.upsert).toHaveBeenCalledTimes(1);
+    const again = await run(automation, { device, executionId: 'e2' });
+    expect(again.results.find((r) => r.nodeId === 'ai').status).toBe('held');
+    expect(mockBetaCreate).toHaveBeenCalledTimes(1);
+  });
+
   test('pseudonymize on: the model sees tokens, the answer and run history the real values', async () => {
     jest.spyOn(aiConfig, 'current').mockResolvedValue(providerConfig({ pseudonymize: true }));
     mockCallTool.mockImplementation(async (name) => {
@@ -444,6 +554,9 @@ describe('Settings → AI', () => {
     await expect(aiConfig.fromFields({ provider: 'anthropic', enabled: true })).rejects.toThrow('Enter an Anthropic API key');
     const ok = await aiConfig.fromFields({ provider: 'anthropic', enabled: true, apiKey: 'sk-x' });
     expect(ok).toMatchObject({ model: 'claude-opus-5-5', effort: 'medium', maxOutputTokens: 8000, dataClasses: ['inventory', 'network'], deviceScope: null });
+    // Budgets are on unless "no limit" was picked.
+    expect(ok).toMatchObject({ dailyTokenBudget: 500000, monthlyTokenBudget: 5000000 });
+    expect(await aiConfig.fromFields({ dailyTokenBudget: null, monthlyTokenBudget: null })).toMatchObject({ dailyTokenBudget: null, monthlyTokenBudget: null });
     await expect(aiConfig.fromFields({ maxOutputTokens: 99 })).rejects.toThrow('maxOutputTokens');
     await expect(aiConfig.fromFields({ dailyTokenBudget: 50000, monthlyTokenBudget: 10000 })).rejects.toThrow('daily budget is larger');
     await expect(aiConfig.fromFields({ dataClasses: ['secrets'] })).rejects.toThrow('Unknown data class');

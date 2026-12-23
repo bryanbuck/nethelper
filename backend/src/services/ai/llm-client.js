@@ -25,6 +25,10 @@ const { ANTHROPIC_MODELS } = require('../../constants/ai');
 
 const FALLBACK_BETA = 'server-side-fallback-2026-07-01';
 const MAX_ERROR_CHARS = 300;
+// Tries of a call the provider answered with an error (nothing was billed),
+// the waits between them, and the longest `retry-after` worth waiting for.
+const RETRY_WAITS_MS = [500, 2000];
+const MAX_RETRY_AFTER_MS = 10000;
 const TRUNCATED_MESSAGE = 'The answer was cut off at the output token limit (Settings → AI)';
 
 class LlmError extends Error {
@@ -32,12 +36,33 @@ class LlmError extends Error {
     super(message);
     this.code = code;
     this.status = status;
-    // Tokens a failed call still spent (a refusal or a cut-off answer).
+    // Tokens a failed call still spent: as reported (a refusal, a cut-off
+    // answer), or `estimated` for one that was given up on.
     this.usage = usage || null;
   }
 }
 
 const clip = (text) => String(text || '').replace(/\s+/g, ' ').trim().slice(0, MAX_ERROR_CHARS);
+
+/**
+ * What a call given up on (timed out or stopped) probably cost. The provider
+ * never reported it but goes on to bill what it read and wrote, so the
+ * budgets count about 3 characters a token in, and out what a fast model
+ * writes in the time, up to the call's limit. Meant to err high.
+ */
+function estimateUsage(body, startedAt) {
+  const chars = JSON.stringify([body.system, body.messages, body.tools]).length;
+  return {
+    inputTokens: Math.ceil(chars / 3),
+    outputTokens: Math.min(body.max_tokens || 0, Math.ceil((Date.now() - startedAt) / 10)),
+    estimated: true,
+  };
+}
+
+const wait = (ms, signal) => new Promise((resolve) => {
+  const timer = setTimeout(resolve, ms);
+  signal?.addEventListener?.('abort', () => { clearTimeout(timer); resolve(); }, { once: true });
+});
 
 /** The answer text as JSON; tolerates a ```json fence around it (local models add one). */
 function parseAnswer(text, usage) {
@@ -59,8 +84,9 @@ function anthropicClient(config, timeoutMs) {
     const sdk = require('@anthropic-ai/sdk');
     AnthropicSdk = sdk.default || sdk;
   }
-  // maxRetries: the SDK retries 408/409/429/5xx and connection errors with backoff.
-  return new AnthropicSdk({ apiKey: config.apiKey, timeout: timeoutMs, maxRetries: 2 });
+  // maxRetries 0: the SDK would also repeat a call that timed out, which may
+  // have been billed already. anthropicSend() retries what is safe to.
+  return new AnthropicSdk({ apiKey: config.apiKey, timeout: timeoutMs, maxRetries: 0 });
 }
 
 function anthropicError(error) {
@@ -76,6 +102,35 @@ function anthropicError(error) {
   return new LlmError('UNAVAILABLE', `The Anthropic call failed: ${clip(error?.message)}`);
 }
 
+/** How long to wait before trying again after `error`, or null not to. */
+function retryWait(error, attempt) {
+  const status = error?.status;
+  if (attempt >= RETRY_WAITS_MS.length || !(status === 409 || status === 429 || status >= 500)) return null;
+  const after = Number(error.headers?.get?.('retry-after')) * 1000;
+  if (after > MAX_RETRY_AFTER_MS) return null;
+  return Math.max(after || 0, RETRY_WAITS_MS[attempt]);
+}
+
+/** Send, retrying a busy or failing API; every try together stays within the timeout. */
+async function anthropicSend(send, request, { signal, timeoutMs }) {
+  const deadline = Date.now() + timeoutMs;
+  for (let attempt = 0; ; attempt += 1) {
+    if (signal?.aborted) throw new LlmError('CANCELLED', 'The run was cancelled');
+    const startedAt = Date.now();
+    try {
+      return await send({ signal, timeout: Math.max(1, deadline - startedAt) });
+    } catch (error) {
+      const ms = retryWait(error, attempt);
+      if (ms === null || Date.now() + ms >= deadline) {
+        const known = anthropicError(error);
+        if (known.code === 'TIMEOUT' || known.code === 'CANCELLED') known.usage = estimateUsage(request, startedAt);
+        throw known;
+      }
+      await wait(ms, signal);
+    }
+  }
+}
+
 /**
  * One Messages API call. Adds effort and refusal fallbacks where the model
  * takes them; a refusal and a cut-off answer throw (with the tokens spent).
@@ -87,16 +142,11 @@ async function anthropicCall(config, body, { signal, timeoutMs, outputConfig = {
   const output = { ...outputConfig, ...effort };
   const request = { ...body, ...(Object.keys(output).length ? { output_config: output } : {}) };
   const client = anthropicClient(config, timeoutMs);
-  let response;
-  try {
-    // A safety decline is retried on the model Anthropic picks for that
-    // category, inside the same call, where the model offers it.
-    response = known?.fallbacks
-      ? await client.beta.messages.create({ ...request, betas: [FALLBACK_BETA], fallbacks: 'default' }, { signal })
-      : await client.messages.create(request, { signal });
-  } catch (error) {
-    throw anthropicError(error);
-  }
+  // A safety decline is retried on the model Anthropic picks for that
+  // category, inside the same call, where the model offers it.
+  const response = await anthropicSend((options) => (known?.fallbacks
+    ? client.beta.messages.create({ ...request, betas: [FALLBACK_BETA], fallbacks: 'default' }, options)
+    : client.messages.create(request, options)), request, { signal, timeoutMs });
   const u = response.usage || {};
   const usage = {
     inputTokens: (u.input_tokens || 0) + (u.cache_creation_input_tokens || 0) + (u.cache_read_input_tokens || 0),
@@ -131,6 +181,8 @@ function chatUrl(baseUrl) {
 /** One /chat/completions call; returns { choice, usage, model }. */
 async function openAiCall(config, body, { signal, timeoutMs }) {
   if (!config.baseUrl) throw new LlmError('BAD_REQUEST', 'No endpoint URL is set');
+  if (signal?.aborted) throw new LlmError('CANCELLED', 'The run was cancelled');
+  const startedAt = Date.now();
   let response;
   try {
     response = await axios.post(chatUrl(config.baseUrl), { ...body, stream: false }, {
@@ -141,8 +193,9 @@ async function openAiCall(config, body, { signal, timeoutMs }) {
       validateStatus: () => true,
     });
   } catch (error) {
-    if (axios.isCancel(error)) throw new LlmError('CANCELLED', 'The run was cancelled');
-    if (error.code === 'ECONNABORTED' || error.code === 'ETIMEDOUT') throw new LlmError('TIMEOUT', 'The model did not answer in time');
+    const spent = () => ({ usage: estimateUsage(body, startedAt) });
+    if (axios.isCancel(error)) throw new LlmError('CANCELLED', 'The run was cancelled', spent());
+    if (error.code === 'ECONNABORTED' || error.code === 'ETIMEDOUT') throw new LlmError('TIMEOUT', 'The model did not answer in time', spent());
     throw new LlmError('UNAVAILABLE', `Could not reach the model endpoint (${error.code || 'connection failed'})`);
   }
   const { status, data } = response;

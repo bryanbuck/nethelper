@@ -181,7 +181,7 @@ function stopFor(entry, deadline) {
   timer.unref?.();
   entry.cancel = () => controller.abort();
   if (entry.cancelRequested) controller.abort(); // stopped before it began
-  return { signal: controller.signal, state, stop: () => clearTimeout(timer) };
+  return { signal: controller.signal, abort: () => controller.abort(), state, stop: () => clearTimeout(timer) };
 }
 
 async function execute(entry, user, history, device) {
@@ -234,7 +234,7 @@ async function execute(entry, user, history, device) {
         changes: { via: 'ask', ok: true, questionChars: entry.question.length, history: earlier.length, ...ai },
       });
       done({ status: 'done', answer: { text: answer, confidence }, ai: { model: ai.model, inputTokens: ai.inputTokens, outputTokens: ai.outputTokens, calls: ai.calls, turns: ai.turns, ms: ai.ms, stoppedBy: ai.stoppedBy, ...(ai.pseudonymized ? { pseudonymized: ai.pseudonymized } : {}) } });
-    }, { signal: stop.signal });
+    }, { signal: stop.signal, abort: stop.abort });
   } catch (error) {
     const cancelled = error.code === 'CANCELLED' && !stop.state.timedOut;
     await audit.record({

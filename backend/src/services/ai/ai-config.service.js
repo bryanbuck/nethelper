@@ -30,10 +30,9 @@ const httpError = (status, message) => Object.assign(new Error(message), { statu
 
 function intField(fields, name, { optional = false } = {}) {
   const raw = fields[name];
-  if (raw === undefined || raw === '' || raw === null) {
-    if (optional) return null;
-    return AI_DEFAULTS[name];
-  }
+  // Not sent: the default. An optional one sent as null or blank: no limit.
+  if (raw === undefined) return AI_DEFAULTS[name] ?? null;
+  if (raw === '' || raw === null) return optional ? null : AI_DEFAULTS[name];
   const value = Number(raw);
   const [min, max] = AI_LIMITS[name];
   if (!Number.isInteger(value) || value < min || value > max) {
@@ -226,14 +225,14 @@ class AiConfigService {
     if (row) await prisma.aiConfig.update({ where: { id: row.id }, data });
     else await prisma.aiConfig.create({ data });
     this.invalidate();
-    require('./usage').configChanged();
+    require('./usage').configChanged({ enabled: config.enabled });
     return this.get();
   }
 
   async remove() {
     await getPrisma().aiConfig.deleteMany({});
     this.invalidate();
-    require('./usage').configChanged();
+    require('./usage').configChanged({ enabled: false });
     return this.get();
   }
 

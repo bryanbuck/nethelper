@@ -39,6 +39,7 @@ export const ALERT_RULE_LABELS = {
   'app-backup.failed': 'App backup failed',
   'app-backup.overdue': 'App backup overdue',
   'app-backup.upload-failed': 'App backup not copied',
+  'ai.budget-low': 'AI token budget nearly spent',
   'ai.budget-exhausted': 'AI token budget spent',
   'ai.provider-failed': 'AI provider call failed',
   'automation.raised': 'Raised by automation'

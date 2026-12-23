@@ -171,6 +171,7 @@ function stopSignal(ctx, deadline) {
   timer.unref?.();
   return {
     signal: controller.signal,
+    abort: () => controller.abort(),
     state,
     stop: () => {
       watch.stop();
@@ -394,9 +395,10 @@ async function run(ctx, config, { nodeId }) {
         changes: { executionId: ctx.executionId ?? null, nodeId, step: 'investigate', ok: true, ...ai },
       });
       return { ...result, ai };
-    }, { signal: stop.signal });
+    }, { signal: stop.signal, abort: stop.abort });
   } catch (error) {
     if (error instanceof StepHeld) throw error;
+    usage.cooldownAfterFailure(key, analyze.cooldownOf(config), error, inv.spent.inputTokens + inv.spent.outputTokens);
     await audit.record({
       action: 'ai.llm-call',
       entity: 'Automation',

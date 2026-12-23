@@ -183,6 +183,12 @@ const ALERT_RULES = {
     severity: 'warning',
     settleSeconds: 0,
   },
+  'ai.budget-low': {
+    label: 'AI token budget nearly spent',
+    description: 'AI has used 80% of the daily or monthly token budget set in Settings → AI. Clears when the budget is raised, or on the first AI call after it resets (UTC); once it is all spent, "AI token budget spent" takes over.',
+    severity: 'info',
+    settleSeconds: 0,
+  },
   'ai.budget-exhausted': {
     label: 'AI token budget spent',
     description: 'Automation AI steps have used the daily or monthly token budget set in Settings → AI; they fail until it resets (UTC) or is raised. Clears on the first AI step under the budget.',
