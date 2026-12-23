@@ -54,6 +54,7 @@ async function build({ period, filters }) {
         columns: [{ key: 'device', label: 'Device', kind: 'device' }, { key: 'site', label: 'Site', kind: 'text' }, ...FEW],
         rows: up.devices.filter((d) => d.offline > 0).slice(0, TOP),
       },
+      ...(up.away.length ? [availability.awayTable(up, TOP)] : []),
       {
         key: 'alerts', title: 'Device alerts',
         columns: [{ key: 'label', label: 'Severity', kind: 'text' }, { key: 'opened', label: 'Opened', kind: 'number' }, { key: 'unresolved', label: 'Not resolved yet', kind: 'number' }],

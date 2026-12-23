@@ -3,7 +3,7 @@
     <div class="d-flex flex-wrap ga-3 text-caption text-medium-emphasis mb-2">
       <span><i class="swatch seg-offline" /> Offline</span>
       <span><i class="swatch seg-warning" /> Warning</span>
-      <span>Hours added over all devices, {{ weekly ? 'per week' : 'per day' }}</span>
+      <span>Hours added over the devices counted, {{ weekly ? 'per week' : 'per day' }}</span>
     </div>
     <div class="plot">
       <div class="y-axis text-caption text-medium-emphasis" aria-hidden="true">
