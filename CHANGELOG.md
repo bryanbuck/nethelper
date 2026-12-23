@@ -19,6 +19,7 @@ All notable changes to NetHelper. Versions follow [Semantic Versioning](https://
 - **A failed connection no longer clears a certificate's expiry alert**, which then came back as a new one on the next good run.
 - **DNS checks for a PTR record accept an IP address**, IPv4 or IPv6. They looked up the address as if it were a name and always failed.
 - **A device whose IP address is removed no longer keeps its last ping status** and offline alert. It reads its cloud's status, or Unknown. Devices already in that state are corrected at the first ping sweep.
+- **A device listed in two accounts of one cloud no longer goes offline and back at every sync**, with a false "offline in the cloud" alert each time. It is now taken from the account that sees it online.
 
 ## [0.9.3-beta.3] — 2026-12-23
 

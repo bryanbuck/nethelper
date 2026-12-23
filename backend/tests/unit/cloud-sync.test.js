@@ -354,3 +354,52 @@ describe('syncDevicesFromCloud releases devices the cloud no longer lists', () =
     }));
   });
 });
+
+describe('a device two integrations list is taken from one of them', () => {
+  const listing = (status) => ({ ...mistSwitch, serial: 'SN1', name: 'sw1', status });
+  const account = (id, ...devices) => ({ id, label: id, providerType: 'aruba_central', listInventory: jest.fn(async () => devices) });
+  const down = (id) => ({ ...account(id), listInventory: jest.fn(async () => { throw new Error('timeout'); }) });
+  /** Sync these; the device belongs to `owner`. Returns the writes to it as [integration, status]. */
+  const sync = async (providers, { owner, active = [], only } = {}) => {
+    mockPrisma.device.findUnique.mockResolvedValue(existing({ id: 'd1', serial: 'SN1', cloudStatus: 'online', cloudIntegrationId: owner }));
+    mockPrisma.device.findMany.mockImplementation(async ({ where } = {}) => (where?.serial ? [{ serial: 'SN1', cloudIntegrationId: owner }] : []));
+    mockPrisma.cloudIntegration.findMany.mockImplementation(async ({ where }) => active.filter((id) => where.id.in.includes(id)).map((id) => ({ id })));
+    jest.spyOn(CloudProviderFactory, 'activeIntegrations').mockResolvedValue({ providers, skipped: [] });
+    jest.spyOn(CloudProviderFactory, 'forIntegration').mockResolvedValue(providers[0]);
+    const result = await deviceService.syncDevicesFromCloud(only);
+    return { result, writes: mockPrisma.device.update.mock.calls.map(([{ data }]) => [data.cloudIntegrationId, data.cloudStatus]) };
+  };
+  const old = account('int-old', listing('offline'));
+  const current = account('int-new', listing('online'));
+
+  test.each([['the stale account first', [old, current]], ['the stale account last', [current, old]]])('online wins, %s, with no false offline', async (_name, providers) => {
+    const { result, writes } = await sync(providers, { owner: 'int-new' });
+    expect(writes).toEqual([['int-new', 'online']]);
+    expect(alertService.raise).not.toHaveBeenCalledWith('device.cloud-offline', expect.anything(), expect.anything());
+    expect(deviceEvents.recordStateIfChanged).not.toHaveBeenCalled();
+    expect(result.integrations.find((i) => i.integrationId === 'int-old')).toMatchObject({ total: 1, updated: 0, elsewhere: 1, released: 0 });
+  });
+
+  test('a device that moved goes to the account that sees it online', async () => {
+    expect((await sync([old, current], { owner: 'int-old' })).writes).toEqual([['int-new', 'online']]);
+  });
+
+  test('offline everywhere is still offline, with its owner, and alerted once', async () => {
+    const { writes } = await sync([old, account('int-new', listing('offline'))], { owner: 'int-old' });
+    expect(writes).toEqual([['int-old', 'offline']]);
+    expect(alertService.raise.mock.calls.filter(([rule]) => rule === 'device.cloud-offline')).toHaveLength(1);
+  });
+
+  test("an owner that could not be read, or wasn't asked, keeps its device from a stale listing", async () => {
+    expect((await sync([down('int-new'), old], { owner: 'int-new', active: ['int-new'] })).writes).toEqual([]);
+    expect((await sync([old], { owner: 'int-new', active: ['int-new'], only: 'int-old' })).writes).toEqual([]);
+  });
+
+  test('but an owner that was turned off does not', async () => {
+    expect((await sync([old], { owner: 'int-new', active: [] })).writes).toEqual([['int-old', 'offline']]);
+  });
+
+  test('and one listing it online takes it over', async () => {
+    expect((await sync([down('int-old'), current], { owner: 'int-old', active: ['int-old'] })).writes).toEqual([['int-new', 'online']]);
+  });
+});

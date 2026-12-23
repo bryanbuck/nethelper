@@ -1,4 +1,5 @@
 const { getPrisma } = require('../config/database');
+const { chooseListings } = require('../utils/cloud-listing');
 const { normalizeSerial, normalizeMac } = require('../utils/device-key');
 const { effectiveStatus, statusWhere } = require('../utils/device-status');
 const { localPollAvailability, imagePollAvailability } = require('../utils/transport-router');
@@ -638,8 +639,9 @@ class DeviceService {
    * one when integrationId is given). Multiple integrations — including
    * several tenants of the same provider — sync side by side; each device is
    * attributed to its owning integration via cloudIntegrationId. Upserts are
-   * serial-keyed: a device already owned by another integration is updated,
-   * with ownership following the most recent sync that saw it.
+   * serial-keyed. A device that several integrations list is taken from one
+   * of them (utils/cloud-listing.js): the one that sees it online, else its
+   * owner. So all inventories are read before anything is written.
    *
    * @param {string} [integrationId] - CloudIntegration id to sync alone
    * Devices an integration no longer lists are released (releaseRemovedDevices).
@@ -677,25 +679,12 @@ class DeviceService {
     const seenSerials = new Set();
 
     for (const provider of providers) {
-      const summary = { integrationId: provider.id, name: provider.label, created: 0, updated: 0, adopted: 0, released: 0, total: 0, error: null };
+      const summary = { integrationId: provider.id, name: provider.label, created: 0, updated: 0, adopted: 0, released: 0, elsewhere: 0, total: 0, error: null };
       try {
         const devices = await provider.listInventory();
         summary.total = devices.length;
-        read.push({ provider, summary, count: devices.length });
+        read.push({ provider, summary, devices });
         for (const normalized of devices) if (normalized.serial) seenSerials.add(normalized.serial);
-        // The env-var fallback integration has no DB row to reference.
-        const ownerId = provider.id === ENV_ARUBA_INTEGRATION_ID ? null : provider.id;
-        for (const normalized of devices) {
-          try {
-            const result = await this.upsertCloudDevice(normalized, ownerId);
-            if (result === 'created') summary.created++;
-            else summary.updated++;
-            if (result === 'adopted') summary.adopted++;
-          } catch (deviceError) {
-            logger.error('Error processing device', { error: deviceError.message, serial: normalized.serial });
-          }
-        }
-        logger.success(`Device sync completed for ${provider.label}`, summary);
         alertService.clear('sync.failed', { subjectKey: provider.id });
       } catch (error) {
         summary.error = error.message;
@@ -708,16 +697,40 @@ class DeviceService {
         });
         // Keep syncing the remaining integrations; report per-integration errors.
       }
-      await this.recordSyncResult(provider.id, { error: summary.error, devices: summary.total });
+      totals.integrations.push(summary);
+    }
+
+    const chosen = await this.chooseCloudListings(read);
+    for (const { provider, summary, devices } of read) {
+      // The env-var fallback integration has no DB row to reference.
+      const ownerId = provider.id === ENV_ARUBA_INTEGRATION_ID ? null : provider.id;
+      for (const normalized of devices) {
+        if (normalized.serial && chosen.get(normalized.serial) !== provider.id) {
+          summary.elsewhere++;
+          continue;
+        }
+        try {
+          const result = await this.upsertCloudDevice(normalized, ownerId);
+          if (result === 'created') summary.created++;
+          else summary.updated++;
+          if (result === 'adopted') summary.adopted++;
+        } catch (deviceError) {
+          logger.error('Error processing device', { error: deviceError.message, serial: normalized.serial });
+        }
+      }
+      logger.success(`Device sync completed for ${provider.label}`, summary);
+    }
+
+    for (const summary of totals.integrations) {
+      await this.recordSyncResult(summary.integrationId, { error: summary.error, devices: summary.total });
       totals.created += summary.created;
       totals.updated += summary.updated;
       totals.adopted += summary.adopted;
       totals.total += summary.total;
-      totals.integrations.push(summary);
     }
 
-    for (const { provider, summary, count } of read) {
-      summary.released = await this.releaseRemovedDevices(provider, seenSerials, count);
+    for (const { provider, summary, devices } of read) {
+      summary.released = await this.releaseRemovedDevices(provider, seenSerials, devices.length);
       totals.released += summary.released;
     }
 
@@ -744,6 +757,30 @@ class DeviceService {
     }
 
     return totals;
+  }
+
+  /** Which integration each listed device is taken from (chooseListings), given who owns it now. */
+  async chooseCloudListings(read) {
+    const reads = read.map(({ provider, devices }) => ({ id: provider.id, devices }));
+    // Only these can be contested: listed twice, or not online where it is listed.
+    const times = new Map();
+    for (const { devices } of reads) for (const { serial } of devices) if (serial) times.set(serial, (times.get(serial) || 0) + 1);
+    const contested = new Set(reads.flatMap(({ devices }) => devices)
+      .filter((d) => d.serial && (times.get(d.serial) > 1 || d.status !== 'online')).map((d) => d.serial));
+    if (!contested.size) return chooseListings(reads, new Map());
+
+    const prisma = getPrisma();
+    const rows = await prisma.device.findMany({
+      where: { serial: { in: [...contested] }, cloudIntegrationId: { not: null } },
+      select: { serial: true, cloudIntegrationId: true },
+    });
+    const ownerOf = new Map((rows || []).map((d) => [d.serial, d.cloudIntegrationId]));
+    const readIds = new Set(reads.map((r) => r.id));
+    const others = [...new Set(ownerOf.values())].filter((id) => !readIds.has(id));
+    // An integration that was turned off reports nothing more, so it holds on to nothing.
+    const unread = others.length
+      ? await prisma.cloudIntegration.findMany({ where: { id: { in: others }, isActive: true }, select: { id: true } }) : [];
+    return chooseListings(reads, ownerOf, new Set((unread || []).map((i) => i.id)));
   }
 
   /**
