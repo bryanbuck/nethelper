@@ -46,7 +46,7 @@ async function build({ period, filters }) {
         detail: `Of ${plural(stock.models.length, 'model')}`,
       },
     ],
-    series: [{ key: 'days', title: 'Time not online', points: up.days.map((d) => ({ day: d.day, availability: d.availability, shares: d.shares })) }],
+    series: [{ key: 'days', title: 'Time not online', points: up.days.map((d) => ({ day: d.day, estimated: d.estimated, availability: d.availability, shares: d.shares })) }],
     tables: [
       { key: 'sites', title: 'Sites with the lowest availability', columns: [{ key: 'label', label: 'Site', kind: 'text' }, { key: 'devices', label: 'Devices', kind: 'number' }, ...FEW], rows: up.sites.slice(0, TOP) },
       {

@@ -243,4 +243,5 @@ Decided 2026-12-19: NetHelper doesn't compete with Zabbix, Prometheus or MRTG/Ca
 Decided 2026-12-22: useful rollups from data NetHelper already has, because the clouds' own reporting is weak, without becoming a time-series tool. Design as built: `MULTI_VENDOR_ROADMAP.md` §8m. **Target 0.9.3** (moved from 0.9.4 on 2026-12-22), first in `0.9.3-beta.3`.
 - **Phase 1** (built and merged to master 2026-12-22): the daily status history, four reports (summary, availability, inventory and firmware, config protection) with filters and CSV, three dashboard figures, the report time zone.
 - **Phase 2** (built 2026-12-22): a print layout (Letter and A4) to print or save as PDF from the browser; saved monthly summaries (the last 13), compared side by side. ⏳ Look at a print from a current Chrome, Edge and Firefox (page numbers need Chrome or Edge 131; waiting list).
+- **Earlier days filled in** (built 2026-12-22): at the first start, up to `DEVICE_EVENT_RETENTION_DAYS` (30) of availability from the logged status changes, marked as estimated.
 - ⏳ Phase 3, only to consider: an emailed PDF, port capacity, a report of recurring problems.

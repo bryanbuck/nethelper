@@ -32,7 +32,7 @@
                 <td>
                   {{ r.label }}<span v-if="r.current" class="text-medium-emphasis"> (so far)</span>
                 </td>
-                <td data-label="Availability" class="text-no-wrap font-weight-medium">{{ formatPercent(r.status?.availability) }}</td>
+                <td data-label="Availability" class="text-no-wrap font-weight-medium">{{ formatPercent(r.status?.availability) }}{{ r.status?.estimated ? ' *' : '' }}</td>
                 <td data-label="Time in each status"><ShareBar v-if="r.status" :shares="r.status.shares" /><template v-else>—</template></td>
                 <td data-label="Outages" class="text-no-wrap">{{ r.status ? r.status.outages : '—' }}</td>
                 <td data-label="Ping replies" class="text-no-wrap">{{ r.replyText }}</td>
@@ -44,6 +44,7 @@
             Availability is time online divided by time online plus offline, by the status shown on the Devices page, as in
             <router-link to="/reports/availability">Reports</router-link>. Ping replies are the share of all pings answered,
             kept for {{ retentionDays }} days; a device its cloud reports online can miss every one.
+            <template v-if="rows.some((r) => r.status?.estimated)">* Partly estimated from logged status changes.</template>
           </p>
         </v-card-text>
       </v-card>

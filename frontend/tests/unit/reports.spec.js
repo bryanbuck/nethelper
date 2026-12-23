@@ -59,6 +59,11 @@ describe('chart columns', () => {
     expect(weeks.at(-1)).toMatchObject({ offlineHours: 7, availability: 90 })
     expect(weeks.reduce((sum, w) => sum + w.offlineHours, 0)).toBe(365)
   })
+  test('a column with an estimated day says so', () => {
+    const point = (i, estimated) => ({ day: `2026-12-0${i}`, estimated, availability: 100, shares: shares({ online: 10 }) })
+    expect(dayColumns([point(1, true), point(2, false)]).map((c) => c.estimated)).toEqual([true, false])
+    expect(dayColumns([point(1, true), point(2, false)], 1)[0].estimated).toBe(true)
+  })
   test('the axis ends on a round number', () => {
     expect([0, 0.3, 1, 7, 23, 480].map(niceCeil)).toEqual([1, 0.3, 1, 8, 30, 500])
   })

@@ -1141,6 +1141,7 @@ model DeviceDay {
   longestOutage Int           @default(0) // seconds, counted from the outage's start even if on an earlier day
   runningOutage Int           @default(0) // seconds of the outage still open at the last write
   lastStatus    DeviceStatus? // last known status, so an outage survives midnight and a restart
+  estimated     Boolean       @default(false) // worked out from logged status changes, not recorded (status-backfill.js)
 
   @@id([deviceId, day])
   @@index([day])
