@@ -62,6 +62,8 @@ const mockPrisma = {
     }),
   },
   execution: {
+    findMany: jest.fn(async ({ where }) => mockDb.executions.filter((r) => matches(r, where))
+      .map((r) => ({ id: r.id, approvals: mockDb.approvals.filter((a) => a.executionId === r.id) }))),
     findUnique: jest.fn(async ({ where }) => mockDb.executions.find((r) => r.id === where.id) || null),
     update: jest.fn(async ({ where, data }) => Object.assign(mockDb.executions.find((r) => r.id === where.id), data)),
     updateMany: jest.fn(async ({ where, data }) => {
@@ -172,7 +174,7 @@ describe('approvals service', () => {
     await expect(approvals.decide('nope', { decision: 'rejected', user: { id: 'u2', role: 'admin' } })).rejects.toMatchObject({ status: 404 });
   });
 
-  test('expire only an undecided approval past its time; housekeeping catches lost jobs', async () => {
+  test('expire only an undecided approval past its time; the sweep catches lost jobs', async () => {
     mockDb.approvals.push(pending({ expiresAt: new Date(Date.now() + 3600e3) }));
     expect(await approvals.expire('ap1')).toBe(false); // not due yet
     mockDb.approvals[0].expiresAt = new Date(Date.now() - 3600e3);
@@ -230,6 +232,35 @@ describe('automation job: pause and resume', () => {
     const outcome = await resumeAutomation({ executionId: 'e1' });
     expect(outcome.status).toBe('failed');
     expect(mockDb.executions[0].error).toContain('disabled while it waited');
+  });
+
+  test('a decision whose resume job was lost is saved, and the second sweep resumes the run', async () => {
+    await runAutomation({ automationId: 'a1', executionId: 'e1', deviceId: 'd1', trigger: 'manual' });
+    expect(await approvals.recoverWaiting()).toEqual({ resumed: 0, failed: 0 }); // waiting for a person
+    mockQueue.add.mockRejectedValueOnce(new Error('Redis is down'));
+    const approval = await approvals.decide('ap1', { decision: 'approved', user: { id: 'u1', role: 'operator' } });
+    expect(approval.status).toBe('approved');
+    await new Promise((r) => setImmediate(r));
+    mockQueue.add.mockClear();
+    expect(await approvals.recoverWaiting()).toEqual({ resumed: 0, failed: 0 });
+    expect(await approvals.recoverWaiting()).toEqual({ resumed: 1, failed: 0 });
+    await new Promise((r) => setImmediate(r));
+    expect(mockQueue.add).toHaveBeenCalledWith('resume', { executionId: 'e1' }, expect.any(Object));
+    expect((await resumeAutomation({ executionId: 'e1' })).status).toBe('success');
+    expect(await approvals.recoverWaiting()).toEqual({ resumed: 0, failed: 0 });
+  });
+
+  test('Redis never answering does not hold up a decision', async () => {
+    await runAutomation({ automationId: 'a1', executionId: 'e1', deviceId: 'd1', trigger: 'manual' });
+    mockQueue.add.mockImplementationOnce(() => new Promise(() => {}));
+    expect((await approvals.decide('ap1', { decision: 'rejected', user: { id: 'u1', role: 'operator' } })).status).toBe('rejected');
+  });
+
+  test('a run waiting for nothing (a crash while it was being paused) fails at the second sweep', async () => {
+    mockDb.executions[0].status = 'waiting';
+    expect(await approvals.recoverWaiting()).toEqual({ resumed: 0, failed: 0 });
+    expect(await approvals.recoverWaiting()).toEqual({ resumed: 0, failed: 1 });
+    expect(mockDb.executions[0]).toMatchObject({ status: 'failed', error: expect.stringContaining('Interrupted') });
   });
 
   test('cancelled during the pass that would wait: the run stays cancelled', async () => {

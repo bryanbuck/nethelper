@@ -8,7 +8,8 @@
  * webhook NotificationChannel's URL and header values, AppBackupConfig's
  * passphrase and SFTP secrets, EmailServerConfig's password, AiConfig's API
  * key, the header values of HTTP Request steps inside Automation.elements
- * (services/automation/secrets.js), and the secret in a service check's params
+ * (services/automation/secrets.js) and inside the graph a run paused at a User
+ * Approval step goes on with, and the secret in a service check's params
  * (services/checks/check-secrets.js).
  *
  * Usage (from backend/, with the NEW key already in .env as ENCRYPTION_KEY):
@@ -221,6 +222,23 @@ async function main() {
       });
       if (next) {
         updates.push((tx) => tx.automation.update({ where: { id: automation.id }, data: { elements: next } }));
+      }
+    }
+
+    // AutomationApproval.state.elements: the graph a paused run goes on with.
+    // Finished runs' snapshots are never read again, so they are left alone.
+    const paused = await prisma.automationApproval.findMany({
+      where: { execution: { status: { in: ['waiting', 'running'] } } },
+      select: { id: true, executionId: true, state: true },
+    });
+    for (const approval of paused) {
+      const elements = rotateElements(approval.state?.elements, (ciphertext, label) => {
+        const result = planValue(ciphertext);
+        record(`Run ${approval.executionId} waiting for approval, ${label}`, result);
+        return result.status === 'rotate' ? result.value : null;
+      });
+      if (elements) {
+        updates.push((tx) => tx.automationApproval.update({ where: { id: approval.id }, data: { state: { ...approval.state, elements } } }));
       }
     }
 

@@ -66,6 +66,27 @@ describe('Pseudonymizer', () => {
   });
 });
 
+describe('hide(): names already hidden, in text', () => {
+  const known = () => {
+    const p = new Pseudonymizer();
+    p.json([{ username: 'bob' }, { username: 'user' }, { hostname: 'bob-laptop' }, { hostname: 'a.b(c' }]);
+    return p;
+  };
+
+  test('whole names only, the longest first, any case, tokens left alone', () => {
+    expect(known().hide('Bob on bob-laptop (a.b(c), not bobby; user is USER#2 at 10.1.2.3'))
+      .toBe('USER#1 on HOST#1 (HOST#2), not bobby; USER#2 is USER#2 at IP#1');
+  });
+
+  test('another run\'s names can be adopted; nothing known leaves names as they are', () => {
+    const p = new Pseudonymizer();
+    expect(p.hide('bob at 10.1.2.3')).toBe('bob at IP#1');
+    p.adoptNames(known());
+    expect(p.hide('bob at 10.1.2.3')).toBe('USER#1 at IP#1');
+    expect(p.restore('USER#1')).toBe('bob');
+  });
+});
+
 describe('the Investigate loop with pseudonymize on', () => {
   const live = { pseudonymize: true, maxContextChars: 60000, timeoutSeconds: 60, enabled: true, callsPerHour: 1000 };
   const run = (liveConfig) => {
@@ -101,6 +122,19 @@ describe('the Investigate loop with pseudonymize on', () => {
     expect(result).toContain('"firmwareVersion":"8.10.0.2"');
     expect(final.data.answer).toBe('aa:bb:cc:dd:ee:01 (bob on Bobs-iPhone) is at 10.1.2.3 on core-sw');
     expect(inv.aiRecord(live).pseudonymized).toEqual({ mac: 1, ip: 1, user: 1, host: 1 });
+  });
+
+  test('a failed tool call does not send the restored argument back', async () => {
+    const { ToolError } = require('../../src/services/ai/tools');
+    mockTurns = [
+      [{ id: 't1', name: 'where_is', input: { query: 'MAC#1' } }],
+      [{ id: 't2', name: 'where_is', input: { query: 'USER#1 IP#1' } }],
+    ];
+    mockCallTool.mockImplementationOnce(mockCallTool.getMockImplementation())
+      .mockImplementationOnce(async (name, { query }) => { throw new ToolError('NOT_FOUND', `No device matches "${query}"`); });
+    await run(live);
+    expect(mockCallTool).toHaveBeenLastCalledWith('where_is', { query: 'bob 10.1.2.3' }, expect.any(Object));
+    expect(mockSaid[2]).toBe('NOT_FOUND: No device matches "USER#1 IP#1"');
   });
 
   test('off: everything goes as it is', async () => {

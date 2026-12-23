@@ -268,19 +268,19 @@ function newInvestigation({ provider, model, limits, stop }) {
  * @param {string} o.brief    the first user message
  * @param {Object} o.schema   the closing answer's JSON schema
  * @param {function(string):string} o.instruction  the closing request, by stoppedBy
+ * @param {Pseudonymizer} [o.pseudo]  one that already knows names from earlier (Ask)
  * @param {function(Object)} [o.onTool]  told about each tool call (name, turn, code)
  */
-async function runLoop(inv, live, { access, user, via, system, brief, schema, instruction, onTool = () => {} }) {
+async function runLoop(inv, live, { access, user, via, system, brief, schema, instruction, pseudo = require('./pseudonymize').forConfig(live), onTool = () => {} }) {
   // Settings → AI may ask for tokens in place of addresses and usernames:
   // they go out pseudonymized and come back (arguments, answer) restored.
-  const pseudo = require('./pseudonymize').forConfig(live);
   inv.pseudo = pseudo;
   const { conversation } = require('./llm-client');
   const { callTool, visibleTools, ToolError } = require('./tools');
   const tools = visibleTools(access);
   if (!tools.length) throw Object.assign(new Error('Settings → AI allows no data class a tool can read'), { code: 'NO_TOOLS' });
   const convo = conversation({ config: live, model: inv.model, system: analyze.systemPrompt(system, pseudo), tools });
-  convo.say(pseudo ? pseudo.text(brief) : brief);
+  convo.say(pseudo ? pseudo.hide(brief) : brief);
   let room = live.maxContextChars;
   const { limits } = inv;
   const note = (entry) => {
@@ -326,7 +326,9 @@ async function runLoop(inv, live, { access, user, via, system, brief, schema, in
         note({ turn: inv.turns, tool: call.name, chars: text.length, ...(cut ? { cut: true } : {}) });
       } catch (error) {
         if (!(error instanceof ToolError)) throw error;
-        results.push({ id: call.id, content: `${error.code}: ${error.message}`, isError: true });
+        // The message can repeat the argument, which holds the real value again.
+        const message = `${error.code}: ${error.message}`;
+        results.push({ id: call.id, content: pseudo ? pseudo.hide(message) : message, isError: true });
         note({ turn: inv.turns, tool: call.name, code: error.code });
       }
     }
@@ -377,7 +379,7 @@ async function run(ctx, config, { nodeId }) {
         user: { id: owner?.id || 'automation', role: access.role },
         via: 'automation',
         system: SYSTEM_PROMPT,
-        brief: buildBrief(ctx, config, limits),
+        brief: buildBrief(await analyze.scopedContext(ctx, live), config, limits),
         schema: answerSchema(config),
         instruction: (stoppedBy) => finalInstruction(stoppedBy, config),
       });

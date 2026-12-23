@@ -175,6 +175,20 @@ describe('history tables', () => {
     for (const table of appBackup.HISTORY_TABLES) expect(models.has(table)).toBe(true);
     expect(appBackup.HISTORY_TABLES).toEqual(expect.arrayContaining(['DeviceEvent', 'DevicePingHour']));
   });
+
+  // A kept row pointing at a left-out one breaks the foreign key, and the whole restore with it.
+  test('no table that stays has a foreign key to one left out', () => {
+    const schema = fs.readFileSync(path.join(__dirname, '../../prisma/schema.prisma'), 'utf8');
+    const left = new Set(appBackup.HISTORY_TABLES);
+    const broken = [];
+    for (const [, model, body] of schema.matchAll(/^model (\w+) \{([\s\S]*?)^\}/gm)) {
+      if (left.has(model)) continue;
+      for (const [, field, target] of body.matchAll(/^\s+(\w+)\s+(\w+)\??\s.*@relation\(.*fields:/gm)) {
+        if (left.has(target)) broken.push(`${model}.${field} -> ${target}`);
+      }
+    }
+    expect(broken).toEqual([]);
+  });
 });
 
 describe('app-backup.service', () => {

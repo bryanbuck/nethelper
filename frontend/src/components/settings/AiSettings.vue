@@ -131,8 +131,8 @@
           />
           <p class="text-caption text-medium-emphasis mb-2">
             MAC and IP addresses, usernames, client hostnames and port owners go out as tokens (MAC#1, IP#2, USER#1)
-            and are put back in the answer. Recommended for a cloud model. Names typed into free text, such as a port
-            note, are not recognized.
+            and are put back in the answer. Recommended for a cloud model. Device names, port labels and names typed
+            into free text, such as a port note, are not hidden.
           </p>
           <v-radio-group v-model="form.scope" density="compact" hide-details class="mt-2">
             <v-radio label="Every device" value="all" />

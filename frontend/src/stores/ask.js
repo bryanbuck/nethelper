@@ -75,7 +75,7 @@ export const useAskStore = defineStore('ask', () => {
     return entries.value
       .filter((e) => e.status === 'done' && e.answer?.text)
       .slice(-AI_ASK.MAX_HISTORY)
-      .map((e) => ({ question: e.question, answer: e.answer.text.slice(0, AI_ASK.MAX_HISTORY_ANSWER_CHARS) }))
+      .map((e) => ({ id: e.id, question: e.question, answer: e.answer.text.slice(0, AI_ASK.MAX_HISTORY_ANSWER_CHARS) }))
   }
 
   async function ask(question, device = null) {

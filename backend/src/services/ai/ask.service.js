@@ -21,7 +21,9 @@
  *
  * Earlier questions and answers of the conversation come from the client
  * as plain text and are sent as context; nothing of a conversation is
- * stored on the server beyond KEEP_MINUTES.
+ * stored on the server beyond KEEP_MINUTES. With `pseudonymize` on, an
+ * earlier turn is sent only while its question is still kept here: the names
+ * that run hid are needed to hide them again.
  */
 
 const crypto = require('crypto');
@@ -106,16 +108,32 @@ function historyOf(history) {
   if (history == null) return [];
   if (!Array.isArray(history)) throw new AskError(400, 'history must be a list');
   return history.slice(-AI_ASK.MAX_HISTORY).map((h) => ({
+    id: typeof h?.id === 'string' ? h.id : null,
     question: String(h?.question ?? '').trim().slice(0, AI_ASK.MAX_QUESTION_CHARS),
     answer: String(h?.answer ?? '').trim().slice(0, AI_ASK.MAX_HISTORY_ANSWER_CHARS),
   })).filter((h) => h.question);
+}
+
+/**
+ * With pseudonyms on: the earlier turns whose hidden names are still known,
+ * and a Pseudonymizer that knows them. Others are left out, since their
+ * answers would send real usernames and hostnames.
+ */
+function hiddenHistory(history, userId, pseudo) {
+  if (!pseudo) return history;
+  return history.filter((h) => {
+    const earlier = asks.get(h.id);
+    if (!earlier?.pseudo || earlier.userId !== userId) return false;
+    pseudo.adoptNames(earlier.pseudo);
+    return true;
+  });
 }
 
 function buildBrief({ question, history, device, user }) {
   const page = {
     now: new Date().toISOString(),
     askedBy: { role: user.role },
-    ...(device ? { lookingAt: { device: { id: device.id, name: device.name } } } : {}),
+    ...(device ? { lookingAt: { device: device.id ? { id: device.id, name: device.name } : device.name } } : {}),
   };
   const earlier = history.length
     ? ['<earlier>', ...history.map((h) => `Q: ${h.question}\nA: ${h.answer}`), '</earlier>', '']
@@ -185,12 +203,17 @@ async function execute(entry, user, history, device) {
     if (stop.signal.aborted) throw Object.assign(new Error('Stopped'), { code: 'CANCELLED' });
     await usage.gate(provider, async (live) => {
       const access = { role: user.role, dataClasses: live.dataClasses, deviceScope: live.deviceScope };
+      const pseudo = require('./pseudonymize').forConfig(live);
+      const earlier = hiddenHistory(history, user.id, pseudo);
+      entry.pseudo = pseudo;
+      const { device: visibleDevice } = await require('./analyze').scopedContext({ device }, live);
       const final = await investigate.runLoop(inv, live, {
         access,
+        pseudo,
         user: { id: user.id, role: user.role },
         via: 'ask',
         system: SYSTEM_PROMPT,
-        brief: buildBrief({ question: entry.question, history, device, user }),
+        brief: buildBrief({ question: entry.question, history: earlier, device: visibleDevice, user }),
         schema: ANSWER_SCHEMA,
         instruction,
         onTool: (call) => {
@@ -208,7 +231,7 @@ async function execute(entry, user, history, device) {
         entity: 'Ask',
         entityId: entry.id,
         userId: user.id,
-        changes: { via: 'ask', ok: true, questionChars: entry.question.length, history: history.length, ...ai },
+        changes: { via: 'ask', ok: true, questionChars: entry.question.length, history: earlier.length, ...ai },
       });
       done({ status: 'done', answer: { text: answer, confidence }, ai: { model: ai.model, inputTokens: ai.inputTokens, outputTokens: ai.outputTokens, calls: ai.calls, turns: ai.turns, ms: ai.ms, stoppedBy: ai.stoppedBy, ...(ai.pseudonymized ? { pseudonymized: ai.pseudonymized } : {}) } });
     }, { signal: stop.signal });

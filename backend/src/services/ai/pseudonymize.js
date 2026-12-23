@@ -7,8 +7,10 @@
  * the real values back. One Pseudonymizer per run, so the same address is
  * the same token throughout and across tool calls.
  *
- * What it can't do: a name written into free text (a port note, an alarm
- * summary, a question) is not recognized unless it is an address. Network
+ * What it can't do: a name written into free text (a port label or note, an
+ * alarm summary, a question) is not recognized unless it is an address or a
+ * name the same run already hid (hide(): error messages, earlier answers).
+ * Names under other fields (an LLDP neighbor's, a watched device's) stay. Network
  * device names are left alone: they are the inventory, not people.
  * Firmware versions and models are skipped by field (an Aruba Instant
  * version looks like an IPv4 address); in free text such a version may
@@ -81,6 +83,33 @@ class Pseudonymizer {
       .replace(MAC_DOTTED, (m) => this.mac(m))
       .replace(IPV4, (m) => (m.startsWith('255.') || m === '0.0.0.0' ? m : this.token('IP', m)))
       .replace(IPV6, (m) => this.token('IP', m));
+  }
+
+  /**
+   * Text that may repeat a name this run already hid (a tool's error message,
+   * an earlier answer): those names by value, then addresses as in text().
+   */
+  hide(value) {
+    if (typeof value !== 'string' || !value) return value;
+    const names = [...this.byValue.entries()]
+      .filter(([id]) => id.startsWith('USER:') || id.startsWith('HOST:'))
+      .map(([id, token]) => [id.slice(5), token])
+      .filter(([name]) => name.length > 1)
+      .sort((a, b) => b[0].length - a[0].length);
+    if (!names.length) return this.text(value);
+    const tokens = new Map([...names].reverse());
+    const escaped = names.map(([name]) => name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'));
+    // Tokens already there are matched first, so a user called "user" leaves USER#1 alone.
+    const known = new RegExp(`(?<![\\p{L}\\p{N}_])(?:((?:${KINDS.join('|')})#\\d+)|${escaped.join('|')})(?![\\p{L}\\p{N}_])`, 'giu');
+    return this.text(value.replace(known, (m, token) => token || tokens.get(m.toLowerCase()) || m));
+  }
+
+  /** Learn the usernames and hostnames another run hid, so hide() knows them. */
+  adoptNames(other) {
+    for (const [token, value] of other.byToken) {
+      const kind = token.split('#')[0];
+      if (kind === 'USER' || kind === 'HOST') this.token(kind, value);
+    }
   }
 
   /** A tool result (any JSON value) with tokens in place of what identifies. */

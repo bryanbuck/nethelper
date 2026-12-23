@@ -9,8 +9,11 @@
  *              event `automation:approval` { event: 'requested' }
  *   decide()   a person's decision (role checked against the step's
  *              minRole); the first one wins; audited; queues the resume
- *   expire()   the expiry job, and expireOverdue() from housekeeping in case
- *              the job was lost: an undecided step counts as `expired`
+ *   expire()   the expiry job: an undecided step counts as `expired`
+ *   sweep()    at start and every few minutes: expires what a lost expiry job
+ *              left open, resumes a run whose decision was saved but whose
+ *              resume job was lost (Redis down), and fails one that waits for
+ *              nothing (a crash between pausing and recording the question)
  *   resumeInputs() what the 'resume' job needs: the graph as it ran, the
  *              engine state, and every decision so far
  *
@@ -24,6 +27,8 @@ const logger = require('../../utils/logger');
 const { ROLE_RANK } = require('../../constants/ai');
 
 const RESUME_JOB_OPTIONS = { attempts: 1, removeOnComplete: 100, removeOnFail: 100 };
+const SWEEP_MS = 5 * 60 * 1000;
+const INTERRUPTED = 'Interrupted: NetHelper stopped while this run was being paused for approval';
 const DECIDED = ['approved', 'rejected', 'expired'];
 
 const PUBLIC_SELECT = {
@@ -65,9 +70,17 @@ function runLink(executionId) {
   return base ? `${base}/automations/executions?execution=${encodeURIComponent(executionId)}` : '';
 }
 
-async function queueResume(executionId) {
-  await queue().add('resume', { executionId }, RESUME_JOB_OPTIONS);
+/**
+ * Queue a job without holding up the caller: what it does is already saved,
+ * and with Redis down add() can fail or not return. sweep() makes up for it.
+ */
+function enqueue(name, data, options) {
+  Promise.resolve()
+    .then(() => queue().add(name, data, options))
+    .catch((error) => logger.warn('Approval job not queued; the next sweep picks it up', { job: name, ...data, error: error.message }));
 }
+
+const queueResume = (executionId) => enqueue('resume', { executionId }, RESUME_JOB_OPTIONS);
 
 /** Tell the step's channel, best effort: a failed notice never fails the run. */
 async function notify(row, request, automation, device) {
@@ -109,6 +122,9 @@ async function request({ execution, automation, device, alertId, configChange, r
     configChange: configChange || null,
     elements: automation.elements,
   };
+  // First, before any notice goes out: a decision on another step of this run
+  // must go on from here, not repeat what this pass did.
+  await prisma.automationApproval.updateMany({ where: { executionId: execution.id }, data: { state } });
   let alreadyDecided = false;
   for (const step of result.waiting) {
     const existing = await prisma.automationApproval.findUnique({
@@ -133,14 +149,13 @@ async function request({ execution, automation, device, alertId, configChange, r
         state,
       },
     });
-    await queue().add('approval-expire', { approvalId: row.id }, {
+    enqueue('approval-expire', { approvalId: row.id }, {
       delay: Math.max(0, expiresAt - Date.now()), jobId: `approval-expire:${row.id}`, attempts: 1, removeOnComplete: true, removeOnFail: 100,
     });
     await notify(row, step, automation, device);
     emit('automation:approval', { event: 'requested', approval: await getPublic(row.id) });
   }
-  await prisma.automationApproval.updateMany({ where: { executionId: execution.id }, data: { state } });
-  if (alreadyDecided) await queueResume(execution.id);
+  if (alreadyDecided) queueResume(execution.id);
 }
 
 async function getPublic(id) {
@@ -189,7 +204,7 @@ async function decide(id, { decision, user, note }) {
   });
   const approval = await getPublic(id);
   emit('automation:approval', { event: 'decided', approval });
-  await queueResume(row.executionId);
+  queueResume(row.executionId);
   return approval;
 }
 
@@ -203,11 +218,11 @@ async function expire(approvalId) {
   if (!count) return false;
   const approval = await getPublic(approvalId);
   emit('automation:approval', { event: 'decided', approval });
-  await queueResume(approval.executionId);
+  queueResume(approval.executionId);
   return true;
 }
 
-/** Housekeeping: expire approvals whose expiry job was lost. Returns how many. */
+/** Expire approvals whose expiry job was lost. Returns how many. */
 async function expireOverdue() {
   const rows = await getPrisma().automationApproval.findMany({
     where: { status: 'pending', expiresAt: { lt: new Date(Date.now() - 60 * 1000) } },
@@ -217,6 +232,66 @@ async function expireOverdue() {
   let n = 0;
   for (const row of rows) if (await expire(row.id)) n += 1;
   return n;
+}
+
+// Runs that looked stuck at the last sweep. Only one that still does at the next
+// is touched, since a run is briefly like that while it pauses or resumes.
+let suspects = new Set();
+
+/** Resume runs whose decision never reached them. Returns { resumed, failed }. */
+async function recoverWaiting() {
+  const prisma = getPrisma();
+  const runs = await prisma.execution.findMany({
+    where: { status: 'waiting' },
+    select: { id: true, approvals: { select: { nodeId: true, status: true, state: true } } },
+  });
+  const seen = new Set();
+  let resumed = 0;
+  let failed = 0;
+  for (const { id, approvals: rows } of runs) {
+    // Decided, but the saved results still have the step waiting. A second
+    // resume job for the same decision is harmless: the first claims the run.
+    const undelivered = rows.some((r) => DECIDED.includes(r.status)
+      && r.state?.results?.some((s) => s.nodeId === r.nodeId && s.status === 'waiting'));
+    if (!undelivered && rows.some((r) => r.status === 'pending')) continue;
+    seen.add(id);
+    if (!suspects.has(id)) continue;
+    if (undelivered) {
+      queueResume(id);
+      resumed += 1;
+    } else {
+      const { count } = await prisma.execution.updateMany({ where: { id, status: 'waiting' }, data: { status: 'failed', error: INTERRUPTED, completedAt: new Date() } });
+      failed += count;
+    }
+  }
+  suspects = seen;
+  return { resumed, failed };
+}
+
+/** Never throws. */
+async function sweep() {
+  try {
+    const expired = await expireOverdue();
+    const { resumed, failed } = await recoverWaiting();
+    if (expired || resumed || failed) logger.info(`approvals: ${expired} overdue expired, ${resumed} run(s) resumed, ${failed} interrupted run(s) failed`);
+  } catch (error) {
+    logger.warn('Approval sweep failed', { error: error.message });
+  }
+}
+
+let timer = null;
+
+function stop() {
+  clearInterval(timer);
+  timer = null;
+}
+
+/** Sweep now and every few minutes (server start). */
+function start() {
+  stop();
+  timer = setInterval(sweep, SWEEP_MS);
+  timer.unref?.();
+  sweep();
 }
 
 /** A cancelled run: its open approvals are cancelled. */
@@ -259,6 +334,10 @@ module.exports = {
   decide,
   expire,
   expireOverdue,
+  recoverWaiting,
+  sweep,
+  start,
+  stop,
   cancelForExecution,
   resumeInputs,
   mayDecide,

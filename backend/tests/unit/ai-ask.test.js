@@ -49,7 +49,10 @@ jest.mock('../../src/services/alert.service', () => ({ raise: jest.fn(), clear: 
 
 const mockPrisma = {
   aiUsage: { upsert: jest.fn(async () => ({})), findMany: jest.fn(async () => []), aggregate: jest.fn(async () => ({ _sum: {} })) },
-  device: { findUnique: jest.fn(async ({ where }) => ({ id: where.id, name: 'core-sw' })) },
+  device: {
+    findUnique: jest.fn(async ({ where }) => ({ id: where.id, name: 'core-sw' })),
+    findMany: jest.fn(async () => []),
+  },
 };
 jest.mock('../../src/config/database', () => ({ getPrisma: () => mockPrisma }));
 
@@ -144,6 +147,48 @@ describe('answering', () => {
     expect(audit).toMatchObject({ entity: 'Ask', entityId: started.id, userId: 'u-op', changes: { via: 'ask', ok: true, questionChars: 20 } });
     expect(JSON.stringify(audit)).not.toContain('core-sw slow');
     expect(ask.get(operator, started.id).status).toBe('done');
+  });
+
+  test('a device outside the scope of Settings → AI is not named', async () => {
+    const id = '00000000-0000-4000-8000-000000000001';
+    mockConfig.value = provider({ deviceScope: { groupIds: ['g1'] } });
+    const first = await ask.start(operator, { question: 'Why is it slow?', deviceId: id });
+    await finished(first.id);
+    expect(mockConvo.said[0]).not.toMatch(/core-sw|00000000/);
+    expect(mockConvo.said[0]).toContain('outside the devices');
+
+    mockConvo.said = [];
+    mockPrisma.device.findMany.mockResolvedValueOnce([{ id }]);
+    const second = await ask.start(operator, { question: 'Why is it slow?', deviceId: id });
+    await finished(second.id);
+    expect(mockConvo.said[0]).toContain('core-sw');
+  });
+
+  test('pseudonymize: a follow-up hides the names the earlier answer showed, and drops turns it can\'t', async () => {
+    mockConfig.value = provider({ pseudonymize: true });
+    mockCallTool.mockResolvedValueOnce({ clients: [{ username: 'jsmith', hostname: 'jsmith-laptop', ip: '10.9.8.7' }] });
+    mockConvo.turns = [[{ id: 't1', name: 'get_device', input: { device: 'x' } }]];
+    const saved = mockConvo.final;
+    mockConvo.final = { ...saved, data: { answer: 'USER#1 is on HOST#1 (IP#1)', confidence: 'high' } };
+    const first = await ask.start(operator, { question: 'Who is on port 5?' });
+    const { payload } = await finished(first.id);
+    mockConvo.final = saved;
+    expect(payload.answer.text).toBe('jsmith is on jsmith-laptop (10.9.8.7)');
+
+    mockConvo.turns = [];
+    mockConvo.said = [];
+    const second = await ask.start(operator, {
+      question: 'Since when is jsmith there?',
+      history: [
+        { question: 'Older', answer: 'mdoe is on mdoe-pc' },
+        { id: first.id, question: 'Who is on port 5?', answer: payload.answer.text },
+      ],
+    });
+    await finished(second.id);
+    const brief = mockConvo.said[0];
+    expect(brief).not.toMatch(/jsmith|mdoe|10\.9\.8\.7/);
+    expect(brief).toMatch(/A: USER#1 is on HOST#1 \(IP#1\)/);
+    expect(brief).toContain('Since when is USER#1 there?');
   });
 
   test('a viewer\'s question gets only the tools a viewer may use', async () => {

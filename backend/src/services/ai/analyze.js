@@ -185,6 +185,28 @@ function accessFor(config, owner) {
   return { role, dataClasses: config.dataClasses, deviceScope: config.deviceScope };
 }
 
+const OUTSIDE_SCOPE = '(outside the devices Settings → AI allows)';
+
+/**
+ * The run as the model may see it: a device or alert outside Settings → AI's
+ * device scope loses its name, title and ids (an alert without a device is
+ * outside any scope, as in list_alerts). For the prompt only.
+ */
+async function scopedContext(ctx, providerConfig) {
+  const { resolveScope } = require('./tools/registry');
+  const scope = await resolveScope(providerConfig.deviceScope);
+  if (scope.all) return ctx;
+  const visible = { ...ctx };
+  if (ctx.device && !scope.has(ctx.device.id)) {
+    visible.device = { name: OUTSIDE_SCOPE };
+    if (ctx.configChange) visible.configChange = { changedKinds: ctx.configChange.changedKinds };
+  }
+  if (ctx.alert && !scope.has(ctx.alert.deviceId)) {
+    visible.alert = { rule: ctx.alert.rule, severity: ctx.alert.severity, status: ctx.alert.status, title: OUTSIDE_SCOPE };
+  }
+  return visible;
+}
+
 /** Read every section; returns { sections: [{ name, text, note }], log }. */
 async function gather(ctx, stepConfig, providerConfig, owner, pseudo = null) {
   const { callTool, ToolError } = require('./tools');
@@ -206,7 +228,7 @@ async function gather(ctx, stepConfig, providerConfig, owner, pseudo = null) {
         if (!(error instanceof ToolError)) throw error;
         note = error.code === 'UNKNOWN_TOOL'
           ? `not sent: Settings → AI does not allow the ${AI_CONTEXT_SECTIONS[name].dataClass} data class${AI_CONTEXT_SECTIONS[name].dataClass === 'config' && access.role !== 'operator' ? ' for an automation whose owner is a viewer' : ''}`
-          : `not sent: ${error.message}`;
+          : `not sent: ${pseudo ? pseudo.hide(error.message) : error.message}`;
         break;
       }
     }
@@ -310,8 +332,14 @@ async function run(ctx, config, { nodeId }) {
     return await usage.gate(provider, async (live) => {
       const pseudo = pseudonymizerFor(live);
       const sections = await gather(ctx, config, live, owner, pseudo);
-      const promptConfig = pseudo ? { ...config, prompt: pseudo.text(config.prompt) } : config;
-      const message = buildUserMessage(ctx, promptConfig, sections, live.maxContextChars);
+      const promptConfig = pseudo ? { ...config, prompt: pseudo.hide(config.prompt) } : config;
+      const visible = await scopedContext(ctx, live);
+      const promptCtx = pseudo ? {
+        ...visible,
+        automation: { ...visible.automation, name: pseudo.text(visible.automation?.name) },
+        device: visible.device && { ...visible.device, name: pseudo.text(visible.device.name) },
+      } : visible;
+      const message = buildUserMessage(promptCtx, promptConfig, sections, live.maxContextChars);
       sent = message.sent;
       let answer;
       try {
@@ -386,6 +414,8 @@ module.exports = {
   proposalBlock,
   systemPrompt,
   buildUserMessage,
+  scopedContext,
+  OUTSIDE_SCOPE,
   sectionCalls,
   accessFor,
   exposed,

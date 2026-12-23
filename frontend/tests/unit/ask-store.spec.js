@@ -40,7 +40,7 @@ describe('ask store', () => {
     store.entries.push({ id: 'a1', status: 'done', question: 'what is down?', answer: { text: 'nothing' }, tools: [] })
     store.entries.push({ id: 'a0', status: 'failed', question: 'broken', error: 'x', tools: [] })
     await store.ask('and now?', { id: 'd1', name: 'core-sw' })
-    expect(askService.start).toHaveBeenCalledWith({ question: 'and now?', history: [{ question: 'what is down?', answer: 'nothing' }], deviceId: 'd1' })
+    expect(askService.start).toHaveBeenCalledWith({ question: 'and now?', history: [{ id: 'a1', question: 'what is down?', answer: 'nothing' }], deviceId: 'd1' })
     expect(store.running.id).toBe('a2')
     expect(store.running.deviceName).toBe('core-sw')
 

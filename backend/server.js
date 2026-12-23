@@ -27,6 +27,7 @@ const alertService = require('./src/services/alert.service');
 const systemStatusService = require('./src/services/system-status.service');
 const healthWatchService = require('./src/services/health-watch.service');
 const housekeepingService = require('./src/services/housekeeping.service');
+const automationApprovals = require('./src/services/automation/approvals');
 const pingRollup = require('./src/services/ping-rollup.service');
 const systemRollup = require('./src/services/system-rollup.service');
 const checkRollup = require('./src/services/checks/check-rollup.service');
@@ -97,6 +98,7 @@ async function startServer() {
     healthWatchService.start();
     // Daily cleanup: work that never finished, failed backups, old discovery scans
     housekeepingService.start();
+    automationApprovals.start();
     // The hourly ping history, written every few minutes and at shutdown
     pingRollup.start();
     // Hourly cloud API and job-run rollups for System Status trends, likewise
@@ -143,6 +145,7 @@ async function startServer() {
       systemStatusService.stop();
       healthWatchService.stop();
       housekeepingService.stop();
+      automationApprovals.stop();
       await pingRollup.stop(); // writes the unwritten hourly tallies
       await systemRollup.stop();
       await checkRollup.stop();
