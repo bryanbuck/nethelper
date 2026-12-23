@@ -12,6 +12,7 @@ A folder ending in `-live` holds **real replies**, anonymised (serials, MACs pas
 | `aos-cx-live/interfaces-vlans.json` | 6300F, FL.10.16.1060, 2026-11-04 | VLAN overlay reads; a plain `vlan access` port has `vlan_mode: null` | `topology-vlans.test.js` |
 | `aos-cx-live/vxlan-edge0.json`, `vxlan-edge1.json` | two 6300Fs with a static VXLAN (VNI 110), 2026-11-04 | The three reads of `getVxlanState()` | `topology-vxlan.test.js` |
 | `aos-cx-live/interfaces-vlans-lag.json`, `notifications-vlan-ack.json` | 6300F, FL.10.16, Central-managed, 2026-11-09 | Live tab VLAN columns: access, trunks, a LAG whose members carry no VLAN attributes; the subscribe ack | `live-state.test.js` |
+| `aos-cx-live/default-route.json` | two switches (one routes), Central-managed, 2026-12-23 | The default route's next hops per VRF; the next hop's key is `""` | `topology-beyond.test.js` |
 | `aos-cx-live/port-clients/` | three switches, 2026-11-12 | Interfaces, MAC table and ARP per switch (Port Identity) | `port-clients.test.js`, `port-client-service.test.js` |
 | `aos-cx-live/stp-instance-ports.json` | 6300F, FL.10.16, 2026-11-30 | STP port states while Root Guard held a port | `cx-stp.test.js` |
 | `aos-cx-live/stp-instance-ports-loop.json`, `stp-notifications.json` | 6300F, FL.10.16, 2026-12-10 | A loop cable (one end Backup); the notification socket's partial STP updates while BPDU Guard was set and removed | `stp-parsers.test.js` |

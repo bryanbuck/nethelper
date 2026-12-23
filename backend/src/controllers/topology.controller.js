@@ -62,6 +62,33 @@ class TopologyController {
     }
   }
 
+  async createCloud(req, res, next) {
+    try {
+      res.status(201).json({ success: true, data: await topologyService.saveCloud(null, req.body, req.user.id) });
+    } catch (error) {
+      next(error);
+    }
+  }
+
+  async updateCloud(req, res, next) {
+    try {
+      res.json({ success: true, data: await topologyService.saveCloud(req.params.cloudId, req.body, req.user.id) });
+    } catch (error) {
+      if (error.code === 'P2025') return res.status(404).json({ success: false, error: 'Cloud not found' });
+      next(error);
+    }
+  }
+
+  async deleteCloud(req, res, next) {
+    try {
+      await topologyService.deleteCloud(req.params.cloudId);
+      res.json({ success: true });
+    } catch (error) {
+      if (error.code === 'P2025') return res.status(404).json({ success: false, error: 'Cloud not found' });
+      next(error);
+    }
+  }
+
   async getDeviceNeighbors(req, res, next) {
     try {
       res.json({ success: true, data: await topologyService.getDeviceNeighbors(req.params.deviceId) });

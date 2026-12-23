@@ -43,7 +43,7 @@ import { useTheme } from 'vuetify'
 import * as THREE from 'three'
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js'
 import { CSS2DRenderer, CSS2DObject } from 'three/addons/renderers/CSS2DRenderer.js'
-import { layoutTopology } from '@/utils/topologyLayout'
+import { layoutTopology, placeClouds } from '@/utils/topologyLayout'
 import { scenePlan, hopPoints, arcPoint, FLOOR_TOP } from '@/utils/topology3d'
 import { DeviceStatusInfo, effectiveStatus } from '@/models/Device'
 import { TunnelStatusInfo } from '@/models/topology-vxlan'
@@ -91,7 +91,10 @@ let cameraAnim = null
 
 // --- the plan (pure; utils/topology3d.js) ---
 
-const positions = computed(() => layoutTopology(props.graph.nodes, props.graph.edges, props.savedPositions))
+const positions = computed(() => {
+  const placed = layoutTopology(props.graph.nodes, props.graph.edges, props.savedPositions)
+  return { ...placed, ...placeClouds(props.graph.beyond, placed, props.savedPositions) }
+})
 const plan = computed(() => scenePlan(props.graph, positions.value, {
   vlan: props.vlan,
   vlans: props.vlans,
@@ -101,7 +104,7 @@ const plan = computed(() => scenePlan(props.graph, positions.value, {
   vlanRoles: props.vlanRoles,
   vxlanRoles: props.vxlanRoles
 }))
-const nodesById = computed(() => new Map(props.graph.nodes.map((n) => [n.id, n])))
+const nodesById = computed(() => new Map([...props.graph.nodes, ...(props.graph.beyond?.nodes || [])].map((n) => [n.id, n])))
 
 // --- colors (theme hex values; WebGL can't read CSS variables) ---
 
@@ -349,6 +352,15 @@ function build() {
       if (node.dim) body.material.transparent = top.material.transparent = true
       if (node.dim) body.material.opacity = top.material.opacity = 0.45
       if (node.role === 'routes' || node.role === 'island') top.material.emissiveIntensity = 0.6
+    } else if (node.kind === 'cloud') {
+      // Three puffs, so it reads as a cloud from the side and from above.
+      const material = new THREE.MeshStandardMaterial({ color: dark.value ? 0x5c6675 : 0xd5dce6, roughness: 1 })
+      for (const [x, radius] of [[-1.1, 0.75], [0, 1.1], [1.2, 0.85]]) {
+        const puff = new THREE.Mesh(new THREE.SphereGeometry(radius, 20, 14), material)
+        puff.scale.y = 0.7
+        puff.position.set(x, radius * 0.7, 0)
+        group.add(puff)
+      }
     } else {
       const material = new THREE.MeshStandardMaterial({ color: GREY, transparent: true, opacity: node.kind === 'subnet' ? 0.3 : 0.55 })
       body = node.kind === 'subnet'
@@ -367,10 +379,10 @@ function build() {
       group.add(ring)
     }
     const isSelected = node.id === props.selectedId
-    if (isSelected || node.kind === 'device' || fewNodes) {
+    if (isSelected || node.kind === 'device' || node.kind === 'cloud' || fewNodes) {
       const name = data.name || data.sysName || node.id
-      const tag = label(name, isSelected ? data.ipAddress || data.mgmtIp : null, node.dim && !isSelected ? 'map3d-label-dim' : '')
-      tag.position.set(0, FLOOR_TOP + 0.3, 0)
+      const tag = label(name, isSelected ? data.ipAddress || data.mgmtIp : null, node.dim && node.kind !== 'cloud' && !isSelected ? 'map3d-label-dim' : '')
+      tag.position.set(0, (node.kind === 'cloud' ? 1.6 : FLOOR_TOP) + 0.3, 0)
       tag.center.set(0.5, 1.25) // above the device, not over it
       group.add(tag)
     }
@@ -391,6 +403,14 @@ function build() {
       const opacity = link.faded ? 0.3 : link.stp === 'blocked' ? 0.95 : 0.6
       addPicked(stpCollar(stop, new THREE.MeshBasicMaterial({ color: lineColor('warning'), transparent: true, opacity, depthWrite: false })), pick)
     }
+  }
+
+  for (const line of p.beyond) {
+    const material = new THREE.MeshBasicMaterial({
+      color: line.down ? lineColor('error') : linkColor({}), transparent: true, opacity: line.faded ? 0.18 : 0.8, depthWrite: false
+    })
+    const pick = { type: 'edge', data: { ...props.graph.beyond.edges.find((e) => e.id === line.id), beyond: true } }
+    addPicked(line.dashed ? dashedRod(line.a, line.b, 0.07, material) : rod(line.a, line.b, 0.07, material), pick)
   }
 
   buildVlanLayers(p)
@@ -827,6 +847,7 @@ watch(() => props.rideIndex, (index, previous) => {
 const structureKey = computed(() => [
   props.graph.nodes.map((n) => n.id).join('|'),
   props.graph.edges.map((e) => e.id).join('|'),
+  (props.graph.beyond?.edges || []).map((e) => e.id).join('|'),
   props.vlan, props.vlans.join(','), props.vni, props.vxlan, props.showMismatches, props.selectedId,
   JSON.stringify(props.savedPositions || {})
 ].join('#'))

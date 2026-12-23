@@ -19,6 +19,7 @@ Also applies to a cloud-managed AOS-CX or Junos switch with an IP and a linked d
 | Network Map neighbors | ✅ LLDP | ✅ LLDP | ✅ LLDP | 🟡 | ✅ LLDP + CDP | 🟡 |
 | VLAN overlay | ✅ | — (✅ through Central) | — (🟡 through Mist) | — | ✅ | 🟡 |
 | VXLAN overlay | ✅ static tunnels (🟡 EVPN) | — | — | — | — | — |
+| Network Map way out (default route) | ✅ | — | — (✅ through Mist) | — | — | — |
 | Port Identity (MAC/ARP tables) | ✅ | ✅ | ✅ | ✅ | ✅ | 🟡 |
 | PoE per port | ✅ | ✅ | ✅ | ✅ | ✅ | 🟡 |
 | DHCP snooping addresses | — | 🟡 | 🟡 | 🟡 | ✅ | 🟡 |
@@ -36,6 +37,7 @@ Spanning tree is also read from Aruba Central (AOS-CX only; Central reports none
 | Cloud scope backups | ✅ global, site collections, sites, device groups | ✅ org and sites | ✅ org and networks (🟡 templates) |
 | Network Map neighbors | ✅ | ✅ | ✅ |
 | VLAN overlay | ✅ | 🟡 | 🟡 |
+| Network Map way out | ✅ gateways' WAN uplinks | ✅ default gateway and public address | — |
 | Port Identity (wired clients) | ✅ | ✅ | ✅ |
 | Cloud alarms in Activity and notifications | ✅ | 🟡 (none raised in the test org) | 🟡 |
 | Event stream (changes within a minute) | — (webhooks only) | ✅ | — (webhooks only) |
@@ -62,7 +64,7 @@ Spanning tree is also read from Aruba Central (AOS-CX only; Central reports none
 | AOS-S | 2930F (WC.16.11), 2026-10-20 to 12-12 | Test, polls, LLDP, backup and diff, Port Identity over SSH (operator login), PoE, STP (backup port, BPDU protection, Loop Guard); under Central: config backup and diff over SSH with the opt-in (manager login), Port Identity's SSH opt-in, the config scrubber on its config (2026-12-12) | DHCP snooping bindings |
 | Junos | EX4000-12MP (24.4R2), Mist-managed, 2026-10-19 to 12-11 | NETCONF test, polls, LLDP, backup (with Mist's object, byte-stable), Port Identity over NETCONF and the SSH fallback, PoE, STP (backup port, BPDU protection, RSTP disabled or deleted: read as nothing held, 2026-12-11) | Test, polls and backup over the SSH fallback; DHCP snooping bindings; a Junos switch without Mist |
 | Cisco IOS | Catalyst 3560E (15.0(1)SE2), 2026-11-11 to 12-10 | Test, polls, backup (byte-identical rereads), LLDP and CDP (an IP phone), VLANs, Port Identity, PoE, DHCP snooping, `enable` from privilege 1, STP (backup port, Loop Guard, BPDU Guard err-disable) | IOS-XE; privilege 2–14; a stack |
-| Aruba Central | Two New Central tenants, 2026-10-16 onward | Sync, status refresh, config-out-of-sync alert, scope backups, site topology, per-switch VLANs, wired clients, alarms, address lookup, STP of a CX switch | — |
+| Aruba Central | Two New Central tenants, 2026-10-16 onward | Sync, status refresh, config-out-of-sync alert, scope backups, site topology (with a gateway's WAN uplinks), per-switch VLANs, wired clients, alarms, address lookup, STP of a CX switch | — |
 | Juniper Mist | One org (AP33, EX4000-12MP), 2026-10-19 onward | Sync, status flips, device and scope backups, neighbors, event stream (an AP unplugged showed offline in about 3 minutes), wired clients, address lookup, STP per port (backup port, BPDU protection) | An alarm actually raised; VLANs from port stats |
 | Cisco Meraki | One organization (MS switches, MR APs), 2026-12-01 and 2026-12-09 | Test, sync, status, device and scope backups (incl. a real config change), neighbors, wired clients, address lookup, cloud alarms (one raised and resolved) | MX appliances, stacks, templates, `alerting` status, a blocked STP port |
 | Alerts and the UI | The lab fleet in a browser, 2026-11-30 | Email server, an email and a Slack/Teams webhook channel, one message on open and one on resolve for an unplugged device; Port Identity settings, notes as operator and viewer, **Where is…**, PoE and STP chips; the spanning-tree alert opening on three switches at once (Loop Guard, BPDU Guard) and resolving once the loops were gone (2026-12-10) | Clients aging to unconfirmed and moved over days |

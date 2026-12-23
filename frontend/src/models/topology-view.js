@@ -12,13 +12,13 @@ const STORAGE_KEY = `${MAP_PREFERENCE_PREFIX}View`
 export const CARD_STYLES = ['compact', 'standard', 'detailed']
 
 const EVERYTHING = {
-  cards: 'standard', portLabels: true, minimap: true, unlinked: true, watched: true, unmanagedGear: true, unmanagedHosts: true
+  cards: 'standard', portLabels: true, minimap: true, unlinked: true, watched: true, unmanagedGear: true, unmanagedHosts: true, beyond: true
 }
 
 // Each preset sets everything but dimOnline, which is a way of looking, not an amount.
 export const VIEW_PRESETS = {
   simple: {
-    cards: 'compact', portLabels: false, minimap: false, unlinked: false, watched: false, unmanagedGear: true, unmanagedHosts: false
+    cards: 'compact', portLabels: false, minimap: false, unlinked: false, watched: false, unmanagedGear: true, unmanagedHosts: false, beyond: true
   },
   standard: EVERYTHING,
   detailed: { ...EVERYTHING, cards: 'detailed' }
@@ -63,20 +63,31 @@ function isShown(node, view, linked) {
 
 /**
  * The graph without what the view hides. A device linked only to something
- * hidden still counts as linked, as does one with a VXLAN tunnel.
+ * hidden still counts as linked, as does one with a VXLAN tunnel or a line to
+ * a cloud (`beyond`, models/topology-beyond.js).
  */
 export function visibleGraph(graph, view) {
-  const linked = new Set([...(graph.edges || []), ...(graph.vxlan?.tunnels || [])].flatMap((e) => [e.source, e.target]))
+  const beyond = view.beyond ? graph.beyond : null
+  const linked = new Set([...(graph.edges || []), ...(graph.vxlan?.tunnels || []), ...(beyond?.edges || [])].flatMap((e) => [e.source, e.target]))
   const nodes = graph.nodes.filter((n) => isShown(n, view, linked))
-  if (nodes.length === graph.nodes.length) return graph
+  if (nodes.length === graph.nodes.length) return view.beyond || !graph.beyond ? graph : { ...graph, beyond: null }
   const ids = new Set(nodes.map((n) => n.id))
   const drawn = (e) => ids.has(e.source) && ids.has(e.target)
   return {
     ...graph,
     nodes,
     edges: graph.edges.filter(drawn),
-    ...(graph.vxlan && { vxlan: { ...graph.vxlan, tunnels: (graph.vxlan.tunnels || []).filter(drawn) } })
+    ...(graph.vxlan && { vxlan: { ...graph.vxlan, tunnels: (graph.vxlan.tunnels || []).filter(drawn) } }),
+    beyond: beyond && visibleBeyond(beyond, ids)
   }
+}
+
+/** Lines to devices still drawn, and the clouds they leave from; a drawn cloud with no lines at all stays. */
+function visibleBeyond({ nodes, edges }, ids) {
+  const lines = edges.filter((e) => ids.has(e.target))
+  const used = new Set(lines.map((e) => e.source))
+  const had = new Set(edges.map((e) => e.source))
+  return { nodes: nodes.filter((n) => used.has(n.id) || !had.has(n.id)), edges: lines }
 }
 
 /** How many nodes the view hides, and how many of those are offline or in warning. */

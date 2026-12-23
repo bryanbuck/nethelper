@@ -41,6 +41,7 @@ What Aruba Central (New Central) and Juniper Mist actually returned, where it di
 
 - Client list (v1alpha1): `filter` rejects `ipv4`/`macAddress`, `limit=1000` is accepted, and recently disconnected clients are listed too. Device `search=` is free text.
 - Scope configuration with `view-type=EFFECTIVE` answers 400 (2026-10-16), so per-device effective config isn't captured. RADIUS shared secrets come back in plaintext (NetHelper fingerprints them).
+- Site topology lists a gateway's WAN uplinks as devices of type `Internet` or `LTE` (no MAC, no model), named after the uplink (`wan0_inet`), with `status` `Up`/`Down`, each linked to the gateway without ports (2026-10-19). A site whose gateway is offline has none (2026-12-23).
 - The classic `apigw-*` configuration endpoints don't answer on New Central; tokens come from HPE GreenLake SSO, not the API gateway.
 
 ## Juniper Mist
@@ -72,4 +73,5 @@ The org port stats search (`/api/v1/orgs/:org/stats/ports/search`) carries `stp_
 
 - `wired_clients/search`: `device_mac_port[]` carries the switch MAC, `port_id`, `vlan`, `ip` and `start`/`when` (first and last seen on that port). A listing isn't "present now": a 7-day search returned an offline switch's client last seen 6 days earlier, so the search window is about two collection intervals. Infrastructure (a neighbor switch, via LLDP) is listed as a wired client too.
 - `/orgs/:id/{devices,wired_clients,clients}/search?ip=` filters by exact IP. MACs are stored as bare hex (Central uses colons).
+- Device stats carry `ip_stat.gateway` (the device's own default gateway) and `ext_ip` (the public address Mist sees it from); an offline device keeps its last ones (2026-12-23).
 - No rate-limit headers; 5000 requests per hour per token is documented.

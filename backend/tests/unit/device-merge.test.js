@@ -40,7 +40,7 @@ const mockIdentity = { resolve: jest.fn(async () => null) };
 jest.mock('../../src/services/device-identity.service', () => mockIdentity);
 
 const deviceMerge = require('../../src/services/device-merge.service');
-const { groupDuplicates, mergedFields, rewriteSelection, rewriteElementDeviceIds, rewriteLayoutPositions, MergeError } = deviceMerge;
+const { groupDuplicates, mergedFields, rewriteSelection, rewriteElementDeviceIds, rewriteLayoutPositions, rewriteCloudLinks, MergeError } = deviceMerge;
 const deviceService = require('../../src/services/device.service');
 
 const direct = (over = {}) => ({
@@ -184,6 +184,15 @@ describe('rewriteLayoutPositions', () => {
   });
 });
 
+describe('rewriteCloudLinks', () => {
+  it('moves a hand-drawn line to the kept device, which keeps its own when it had one', () => {
+    const line = (id, label = null) => ({ node: `device:${id}`, label });
+    expect(rewriteCloudLinks([line('b', 'ISP'), line('c')], ['b'], 'a')).toEqual([line('a', 'ISP'), line('c')]);
+    expect(rewriteCloudLinks([line('a', 'mine'), line('b')], ['b'], 'a')).toEqual([line('a', 'mine')]);
+    expect(rewriteCloudLinks([line('c')], ['b'], 'a')).toBeNull();
+  });
+});
+
 describe('merge', () => {
   it('frees the serial first, re-points history, deletes sources, then updates the target', async () => {
     mockPrisma.device.findMany.mockResolvedValue([direct(), cloud()]);
@@ -227,6 +236,7 @@ describe('merge', () => {
       { id: 'a2', elements: [{ id: 't', data: { triggerType: 'manual', config: { deviceIds: ['other'] } } }] },
     ];
     mockTxRows.mapLayout = [{ scope: 'all', positions: { 'device:d-cloud': { x: 3, y: 4 } } }];
+    mockTxRows.mapCloud = [{ id: 'c1', links: [{ node: 'device:d-cloud', label: null }] }];
     const triggers = require('../../src/services/automation/trigger.service');
     const invalidate = jest.spyOn(triggers, 'invalidate');
     try {
@@ -234,6 +244,7 @@ describe('merge', () => {
     } finally {
       delete mockTxRows.automation;
       delete mockTxRows.mapLayout;
+      delete mockTxRows.mapCloud;
     }
     const raw = calls.filter(([op]) => op === '$executeRaw').map(([, c]) => c);
     const gone = raw.find((c) => /"goneDetail"/.test(c.sql));
@@ -244,6 +255,8 @@ describe('merge', () => {
     expect(autoUpdates[0].data.elements[0].data.config.deviceIds).toEqual(['d-direct']);
     expect(calls.find(([op]) => op === 'mapLayout.update')[1])
       .toEqual({ where: { scope: 'all' }, data: { positions: { 'device:d-direct': { x: 3, y: 4 } } } });
+    expect(calls.find(([op]) => op === 'mapCloud.update')[1])
+      .toEqual({ where: { id: 'c1' }, data: { links: [{ node: 'device:d-direct', label: null }] } });
     expect(invalidate).toHaveBeenCalled();
   });
 

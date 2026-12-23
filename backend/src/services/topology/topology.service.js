@@ -22,6 +22,7 @@ const { CapabilityError } = require('../cloud-providers/errors');
 const { resolveTransport } = require('../../utils/transport-router');
 const { detectPlatform, isCxRestCapable } = require('../../utils/device-platform');
 const { reconcileLinks } = require('./link-diff');
+const { makeWanSnapshot } = require('./wan-snapshot');
 const { buildGraph, buildResolver, discoveredSummary } = require('./graph');
 const { stpByDeviceFrom } = require('./link-stp');
 const logger = require('../../utils/logger');
@@ -100,6 +101,17 @@ function vxlanState(result, now) {
   };
 }
 
+/** The same for the way out (wan-snapshot.js): uplinks, default routes, public address. */
+function wanState(result, now) {
+  if (result.wanError) return { wanError: result.wanError };
+  return {
+    wan: result.wan || Prisma.DbNull,
+    wanSource: result.wan ? result.wanSource || result.source : null,
+    wanCollectedAt: result.wan ? now : null,
+    wanError: null,
+  };
+}
+
 /** Per-collection-run state: one cloud neighbor read per integration. */
 const newRun = () => ({ cloudNeighbors: new Map() });
 
@@ -120,19 +132,23 @@ class TopologyService {
   }
 
   /**
-   * VLANs for a cloud-managed device whose links came over a local transport:
-   * the cloud's port view (Mist), from the read the run shares anyway.
-   * `{ vlans: null }` for a direct device or a cloud without one.
+   * VLANs and the way out for a cloud-managed device whose links came over a
+   * local transport: the cloud's view (Mist), from the read the run shares
+   * anyway. `{ vlans: null }` for a direct device or a cloud without one.
    */
-  async cloudVlans(device, run) {
+  async cloudExtras(device, run) {
     if (device.managementMode !== 'cloud') return { vlans: null };
     try {
       const provider = await CloudProviderFactory.forDevice(device);
       if (!provider.supports('topology')) return { vlans: null };
       const entry = (await this.cloudNeighbors(provider, run)).get(device.serial);
-      return entry?.vlans ? { vlans: entry.vlans, vlanSource: provider.label } : { vlans: null };
+      return {
+        vlans: entry?.vlans || null,
+        ...(entry?.vlans && { vlanSource: provider.label }),
+        ...(entry?.wan && { wan: entry.wan, wanSource: provider.label }),
+      };
     } catch (error) {
-      return { vlans: null, vlanError: `${error.message}` };
+      return { vlans: null, vlanError: `${error.message}`, wanError: `${error.message}` };
     }
   }
 
@@ -158,9 +174,10 @@ class TopologyService {
    * Central's per-switch read).
    * `vlans` is a snapshot (vlan-membership.js), or null when the transport
    * gives none; `vlanError` is set when the VLAN read failed (links still count).
-   * `vxlan`/`vxlanError` likewise (vxlan-membership.js; AOS-CX REST only).
+   * `vxlan`/`vxlanError` likewise (vxlan-membership.js; AOS-CX REST only), and
+   * `wan`/`wanError` (wan-snapshot.js; AOS-CX REST, Mist, Central gateways).
    * @param {Object} [run] - per-run state from collectAll (shared cloud reads)
-   * @returns {Promise<{neighbors: Object[], identity: {chassisId, sysName}, source: string, vlans: Object|null, vlanError?: string, vxlan?: Object|null, vxlanError?: string}>}
+   * @returns {Promise<{neighbors: Object[], identity: {chassisId, sysName}, source: string, vlans: Object|null, vlanError?: string, vxlan?: Object|null, vxlanError?: string, wan?: Object|null, wanError?: string}>}
    * @throws {TopologySkip} when no transport can run; other errors are real failures
    */
   async collectNeighbors(device, run = newRun()) {
@@ -206,15 +223,23 @@ class TopologyService {
               vxlanError = error.message;
               logger.debug(`topology: no VXLAN state from ${device.name}: ${error.message}`);
             }
+            let wan = null;
+            let wanError;
+            try {
+              wan = makeWanSnapshot({ routes: await api.getDefaultRoutes() });
+            } catch (error) {
+              wanError = error.message;
+              logger.debug(`topology: no default route from ${device.name}: ${error.message}`);
+            }
             return {
-              neighbors, identity, source: 'AOS-CX REST', vlans, vlanError, vxlan, vxlanError,
+              neighbors, identity, source: 'AOS-CX REST', vlans, vlanError, vxlan, vxlanError, wan, wanError,
             };
           });
         }
         if (detectPlatform(device) === 'junos') {
           try {
             const result = await new JunosAPI(device, credentials).getLldpTopology();
-            return { ...result, source: 'Junos NETCONF', ...(await this.cloudVlans(device, run)) };
+            return { ...result, source: 'Junos NETCONF', ...(await this.cloudExtras(device, run)) };
           } catch (error) {
             // NETCONF is off by default on Junos; the SSH CLI is next in the matrix.
             if (error.code !== NetconfClient.NETCONF_UNAVAILABLE) throw error;
@@ -240,7 +265,7 @@ class TopologyService {
             continue;
           }
           return {
-            neighbors: entry.neighbors, identity: entry.identity, source: provider.label,
+            neighbors: entry.neighbors, identity: entry.identity, source: provider.label, wan: entry.wan || null,
             ...(await this.switchVlans(device, provider, entry)),
           };
         } catch (error) {
@@ -260,7 +285,7 @@ class TopologyService {
         const result = await sshDeviceService.getNeighbors(device, credentials);
         // VLANs from the CLI where the profile reads them (IOS), else from the cloud.
         if (result.vlans || result.vlanError) return { ...result, source: 'SSH' };
-        return { ...result, source: 'SSH', ...(await this.cloudVlans(device, run)) };
+        return { ...result, source: 'SSH', ...(await this.cloudExtras(device, run)) };
       }
     }
 
@@ -310,6 +335,7 @@ class TopologyService {
       lastSuccessAt: now,
       ...vlanState(result, now),
       ...vxlanState(result, now),
+      ...wanState(result, now),
     };
     await prisma.$transaction([
       ...creates.map((data) => prisma.deviceLink.create({ data: { ...data, deviceId: device.id } })),
@@ -410,7 +436,8 @@ class TopologyService {
   /**
    * @param {object} [opts]
    * @param {boolean} [opts.linksOnly=false] skip what only the map shows: the
-   *   VLAN overlay's edge (loadVlanEdge) and spanning tree on links (loadStp).
+   *   VLAN overlay's edge (loadVlanEdge), spanning tree on links (loadStp) and
+   *   the clouds beyond the gateways (beyond.js).
    *   Callers that only walk links (the blast_radius tool) pass true.
    */
   async getGraph({ site = null, includeDiscovered = false, linksOnly = false } = {}) {
@@ -421,9 +448,11 @@ class TopologyService {
       prisma.deviceTopologyState.findMany(),
       this.loadDiscovered(),
     ]);
-    const [edge, stp] = linksOnly ? [{}, null] : await Promise.all([this.loadVlanEdge({ devices, links }), this.loadStp()]);
+    const [edge, stp, clouds] = linksOnly
+      ? [{}, null, null]
+      : await Promise.all([this.loadVlanEdge({ devices, links }), this.loadStp(), prisma.mapCloud.findMany({ orderBy: { createdAt: 'asc' } })]);
     return buildGraph({
-      devices, links, states, discovered, site, includeDiscovered, edge, stp,
+      devices, links, states, discovered, site, includeDiscovered, edge, stp, clouds,
     });
   }
 
@@ -561,6 +590,20 @@ class TopologyService {
       create: { scope, positions: clean, updatedBy: userId || null },
       update: { positions: clean, updatedBy: userId || null },
     });
+  }
+
+  /** Create (no id) or replace a cloud drawn by hand. One line per node. */
+  async saveCloud(id, { name, kind, links }, userId) {
+    const byNode = new Map(links.map((l) => [l.node, { node: l.node, label: l.label?.trim() || null }]));
+    const data = {
+      name: name.trim(), kind, links: [...byNode.values()], updatedBy: userId || null,
+    };
+    if (!id) return getPrisma().mapCloud.create({ data });
+    return getPrisma().mapCloud.update({ where: { id }, data });
+  }
+
+  async deleteCloud(id) {
+    return getPrisma().mapCloud.delete({ where: { id } });
   }
 }
 

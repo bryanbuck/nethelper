@@ -95,6 +95,18 @@
         >
           Auto-arrange
         </v-btn>
+        <v-btn
+          v-if="canDraw"
+          variant="tonal"
+          size="small"
+          block
+          class="mt-2"
+          prepend-icon="mdi-cloud-plus-outline"
+          title="Draw a network no device reports: an ISP, MPLS, a partner"
+          @click="emit('add-cloud')"
+        >
+          Add a cloud
+        </v-btn>
       </v-card-text>
     </v-card>
   </v-menu>
@@ -117,9 +129,10 @@ const props = defineProps({
   mismatchCount: { type: Number, default: 0 },
   mismatchesDisabled: { type: Boolean, default: false },
   canArrange: { type: Boolean, default: false },
+  canDraw: { type: Boolean, default: false },
   compact: { type: Boolean, default: false }
 })
-const emit = defineEmits(['update:view', 'update:discovered', 'update:mismatches', 'arrange'])
+const emit = defineEmits(['update:view', 'update:discovered', 'update:mismatches', 'arrange', 'add-cloud'])
 
 const { xs } = useDisplay()
 const presets = Object.keys(VIEW_PRESETS)
@@ -129,6 +142,7 @@ const options = computed(() => [
   { key: 'portLabels', label: 'Port names on links', only2d: true },
   { key: 'unlinked', label: 'Devices with no links' },
   { key: 'watched', label: 'Watched devices' },
+  { key: 'beyond', label: 'Internet and other clouds' },
   { key: 'unmanagedGear', label: 'Network gear not in inventory' },
   { key: 'unmanagedHosts', label: 'Phones and computers not in inventory' },
   // Phones never have the minimap: it would cover a third of the map.

@@ -208,7 +208,9 @@
             :mismatches-disabled="mismatchesDisabled"
             :can-arrange="canEdit && !is3d && graph.nodes.length > 0"
             :compact="compactActions"
+            :can-draw="canEdit && graph.nodes.length > 0"
             @arrange="canvas?.relayout()"
+            @add-cloud="openCloudDialog()"
           />
         </div>
         <ActionButton
@@ -485,6 +487,20 @@
               <div v-if="selected.data.vlans.inferred.management" class="text-caption">{{ managementText(selected.data.vlans) }}</div>
             </template>
           </v-list-item>
+          <v-list-item v-if="selected.data.wan" prepend-icon="mdi-exit-to-app" subtitle="Way out" class="wrap-title">
+            <template #title>{{ wanTitle(selected.data.wan) }}</template>
+            <div v-for="u in selected.data.wan.uplinks" :key="u.name" class="text-caption" :class="u.up === false ? 'text-error' : 'text-medium-emphasis'">
+              {{ beyondLabel(u) }}{{ u.up ? ' · up' : '' }}
+            </div>
+            <div v-for="r in selected.data.wan.routes" :key="`${r.vrf}-${r.nextHop}`" class="text-caption text-medium-emphasis">
+              Default route {{ defaultRouteText(r) }}
+            </div>
+            <div v-if="selected.data.wan.publicIp" class="text-caption text-medium-emphasis">Public address: {{ selected.data.wan.publicIp }}</div>
+            <div v-if="selected.data.wan.source" class="text-caption text-medium-emphasis">
+              Via {{ selected.data.wan.source }}{{ selected.data.wan.collectedAt ? `, ${formatTime(selected.data.wan.collectedAt)}` : '' }}
+            </div>
+            <div v-if="selected.data.wan.error" class="text-caption text-warning">Last read failed: {{ selected.data.wan.error }}</div>
+          </v-list-item>
           <v-list-item v-if="selectedHostEdge.length || selected.data.vlans?.edgeSources" prepend-icon="mdi-ethernet" subtitle="At the edge" class="wrap-title">
             <template #title>{{ selectedHostEdge.length ? 'Hosts by VLAN' : edgeEmptyText(selected) }}</template>
             <div v-for="e in selectedHostEdge" :key="e.vlan" class="text-caption">
@@ -571,6 +587,9 @@
           </v-btn>
           <v-btn v-if="is3d" variant="text" prepend-icon="mdi-map-marker-path" @click="openRide(selected.id)">
             Trace path from here
+          </v-btn>
+          <v-btn v-if="canEdit" variant="text" prepend-icon="mdi-cloud-plus-outline" @click="openCloudDialog(selected.id)">
+            Add a cloud
           </v-btn>
         </div>
       </template>
@@ -721,8 +740,25 @@
           <div v-else class="text-body-2 text-medium-emphasis">
             Not seen by Discovery. Run a scan of its subnet to import it, or add it on the Devices page.
           </div>
+          <v-btn v-if="canEdit" class="mt-3" variant="text" prepend-icon="mdi-cloud-plus-outline" @click="openCloudDialog(selected.id)">
+            Add a cloud
+          </v-btn>
         </div>
       </template>
+
+      <!-- Cloud beyond the gateways, or a line to one -->
+      <MapCloudPanel
+        v-else-if="(panel === 'node' && selected?.kind === 'cloud') || (panel === 'beyond' && selectedLine)"
+        :cloud="selectedLine ? nodesById.get(selectedLine.source) : selected"
+        :line="selectedLine"
+        :lines="selectedCloudLines"
+        :nodes-by-id="nodesById"
+        :can-edit="canEdit"
+        :format-time="formatTime"
+        @close="closePanel"
+        @focus="focus"
+        @edit="(cloud) => openCloudDialog(null, cloud)"
+      />
 
       <!-- Subnet group -->
       <template v-else-if="panel === 'node' && selected?.kind === 'subnet'">
@@ -785,6 +821,15 @@
       </template>
     </v-navigation-drawer>
 
+    <MapCloudDialog
+      v-model="cloudDialog"
+      :cloud="cloudEdited"
+      :from="cloudFrom"
+      :items="cloudItems"
+      @saved="onCloudSaved"
+      @deleted="closePanel"
+    />
+
     <ImportDiscoveredDialog
       v-model="showImport"
       :target="importTarget"
@@ -814,8 +859,11 @@ import {
 import { useRoute, useRouter } from 'vue-router'
 import TopologyCanvas from '@/components/topology/TopologyCanvas.vue'
 import MapViewMenu from '@/components/topology/MapViewMenu.vue'
+import MapCloudPanel from '@/components/topology/MapCloudPanel.vue'
+import MapCloudDialog from '@/components/topology/MapCloudDialog.vue'
 import MapRideBar from '@/components/topology/MapRideBar.vue'
 import { stpBlockText } from '@/models/topology-stp'
+import { beyondLabel, defaultRouteText } from '@/models/topology-beyond'
 import { traceEndpoints } from '@/models/topology-endpoints'
 import { MAX_VLAN_LAYERS, LAYER_COLORS } from '@/utils/topology3d'
 import { comparePorts } from '@/utils/port-order'
@@ -835,7 +883,7 @@ const TopologyCanvas3D = defineAsyncComponent(() => import('@/components/topolog
 
 const canvas = ref(null)
 const selected = ref(null)
-const panel = ref(null) // 'node' | 'edge' | 'tunnel' | 'changes' | null
+const panel = ref(null) // 'node' | 'edge' | 'tunnel' | 'beyond' | 'changes' | null
 const panelOpen = computed(() => !!panel.value)
 const starting = ref(false)
 const pendingPositions = ref(null)
@@ -845,6 +893,7 @@ const searchModel = ref(null)
 const selectedEdge = ref(null)
 const showMismatches = ref(false)
 const selectedTunnel = ref(null)
+const selectedLine = ref(null) // a line to a cloud
 const initialVlan = parseInt(route.query.vlan, 10)
 const selectedVlan = ref(initialVlan >= 1 && initialVlan <= 4094 ? initialVlan : null)
 const initialVni = parseInt(route.query.vni, 10)
@@ -959,7 +1008,10 @@ const mapSettings = ref(readMapView())
 watch(mapSettings, writeMapView)
 const visible = computed(() => visibleGraph(graph.value, mapSettings.value))
 // A ride may pass through anything, so nothing is hidden while one is open.
-const shownGraph = computed(() => (is3d.value && rideOpen.value ? graph.value : visible.value))
+const shownGraph = computed(() => {
+  if (!is3d.value || !rideOpen.value) return visible.value
+  return mapSettings.value.beyond || !graph.value.beyond ? graph.value : { ...graph.value, beyond: null }
+})
 const hidden = computed(() => hiddenSummary(graph.value, shownGraph.value))
 // Saved positions with unsaved moves on top: hiding and showing devices lays
 // the map out again, and must not undo a drag.
@@ -1093,7 +1145,7 @@ const layerLegend = computed(() => layerVlans.value.map((vlan, i) => ({
 
 function openRide(fromId) {
   const node = fromId && nodesById.value.get(fromId)
-  if (node && node.kind !== 'subnet') rideFrom.value = fromId
+  if (node && !['subnet', 'cloud'].includes(node.kind)) rideFrom.value = fromId
   closePanel()
   rideOpen.value = true
 }
@@ -1159,7 +1211,8 @@ const lastCollectedText = computed(() => {
   return times.length ? formatTime(new Date(Math.max(...times))) : ''
 })
 
-const nodesById = computed(() => new Map(graph.value.nodes.map((n) => [n.id, n])))
+const nodesById = computed(() => new Map([...graph.value.nodes, ...(graph.value.beyond?.nodes || [])].map((n) => [n.id, n])))
+const selectedCloudLines = computed(() => (graph.value.beyond?.edges || []).filter((e) => e.source === selected.value?.id))
 
 // Read from the graph, not the selection, so it follows live updates.
 const selectedStatus = computed(() => DeviceStatusInfo[effectiveStatus(nodesById.value.get(selected.value?.id)?.data)] || DeviceStatusInfo.unknown)
@@ -1307,6 +1360,7 @@ async function load() {
 async function selectNode(node) {
   selectedEdge.value = null
   selectedTunnel.value = null
+  selectedLine.value = null
   selected.value = nodesById.value.get(node.id) || null
   panel.value = selected.value ? 'node' : null
   selectedChanges.value = []
@@ -1332,12 +1386,20 @@ function selectEdge(edge) {
   }
   selected.value = null
   selectedTunnel.value = null
+  selectedLine.value = null
+  if (edge?.beyond) {
+    selectedEdge.value = null
+    selectedLine.value = graph.value.beyond?.edges.find((e) => e.id === edge.id) || null
+    panel.value = selectedLine.value ? 'beyond' : null
+    return
+  }
   selectedEdge.value = graph.value.edges.find((e) => e.id === edge?.id) || null
   panel.value = selectedEdge.value ? 'edge' : null
 }
 
 function openTunnel(tunnel) {
   selected.value = null
+  selectedLine.value = null
   selectedEdge.value = null
   selectedTunnel.value = vxlan.value.tunnels.find((t) => t.id === tunnel?.id) || null
   panel.value = selectedTunnel.value ? 'tunnel' : null
@@ -1348,12 +1410,42 @@ function closePanel() {
   selected.value = null
   selectedEdge.value = null
   selectedTunnel.value = null
+  selectedLine.value = null
 }
 
 function focus(nodeId) {
   if (!nodesById.value.has(nodeId)) return
   canvas.value?.focusNode(nodeId)
   selectNode({ id: nodeId })
+}
+
+// --- clouds drawn by hand (components/topology/MapCloudDialog.vue) ---
+
+const cloudDialog = ref(false)
+const cloudEdited = ref(null)
+const cloudFrom = ref(null)
+const cloudItems = computed(() => graph.value.nodes
+  .filter((n) => ['device', 'ghost'].includes(n.kind) && !n.data.tunnelOnly)
+  .map((n) => ({ value: n.id, title: n.data.name || n.id }))
+  .sort((a, b) => a.title.localeCompare(b.title)))
+
+function openCloudDialog(from = null, cloud = null) {
+  cloudFrom.value = from
+  cloudEdited.value = cloud
+  cloudDialog.value = true
+}
+
+function onCloudSaved() {
+  // The toggle may be off: a cloud just drawn should be seen.
+  if (!mapSettings.value.beyond) mapSettings.value = { ...mapSettings.value, beyond: true }
+  if (selected.value) selected.value = nodesById.value.get(selected.value.id) || null
+  if (!selected.value) closePanel()
+  notifications.showSuccess('Cloud saved')
+}
+
+function wanTitle(wan) {
+  if (wan.uplinks.length) return `${wan.uplinks.length} WAN uplink${wan.uplinks.length === 1 ? '' : 's'}`
+  return wan.routes.length ? 'Default route' : wan.publicIp ? 'Reaches the Internet' : 'Not read'
 }
 
 async function openChanges() {

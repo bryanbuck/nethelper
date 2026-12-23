@@ -21,6 +21,9 @@
  * VLAN; both carry `stops`, a point a quarter of the way in from each end STP
  * blocks, where the renderer draws a collar around the line.
  *
+ * Beyond the gateways (`graph.beyond`): clouds join `nodes` with kind `cloud`,
+ * their lines are `beyond`, never `links`, so no tier or path uses them.
+ *
  * Scene ids: a floor node is its graph id, `vlan:<vlan>:<id>` its pad on a
  * VLAN tier, `vtep:<id>` its VTEP ring.
  */
@@ -109,21 +112,22 @@ export function arcPoint(a, c, b, t) {
  * @param {number|null} [options.vni]
  * @param {Map} [options.vlanRoles] - from vlanNodeRoles()
  * @param {Map} [options.vxlanRoles] - from vxlanNodeRoles()
- * @returns {{ nodes, links, vlanLayers, risers, vteps, joins, tunnels, bounds }} bounds:
+ * @returns {{ nodes, links, beyond, vlanLayers, risers, vteps, joins, tunnels, bounds }} bounds:
  *   the floor's extent, `radius`, `overlayY` (the VXLAN plane's height) and `top`
  */
 export function scenePlan(graph, positions, {
   vlan = null, vlans = [], showMismatches = false, vxlan = false, vni = null, vlanRoles = new Map(), vxlanRoles = new Map()
 } = {}) {
   const layerIds = [...new Set(vlans)].slice(0, MAX_VLAN_LAYERS)
-  const shown = (graph?.nodes || []).filter((n) => vxlan || !n.data?.tunnelOnly)
+  const shown = [...(graph?.nodes || []).filter((n) => vxlan || !n.data?.tunnelOnly), ...(graph?.beyond?.nodes || [])]
   const pts = shown.map((n) => centerOf(n, positions?.[n.id] || { x: 0, y: 0 }))
   const cx = pts.length ? (Math.min(...pts.map((p) => p.x)) + Math.max(...pts.map((p) => p.x))) / 2 : 0
   const cy = pts.length ? (Math.min(...pts.map((p) => p.y)) + Math.max(...pts.map((p) => p.y))) / 2 : 0
 
   const nodes = shown.map((n, i) => {
     let role = null
-    if (vxlan) role = vxlanRoles.get(n.id) || 'absent'
+    if (n.kind === 'cloud') role = null
+    else if (vxlan) role = vxlanRoles.get(n.id) || 'absent'
     else if (vlan !== null) role = vlanRoles.get(n.id) || 'unknown'
     return {
       id: n.id,
@@ -187,6 +191,14 @@ export function scenePlan(graph, positions, {
       })
     })
   }
+
+  const beyond = (graph?.beyond?.edges || []).filter((e) => byId.has(e.source) && byId.has(e.target)).map((e, _, all) => {
+    // Several uplinks of one gateway spread sideways, as parallel links do.
+    const group = all.filter((x) => x.source === e.source && x.target === e.target)
+    const offset = (group.indexOf(e) - (group.length - 1) / 2) * PARALLEL_GAP * 2
+    const shift = (p) => [p[0] + offset, p[1], p[2]]
+    return { id: e.id, a: shift(top(byId.get(e.source))), b: shift(top(byId.get(e.target))), dashed: e.how === 'route', down: e.up === false, faded: vxlan || layerIds.length > 0 || showMismatches }
+  })
 
   const vteps = []
   const tunnels = []
@@ -319,7 +331,7 @@ export function scenePlan(graph, positions, {
   }
 
   bounds.top = vxlan && vteps.length ? overlayY : layerIds.length ? layerY(layerIds.length - 1) : FLOOR_TOP
-  return { nodes, links, vlanLayers, risers, vteps, joins, tunnels, bounds }
+  return { nodes, links, beyond, vlanLayers, risers, vteps, joins, tunnels, bounds }
 }
 
 /**

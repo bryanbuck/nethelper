@@ -5,6 +5,7 @@
       :nodes="flowNodes"
       :edges="flowEdges"
       :node-types="nodeTypes"
+      :edge-types="edgeTypes"
       :nodes-connectable="false"
       :edges-updatable="false"
       :nodes-draggable="draggable"
@@ -54,6 +55,11 @@
  * says), `portLabels`, `minimap`, and `dimOnline`, which fades online devices.
  * With port labels off a link still says what is wrong with it.
  *
+ * Beyond the gateways (`graph.beyond`, models/topology-beyond.js): the Internet
+ * and other clouds in a row above the map, a line solid when its uplink was read
+ * or drawn by hand, dashed when worked out from a default route. An overlay
+ * fades them: clouds carry no VLAN.
+ *
  * Spanning tree (models/topology-stp.js): a link STP blocks for the view (no
  * VLAN: blocked for every VLAN; with the VLAN overlay: for that VLAN) is drawn
  * dashed and faded and labelled "STP blocked"; with no VLAN picked, a link
@@ -72,11 +78,14 @@ import '@vue-flow/minimap/dist/style.css'
 import DeviceNode from './nodes/DeviceNode.vue'
 import GhostNode from './nodes/GhostNode.vue'
 import SubnetGroupNode from './nodes/SubnetGroupNode.vue'
+import CloudNode from './nodes/CloudNode.vue'
+import BeyondEdge from './edges/BeyondEdge.vue'
 import { DeviceStatusInfo, effectiveStatus } from '@/models/Device'
-import { layoutTopology } from '@/utils/topologyLayout'
+import { layoutTopology, placeClouds } from '@/utils/topologyLayout'
 import { edgeVlanStatus, edgeMismatch, vlanEdgeAt, vlanEdgeKind, isManagementVlan } from '@/models/topology-vlans'
 import { visibleTunnels, tunnelStatusFor, tunnelLabel } from '@/models/topology-vxlan'
 import { edgeStpState, stpEdgeLabel } from '@/models/topology-stp'
+import { beyondLabel, beyondShifts } from '@/models/topology-beyond'
 
 const props = defineProps({
   graph: { type: Object, required: true },
@@ -106,8 +115,10 @@ const theme = useTheme()
 const nodeTypes = {
   device: markRaw(DeviceNode),
   ghost: markRaw(GhostNode),
-  subnet: markRaw(SubnetGroupNode)
+  subnet: markRaw(SubnetGroupNode),
+  cloud: markRaw(CloudNode)
 }
+const edgeTypes = { beyond: markRaw(BeyondEdge) }
 
 // vue-flow writes these into SVG attributes, where CSS variables don't resolve.
 const canvasColors = computed(() => theme.current.value.dark
@@ -123,10 +134,12 @@ const minimapColor = (node) => (node.type === 'device'
 // drag. They are recomputed only when the set of nodes or the saved layout
 // changes, or on relayout().
 const positions = ref({})
-const nodeIdsKey = computed(() => props.graph.nodes.map((n) => n.id).sort().join('|'))
+const clouds = computed(() => props.graph.beyond?.nodes || [])
+const nodeIdsKey = computed(() => [...props.graph.nodes, ...clouds.value].map((n) => n.id).sort().join('|'))
 
 function computePositions(force = false) {
-  positions.value = layoutTopology(props.graph.nodes, props.graph.edges, props.savedPositions, { force })
+  const placed = layoutTopology(props.graph.nodes, props.graph.edges, props.savedPositions, { force })
+  positions.value = { ...placed, ...placeClouds(props.graph.beyond, placed, force ? {} : props.savedPositions) }
 }
 
 watch([nodeIdsKey, () => props.savedPositions], () => computePositions(), { immediate: true })
@@ -155,7 +168,15 @@ function cardData(n, data) {
   return { ...data, cards: props.cards, dimmed: props.dimOnline && effectiveStatus(n.data) === 'online' }
 }
 
-const flowNodes = computed(() => props.graph.nodes
+const cloudNodes = computed(() => clouds.value.map((n) => ({
+  id: n.id,
+  type: 'cloud',
+  position: positions.value[n.id] || { x: 0, y: 0 },
+  data: n.data,
+  selected: n.id === props.selectedId
+})))
+
+const flowNodes = computed(() => [...cloudNodes.value, ...props.graph.nodes
   .filter((n) => props.vxlan || !n.data.tunnelOnly)
   .map((n) => {
     const overlay = nodeOverlay(n)
@@ -167,7 +188,7 @@ const flowNodes = computed(() => props.graph.nodes
       data: cardData(n, overlay.data),
       selected: n.id === props.selectedId
     }
-  }))
+  })])
 
 const nodesById = computed(() => new Map(props.graph.nodes.map((n) => [n.id, n])))
 
@@ -219,7 +240,25 @@ const tunnelEdges = computed(() => {
   })
 })
 
-const flowEdges = computed(() => [...cabledEdges.value, ...tunnelEdges.value])
+const beyondOffsets = computed(() => beyondShifts(props.graph.beyond?.edges))
+const beyondEdges = computed(() => (props.graph.beyond?.edges || []).map((e) => ({
+  id: e.id,
+  type: 'beyond',
+  source: e.source,
+  target: e.target,
+  label: props.portLabels || e.up === false ? beyondLabel(e) : '',
+  labelBgPadding: [4, 2],
+  labelBgBorderRadius: 4,
+  class: {
+    'topo-beyond': true,
+    'topo-beyond-route': e.how === 'route',
+    'topo-beyond-down': e.up === false,
+    'topo-edge-faded': props.vxlan || props.vlan !== null || props.showMismatches
+  },
+  data: { ...e, beyond: true, ...beyondOffsets.value.get(e.id) }
+})))
+
+const flowEdges = computed(() => [...cabledEdges.value, ...tunnelEdges.value, ...beyondEdges.value])
 
 function onDragStop({ nodes }) {
   for (const n of nodes) positions.value[n.id] = { x: Math.round(n.position.x), y: Math.round(n.position.y) }
@@ -271,7 +310,8 @@ defineExpose({ relayout, focusNode, fit: () => fitView({ padding: 0.15 }) })
 /* Custom nodes draw their own card; drop vue-flow's default chrome. */
 :deep(.vue-flow__node-device),
 :deep(.vue-flow__node-ghost),
-:deep(.vue-flow__node-subnet) {
+:deep(.vue-flow__node-subnet),
+:deep(.vue-flow__node-cloud) {
   padding: 0;
   border: none;
   background: transparent;
@@ -323,6 +363,12 @@ defineExpose({ relayout, focusNode, fit: () => fitView({ padding: 0.15 }) })
 :deep(.topo-status-text) { color: rgba(var(--v-theme-on-surface), var(--v-high-emphasis-opacity)); }
 :deep(.topo-ghost),
 :deep(.topo-subnet) { width: 200px; }
+
+:deep(.topo-cloud) {
+  width: 180px;
+  border-radius: 28px;
+  padding-inline: 16px;
+}
 
 :deep(.topo-ghost) {
   border-style: dashed;
@@ -460,6 +506,20 @@ defineExpose({ relayout, focusNode, fit: () => fitView({ padding: 0.15 }) })
 :deep(.topo-edge-stp-blocked .vue-flow__edge-text),
 :deep(.topo-edge-stp-partial .vue-flow__edge-text) {
   fill: rgb(var(--v-theme-warning-text));
+  font-weight: 600;
+}
+
+:deep(.topo-beyond-route .vue-flow__edge-path) {
+  stroke-dasharray: 6 5;
+}
+
+:deep(.topo-beyond-down .vue-flow__edge-path) {
+  stroke: rgb(var(--v-theme-error));
+  stroke-width: 2;
+}
+
+:deep(.topo-beyond-down .vue-flow__edge-text) {
+  fill: rgb(var(--v-theme-error));
   font-weight: 600;
 }
 

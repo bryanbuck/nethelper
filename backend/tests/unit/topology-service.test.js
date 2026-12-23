@@ -75,6 +75,7 @@ function stubCx(neighbors, extra = {}) {
     getLldpIdentity: async () => ({ chassisId: 'ec:67:94:00:20:00', sysName: 'Sw-Access1' }),
     getVlanMembership: async () => null,
     getVxlanState: async () => null,
+    getDefaultRoutes: async () => [],
     ...extra,
   }));
 }
@@ -260,6 +261,43 @@ test('IOS VLANs read over SSH are stored with the links; a failed VLAN read keep
   expect(mockStore.states.get('d-ios')).toMatchObject({ vlans, vlanError: 'show interfaces status did not answer' });
 });
 
+test('the default route is stored with the links; a failed read keeps the last one, none clears it', async () => {
+  const route = [{ vrf: 'default', nextHop: '192.168.252.1', interface: 'vlan252' }];
+  stubCx([], { getDefaultRoutes: async () => route });
+  await topology.collectDevice(cx);
+  const stored = { wan: { uplinks: [], publicIp: null, routes: [route[0]] }, wanSource: 'AOS-CX REST' };
+  expect(mockStore.states.get('d-cx')).toMatchObject({ ...stored, wanError: null });
+
+  stubCx([], { getDefaultRoutes: async () => { throw new Error('timeout'); } });
+  expect((await topology.collectDevice(cx)).status).toBe('ok');
+  expect(mockStore.states.get('d-cx')).toMatchObject({ ...stored, wanError: 'timeout' });
+
+  stubCx([]);
+  await topology.collectDevice(cx);
+  expect(mockStore.states.get('d-cx')).toMatchObject({ wanSource: null, wanError: null });
+});
+
+test('a gateway keeps its WAN uplinks while its cloud reports it offline', async () => {
+  const wan = { uplinks: [{ name: 'wan0', kind: 'internet', up: true }], routes: [], publicIp: null };
+  const entry = { neighbors: [], identity: {}, online: true, wan };
+  CloudProviderFactory.forDevice.mockResolvedValue({
+    integration: { id: 'central-1' }, label: 'Central', supports: () => true, listNeighbors: async () => new Map([['SN-GW', entry]]),
+  });
+  const gw = { id: 'd-gw', name: 'gw', serial: 'SN-GW', type: 'gateway', vendor: 'aruba', managementMode: 'cloud' };
+  await topology.collectDevice(gw);
+  entry.online = false;
+  entry.wan = null;
+  expect((await topology.collectDevice(gw)).status).toBe('skipped');
+  expect(mockStore.states.get('d-gw')).toMatchObject({ wan, wanSource: 'Central' });
+});
+
+test('saveCloud trims, keeps one line per node, and creates or replaces', async () => {
+  mockStore.mapCloud = { create: jest.fn(async (a) => a.data), update: jest.fn(async (a) => a) };
+  const body = { name: ' Comcast ', kind: 'internet', links: [{ node: 'device:a', label: ' fiber ' }, { node: 'device:a', label: '' }] };
+  expect(await topology.saveCloud(null, body, 'u1')).toEqual({ name: 'Comcast', kind: 'internet', links: [{ node: 'device:a', label: null }], updatedBy: 'u1' });
+  expect((await topology.saveCloud('c1', body, 'u1')).where).toEqual({ id: 'c1' });
+});
+
 test('saveLayout keeps only finite positions', async () => {
   mockStore.mapLayout = { upsert: jest.fn(async (args) => args.create) };
   const saved = await topology.saveLayout('all', {
@@ -270,7 +308,8 @@ test('saveLayout keeps only finite positions', async () => {
   expect(topology.validScope('bogus')).toBe(false);
 });
 
-test('getGraph reads the VLAN edge and STP by default and skips both with linksOnly', async () => {
+test('getGraph reads the VLAN edge, STP and clouds by default and skips them with linksOnly', async () => {
+  mockStore.mapCloud = { findMany: jest.fn(async () => []) };
   mockStore.device = { findMany: jest.fn(async () => []) };
   mockStore.deviceLink.findMany = jest.fn(async () => []);
   mockStore.deviceTopologyState.findMany = jest.fn(async () => []);
@@ -284,6 +323,7 @@ test('getGraph reads the VLAN edge and STP by default and skips both with linksO
     await topology.getGraph({ linksOnly: true });
     expect(edge).toHaveBeenCalledTimes(1);
     expect(stp).toHaveBeenCalledTimes(1);
+    expect(mockStore.mapCloud.findMany).toHaveBeenCalledTimes(1);
   } finally {
     discovered.mockRestore();
     edge.mockRestore();

@@ -19,6 +19,10 @@
  * the graph `vxlan` = { tunnels, vnis, unresolved }. Tunnels are not edges:
  * they follow the routed underlay, not cables, and are drawn only while the
  * overlay is on.
+ *
+ * Beyond the gateways (beyond.js): `beyond` = { nodes, edges }, the Internet and
+ * other clouds and the lines to them, apart from the graph for the same reason.
+ * Only when `clouds` is given.
  */
 
 const { isNetworkGear } = require('../../utils/device-platform');
@@ -29,6 +33,7 @@ const { applyVlanEdge } = require('./vlan-edge');
 const { inferVlanSnapshots } = require('./vlan-inference');
 const { applyLinkStp } = require('./link-stp');
 const { analyzeVxlan } = require('./vxlan-analysis');
+const { buildBeyond } = require('./beyond');
 
 const TIER = { gateway: 0, switch: 1, access_point: 2 };
 const GHOST_TIER = { gateway: 0, switch: 1, access_point: 2, phone: 3, host: 3, unknown: 3 };
@@ -191,6 +196,7 @@ function discoveredSummary(h) {
  * @param {Object[]} input.states - DeviceTopologyState rows
  * @param {Object[]} input.discovered - unimported DiscoveredDevice rows, newest first
  * @param {string|null} input.site - Device.location to scope to, or null for all
+ * @param {Object[]} [input.clouds] - MapCloud rows; leaves `beyond` out when absent
  * @param {boolean} input.includeDiscovered - add subnet groups of unmanaged hosts
  */
 function buildGraph({ devices, links, states = [], discovered = [], site = null, includeDiscovered = false }) {
@@ -478,11 +484,13 @@ function buildGraphJson(input) {
   applyVlanEdge(graph, vlans, snapshots, input.edge || {});
   // Which link ends spanning tree blocks (input.stp, optional; Trace path).
   applyLinkStp(graph, snapshots, input.stp);
+  const beyond = input.clouds ? buildBeyond(graph, input) : null;
   return {
     ...graph,
     edges: graph.edges.map(serializeEdge),
     vlans,
     vxlan: { tunnels, vnis, unresolved },
+    ...(beyond && { beyond }),
   };
 }
 
