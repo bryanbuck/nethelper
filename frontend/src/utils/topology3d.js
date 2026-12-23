@@ -21,7 +21,8 @@
  * VLAN; both carry `stops`, a point a quarter of the way in from each end STP
  * blocks, where the renderer draws a collar around the line.
  *
- * Beyond the gateways (`graph.beyond`): clouds join `nodes` with kind `cloud`,
+ * Beyond the gateways (`graph.beyond`): clouds (kind `cloud`) and
+ * gateways that are nowhere on the map (kind `hop`) join `nodes`,
  * their lines are `beyond`, never `links`, so no tier or path uses them.
  *
  * Scene ids: a floor node is its graph id, `vlan:<vlan>:<id>` its pad on a
@@ -126,7 +127,7 @@ export function scenePlan(graph, positions, {
 
   const nodes = shown.map((n, i) => {
     let role = null
-    if (n.kind === 'cloud') role = null
+    if (n.kind === 'cloud' || n.kind === 'hop') role = null
     else if (vxlan) role = vxlanRoles.get(n.id) || 'absent'
     else if (vlan !== null) role = vlanRoles.get(n.id) || 'unknown'
     return {

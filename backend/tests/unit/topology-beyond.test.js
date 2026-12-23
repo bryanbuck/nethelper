@@ -59,15 +59,33 @@ describe('drawing', () => {
 
   test('a next hop that is nowhere on the map: Internet with evidence, else Unknown network', () => {
     const at = (extra, wan = via('192.168.252.1')) => lines(map({ devices: [device('core', extra)], states: [state('core', wan)] }));
-    expect(at({})).toEqual(['cloud:unknown > device:core (route)']);
-    expect(at({ managementMode: 'cloud', cloudStatus: 'online' })).toEqual(['cloud:internet > device:core (route)']);
-    expect(at({ managementMode: 'cloud' })).toEqual(['cloud:unknown > device:core (route)']);
+    const through = (cloud, ip) => [`cloud:${cloud} > hop:|${ip} (route)`, `hop:|${ip} > device:core (hop)`];
+    expect(at({})).toEqual(through('unknown', '192.168.252.1'));
+    expect(at({ managementMode: 'cloud', cloudStatus: 'online' })).toEqual(through('internet', '192.168.252.1'));
+    expect(at({ managementMode: 'cloud' })).toEqual(through('unknown', '192.168.252.1'));
+    expect(at({}, { ...via('10.0.0.1'), publicIp: '203.0.113.9' })).toEqual(through('internet', '10.0.0.1'));
+    // A public next hop is the provider's: no box of its own.
     expect(at({}, via('8.8.8.8'))).toEqual(['cloud:internet > device:core (route)']);
-    expect(at({}, { ...via('10.0.0.1'), publicIp: '203.0.113.9' })).toEqual(['cloud:internet > device:core (route)']);
   });
 
-  test('a next hop on the map is named, by routed interface too, and draws nothing', () => {
+  test('the gateway box says who uses it, on which interface, and its port only when one is known', () => {
+    const input = { devices: [device('core'), device('other')], states: [state('core', { routes: [{ nextHop: '10.0.0.1', interface: 'vlan252' }] })] };
+    const at = (...hopSightings) => map({ ...input, hopSightings });
+    const seen = (deviceId, port, ip = '10.0.0.1') => ({ deviceId, port, ip });
+    const graph = at(seen('core', '1/1/51'));
+    expect(graph.beyond.nodes).toContainEqual({ id: 'hop:|10.0.0.1', kind: 'hop', data: { name: '10.0.0.1', usedBy: [{ id: 'device:core', name: 'core' }] } });
+    const port = (g) => g.beyond.edges.find((e) => e.how === 'hop').port;
+    expect(graph.beyond.edges).toContainEqual(expect.objectContaining({ how: 'hop', interface: 'vlan252', port: '1/1/51' }));
+    expect(port(at())).toBeNull();
+    expect(port(at(seen('core', '1/1/51'), seen('core', '1/1/52')))).toBeNull();
+    expect(port(at(seen('other', '1/1/9'), seen('core', '1/1/9', '10.0.0.2')))).toBeNull();
+    expect(graph.nodes).toHaveLength(2);
+    expect(graph.stats).toMatchObject({ devices: 2, ghosts: 0, links: 0 });
+  });
+
+  test('a next hop on the map is named, by routed interface too, and draws nothing where links join the two', () => {
     const graph = map({
+      links: [link('access', '1', { remoteSysName: 'core' })],
       devices: [device('access'), device('core')],
       states: [state('access', via('10.0.0.1')), state('core', null, [{ vlan: 10, ip: '10.0.0.1/24' }])],
     });
@@ -96,16 +114,34 @@ describe('drawing', () => {
     expect([holder('sw1'), holder('sw2')]).toEqual([['gw1'], ['gw2']]);
   });
 
+  test('the same address in an unrelated network is not this device\'s gateway', () => {
+    const devices = [device('core', { location: 'HQ' }), device('far', { location: 'Elsewhere' })];
+    const fw = link('far', '1', { remoteMac: 'aa:bb:cc:00:00:01', remoteSysName: 'fw', remoteMgmtIp: '10.0.0.1' });
+    const states = [state('core', via('10.0.0.1'))];
+    const holders = (links, site) => map({ devices, states, links, site }).nodes.find((n) => n.id === 'device:core').data.wan.routes[0].via.map((v) => v.name);
+    expect(holders([fw])).toEqual([]);
+    expect(lines(map({ devices, states, links: [fw] }))).toEqual(['cloud:unknown > hop:HQ|10.0.0.1 (route)', 'hop:HQ|10.0.0.1 > device:core (hop)']);
+    // Joined by links, however many: the same network.
+    expect(holders([fw, link('far', '2', { remoteSysName: 'core' })])).toEqual(['fw']);
+    // Inventory devices too.
+    const gw = device('gw', { location: 'Elsewhere', ipAddress: '10.0.0.1' });
+    const both = (links) => map({ devices: [...devices, gw], states, links }).nodes.find((n) => n.id === 'device:core').data.wan.routes[0].via;
+    expect(both([])).toEqual([]);
+    expect(both([link('gw', '1', { remoteSysName: 'core' })])).toEqual([{ id: 'device:gw', name: 'gw' }]);
+  });
+
   test('many devices with one gateway: a line from those that route, else from the best connected', () => {
     const devices = ['a', 'b', 'c'].map((id) => device(id));
     const links = [link('b', '1', { remoteSysName: 'a' }), link('b', '2', { remoteSysName: 'c' })];
     const flat = map({ devices, links, states: devices.map((d) => state(d.id, via('10.0.0.1'))) });
-    expect(lines(flat)).toEqual(['cloud:unknown > device:b (route)']);
+    expect(lines(flat)).toEqual(['cloud:unknown > hop:|10.0.0.1 (route)', 'hop:|10.0.0.1 > device:b (hop)']);
     expect(flat.beyond.edges[0].usedBy.map((d) => d.name)).toEqual(['a', 'b', 'c']);
 
     const svis = [{ vlan: 1, ip: '10.1.0.1/24' }, { vlan: 2, ip: '10.2.0.1/24' }];
     const routed = map({ devices, links, states: devices.map((d) => state(d.id, via('10.0.0.1'), d.id === 'b' ? [] : svis)) });
-    expect(lines(routed)).toEqual(['cloud:unknown > device:a (route)', 'cloud:unknown > device:c (route)']);
+    expect(lines(routed)).toEqual([
+      'cloud:unknown > hop:|10.0.0.1 (route)', 'hop:|10.0.0.1 > device:a (hop)', 'hop:|10.0.0.1 > device:c (hop)',
+    ]);
   });
 
   test('a default gateway NetHelper cannot read still has a way out; a switch in between does not get one', () => {
@@ -115,8 +151,11 @@ describe('drawing', () => {
     expect(lines(map({ devices, states, links }))).toEqual(['cloud:internet > ghost:aa:bb:cc:00:00:01 (route)']);
 
     const gateway = device('gw', { type: 'gateway', ipAddress: '10.0.0.1' });
-    expect(lines(map({ devices: [...devices, gateway], states }))).toEqual(['cloud:internet > device:gw (route)']);
-    expect(lines(map({ devices: [...devices, { ...gateway, type: 'switch' }], states }))).toEqual([]);
+    const cabled = [link('access', '1', { remoteSysName: 'gw' })];
+    expect(lines(map({ devices: [...devices, gateway], states, links: cabled }))).toEqual(['cloud:internet > device:gw (route)']);
+    expect(lines(map({ devices: [...devices, { ...gateway, type: 'switch' }], states, links: cabled }))).toEqual([]);
+    // A firewall in the inventory that sends no LLDP still connects to what routes to it.
+    expect(lines(map({ devices: [...devices, gateway], states }))).toEqual(['cloud:internet > device:gw (route)', 'device:gw > device:access (hop)']);
   });
 
   test('a cloud drawn by hand replaces the worked-out line of its device', () => {

@@ -448,11 +448,11 @@ class TopologyService {
       prisma.deviceTopologyState.findMany(),
       this.loadDiscovered(),
     ]);
-    const [edge, stp, clouds] = linksOnly
-      ? [{}, null, null]
-      : await Promise.all([this.loadVlanEdge({ devices, links }), this.loadStp(), prisma.mapCloud.findMany({ orderBy: { createdAt: 'asc' } })]);
+    const [edge, stp, clouds, hopSightings] = linksOnly
+      ? [{}, null, null, []]
+      : await Promise.all([this.loadVlanEdge({ devices, links }), this.loadStp(), prisma.mapCloud.findMany({ orderBy: { createdAt: 'asc' } }), this.loadHopSightings(states)]);
     return buildGraph({
-      devices, links, states, discovered, site, includeDiscovered, edge, stp, clouds,
+      devices, links, states, discovered, site, includeDiscovered, edge, stp, clouds, hopSightings,
     });
   }
 
@@ -471,6 +471,24 @@ class TopologyService {
     } catch (error) {
       logger.warn(`Network Map: spanning-tree state unavailable: ${error.message}`);
       return null;
+    }
+  }
+
+  /**
+   * The switch ports Port Identity sees the devices' next hops on (beyond.js).
+   * Best effort: without it a gateway is drawn without its port.
+   */
+  async loadHopSightings(states) {
+    const ips = [...new Set(states.flatMap((s) => (s.wan?.routes || []).map((r) => r.nextHop)))];
+    if (!ips.length) return [];
+    try {
+      return await getPrisma().portClient.findMany({
+        where: { ip: { in: ips }, state: { not: 'gone' } },
+        select: { deviceId: true, port: true, ip: true },
+      });
+    } catch (error) {
+      logger.warn(`Network Map: next-hop ports unavailable: ${error.message}`);
+      return [];
     }
   }
 
