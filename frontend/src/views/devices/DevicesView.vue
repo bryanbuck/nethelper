@@ -2,7 +2,7 @@
   <div class="devices-view">
     <v-container fluid class="pa-4">
       <!-- Header Section -->
-      <div class="page-header">
+      <div ref="pageHeader" class="page-header">
         <div class="page-heading">
           <h1 class="page-title">Device Management</h1>
           <p class="page-subtitle">
@@ -14,6 +14,7 @@
           <ActionButton
             variant="outlined"
             icon="mdi-map-search-outline"
+            :compact="compactHeader"
             label="Where is…"
             title="Find a device on a switch port by MAC, IP, hostname or port label"
             @click="portSearchOpen = true"
@@ -21,12 +22,14 @@
           <ActionButton
             variant="outlined"
             icon="mdi-chip"
+            :compact="compactHeader"
             label="Firmware Status"
             to="/devices/firmware"
           />
           <ActionButton
             variant="outlined"
             icon="mdi-folder-multiple-outline"
+            :compact="compactHeader"
             label="Groups"
             @click="groupsDialog = true"
           />
@@ -50,19 +53,22 @@
       </div>
 
       <!-- Network gear (switches, APs, gateways) or watched devices (printers, IoT...: ping only) -->
-      <v-btn-toggle
-        :model-value="deviceClass"
-        mandatory
-        color="primary"
-        variant="outlined"
-        density="comfortable"
-        class="mb-4"
-        aria-label="Device class"
-        @update:model-value="setDeviceClass"
-      >
-        <v-btn value="network" prepend-icon="mdi-lan">Network</v-btn>
-        <v-btn value="watched" prepend-icon="mdi-eye-outline">Watched</v-btn>
-      </v-btn-toggle>
+      <div class="d-flex flex-wrap align-center ga-2 mb-3">
+        <v-btn-toggle
+          :model-value="deviceClass"
+          mandatory
+          color="primary"
+          variant="outlined"
+          density="compact"
+          class="class-toggle"
+          aria-label="Device class"
+          @update:model-value="setDeviceClass"
+        >
+          <v-btn value="network" prepend-icon="mdi-lan">Network</v-btn>
+          <v-btn value="watched" prepend-icon="mdi-eye-outline">Watched</v-btn>
+        </v-btn-toggle>
+        <DeviceStatusStrip :items="statusItems" @select="onStatusTile" />
+      </div>
 
       <template v-if="deviceClass === 'watched'">
         <WatchedDevicesPanel ref="watchedPanel" />
@@ -70,28 +76,6 @@
       </template>
 
       <template v-else>
-        <!-- Quick Stats Cards: fleet-wide counts; a click filters the table by that status -->
-        <v-row class="mb-6">
-          <v-col v-for="card in shownCards" :key="card.key" cols="6" :md="shownCards.length > 4 ? true : 3">
-            <v-card
-              :variant="isActiveCard(card) ? 'flat' : 'tonal'"
-              :color="card.color"
-              class="stats-card"
-              link
-              :aria-pressed="isActiveCard(card)"
-              @click="selectStatus(card.status)"
-            >
-              <v-card-text class="d-flex align-center">
-                <div class="flex-grow-1">
-                  <div class="text-h5 font-weight-bold">{{ devicesStore.stats[card.key] }}</div>
-                  <div class="text-body-2">{{ card.label }}</div>
-                </div>
-                <v-icon size="32">{{ isActiveCard(card) && card.status ? 'mdi-filter' : card.icon }}</v-icon>
-              </v-card-text>
-            </v-card>
-          </v-col>
-        </v-row>
-      
         <!-- Likely duplicates (e.g. a device added by hand, then synced from the cloud) -->
         <v-alert
           v-if="currentDuplicate"
@@ -337,7 +321,9 @@ import { useRoute, useRouter } from 'vue-router'
 import { useDevicesStore } from '@/stores/devices'
 import { useSettingsStore } from '@/stores/settings'
 import { useWebSocket } from '@/composables/useWebSocket'
+import { useElementWidth } from '@/composables/useElementWidth'
 import WatchedDevicesPanel from '@/components/devices/WatchedDevicesPanel.vue'
+import DeviceStatusStrip from '@/components/devices/DeviceStatusStrip.vue'
 import WatchDeviceDialog from '@/components/devices/WatchDeviceDialog.vue'
 import DeviceTable from '@/components/devices/DeviceTable.vue'
 import DeviceEditDialog from '@/components/devices/DeviceEditDialog.vue'
@@ -586,26 +572,41 @@ const setFilter = (key, value) => {
 }
 
 const statCards = [
-  { key: 'online', status: 'online', label: 'Online Devices', color: 'success', icon: 'mdi-check-circle' },
-  { key: 'offline', status: 'offline', label: 'Offline Devices', color: 'error', icon: 'mdi-close-circle' },
-  { key: 'warning', status: 'warning', label: 'Warning Devices', color: 'warning', icon: 'mdi-alert-circle' },
-  { key: 'unknown', status: 'unknown', label: 'Unknown Status', color: 'grey', icon: 'mdi-help-circle' },
-  { key: 'total', status: null, label: 'Total Devices', color: 'primary', icon: 'mdi-devices' }
+  { key: 'online', status: 'online', label: 'Online', color: 'success', icon: 'mdi-check-circle' },
+  { key: 'offline', status: 'offline', label: 'Offline', color: 'error', icon: 'mdi-close-circle' },
+  { key: 'warning', status: 'warning', label: 'Warning', color: 'warning', icon: 'mdi-alert-circle' },
+  { key: 'unknown', status: 'unknown', label: 'Unknown', color: 'grey', icon: 'mdi-help-circle' },
+  { key: 'total', status: null, label: 'Total', color: 'primary', icon: 'mdi-devices' }
 ]
 
-// A card is lit while its status is among the picked ones
+// A tile is lit while its status is among the picked ones
 const isActiveCard = (card) => card.status !== null && statusFilter.value.includes(card.status)
 
 // Unknown (never observed) shows only while there is something in it
 const shownCards = computed(() => statCards.filter((card) =>
-  card.key !== 'unknown' || devicesStore.stats.unknown > 0 || isActiveCard(card)))
+  card.key !== 'unknown' || devicesStore.stats.unknown > 0 || isActiveCard(card))
+  .map((card) => ({ ...card, count: devicesStore.stats[card.key], active: isActiveCard(card) })))
 
-// A card shows only its status; clicking it again when it is the only one
+// A tile shows only its status; clicking it again when it is the only one
 // picked (or Total) clears the status filter
 const selectStatus = (status) => {
   const only = statusFilter.value.length === 1 && statusFilter.value[0] === status
   setFilter('status', status && !only ? status : null)
 }
+
+// The strip shows the listed class's counts; the Watched list keeps its own
+const statusItems = computed(() =>
+  (deviceClass.value === 'watched' ? watchedPanel.value?.statusItems || [] : shownCards.value))
+const onStatusTile = (status) => {
+  if (deviceClass.value === 'watched') watchedPanel.value?.selectStatus(status)
+  else selectStatus(status)
+}
+
+// The heading's buttons lose their labels before they would wrap under the title
+const HEADER_LABELS_WIDTH = 1020
+const pageHeader = ref(null)
+const headerWidth = useElementWidth(pageHeader)
+const compactHeader = computed(() => headerWidth.value !== null && headerWidth.value < HEADER_LABELS_WIDTH)
 
 // The Groups dialog's "Show devices" sets the group filter (<id> or 'none')
 const groupsDialog = ref(false)
@@ -624,15 +625,10 @@ onMounted(() => {
 <style scoped>
 .devices-view {
   background-color: rgb(var(--v-theme-background));
-  min-height: 100vh;
 }
 
-.stats-card {
-  transition: all 0.3s ease;
-}
-
-.stats-card:hover {
-  transform: translateY(-1px);
+.class-toggle {
+  height: 40px;
 }
 
 /* Style the snackbar action button to be bold and match notification text color */

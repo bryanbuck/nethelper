@@ -23,22 +23,7 @@
       </div>
 
       <v-row>
-        <v-col cols="6" md="3">
-          <StatsCard
-            title="Total Devices"
-            :value="devicesStore.stats.total"
-            icon="mdi-devices"
-            color="primary"
-            :trend="totalDevicesTrend.direction"
-            :trend-value="totalDevicesTrend.value"
-            trend-suffix=""
-            trend-label="since the last refresh"
-            :loading="devicesStore.loading"
-            show-actions
-            @action-click="$router.push('/devices')"
-          />
-        </v-col>
-        
+        <!-- Same order and icons as the Devices page's status row -->
         <v-col cols="6" md="3">
           <StatsCard
             title="Online Devices"
@@ -54,12 +39,12 @@
             @action-click="viewOnlineDevices"
           />
         </v-col>
-        
+
         <v-col cols="6" md="3">
           <StatsCard
             title="Offline Devices"
             :value="devicesStore.stats.offline"
-            icon="mdi-alert-circle"
+            icon="mdi-close-circle"
             color="error"
             :trend="offlineDevicesTrend.direction"
             :trend-value="offlineDevicesTrend.value"
@@ -70,12 +55,12 @@
             @action-click="viewOfflineDevices"
           />
         </v-col>
-        
+
         <v-col cols="6" md="3">
           <StatsCard
             title="Warning Devices"
             :value="devicesStore.stats.warning"
-            icon="mdi-alert-triangle"
+            icon="mdi-alert-circle"
             color="warning"
             :trend="warningDevicesTrend.direction"
             :trend-value="warningDevicesTrend.value"
@@ -84,6 +69,22 @@
             :loading="devicesStore.loading"
             show-actions
             @action-click="viewWarningDevices"
+          />
+        </v-col>
+
+        <v-col cols="6" md="3">
+          <StatsCard
+            title="Total Devices"
+            :value="devicesStore.stats.total"
+            icon="mdi-devices"
+            color="primary"
+            :trend="totalDevicesTrend.direction"
+            :trend-value="totalDevicesTrend.value"
+            trend-suffix=""
+            trend-label="since the last refresh"
+            :loading="devicesStore.loading"
+            show-actions
+            @action-click="$router.push('/devices')"
           />
         </v-col>
       </v-row>

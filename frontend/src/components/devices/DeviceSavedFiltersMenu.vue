@@ -5,6 +5,7 @@
         variant="outlined"
         :icon="current ? 'mdi-bookmark' : 'mdi-bookmark-outline'"
         label="Saved filters"
+        :compact="compact"
         v-bind="activator"
       />
     </template>
@@ -134,7 +135,9 @@ const props = defineProps({
   // The table's current view ({ filters, search, sortBy, page, itemsPerPage })
   view: { type: Object, required: true },
   // Turns a saved view into words for the list (filter labels need the table's options)
-  describe: { type: Function, required: true }
+  describe: { type: Function, required: true },
+  // Icon only (the toolbar has run out of room)
+  compact: { type: Boolean, default: false }
 })
 // apply: the saved filter's view ({ filters, search, sortBy }); the table keeps its page size
 const emit = defineEmits(['apply'])

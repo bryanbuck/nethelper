@@ -9,6 +9,7 @@
 const { ReportError, resolvePeriod, readFilters } = require('./report-common');
 const reportConfig = require('./report-config.service');
 const monthly = require('./monthly-summary');
+const statusDays = require('./status-days');
 
 const REPORTS = [require('./summary.report'), require('./availability.report'), require('./inventory.report'), require('./config-protection.report')];
 const CACHE_MS = 60 * 1000;
@@ -50,9 +51,8 @@ async function saveMonth(now = new Date()) {
   return monthly.saveDue((what) => make(summary, what, now.getTime()), await reportConfig.timeZone(), now.getTime());
 }
 
-async function run(id, query = {}) {
-  const report = REPORTS.find((r) => r.id === id);
-  if (!report) throw new ReportError('No such report', 404);
+/** Answer `build({ period, filters }, now)` for a query, kept a minute and shared by everyone asking the same. */
+async function cached(id, query, build) {
   const now = Date.now();
   const timeZone = await reportConfig.timeZone();
   const filters = readFilters(query);
@@ -61,8 +61,7 @@ async function run(id, query = {}) {
 
   const hit = cache.get(key);
   if (hit && now - hit.at < CACHE_MS) return hit.promise;
-  const build = id === 'summary' && monthly.wholeNetwork(filters) ? makeSummary : make;
-  const promise = build(report, { period, filters }, now);
+  const promise = build({ period, filters }, now);
   cache.delete(key);
   cache.set(key, { at: now, promise });
   if (cache.size > CACHE_MAX) cache.delete(cache.keys().next().value);
@@ -70,6 +69,18 @@ async function run(id, query = {}) {
   return promise;
 }
 
+async function run(id, query = {}) {
+  const report = REPORTS.find((r) => r.id === id);
+  if (!report) throw new ReportError('No such report', 404);
+  return cached(id, query, (what, now) => {
+    const build = id === 'summary' && monthly.wholeNetwork(what.filters) ? makeSummary : make;
+    return build(report, what, now);
+  });
+}
+
+/** Recorded status per day (status-days.js); the same period and filters as a report. */
+const statusByDay = (query = {}) => cached('status-days', query, (what) => statusDays.read(what));
+
 module.exports = {
-  list, run, saveMonth, ReportError, clearCache: () => cache.clear(),
+  list, run, statusByDay, saveMonth, ReportError, clearCache: () => cache.clear(),
 };

@@ -16,6 +16,9 @@ All notable changes to NetHelper. Versions follow [Semantic Versioning](https://
 
 ### Changed
 - **Slimmer page headings.** The title row on every page is about a third shorter with a smaller description, so more of the page fits on the screen, and the Network Map has the same margins as the other pages.
+- **More room for the list on the Devices page.** The status cards are now one slim row beside the Network/Watched switch, and still filter the list with a click. The table's toolbar stays on one row at every window size: its buttons become icons, then its title makes way for the search. Only filters in use take a second row.
+- **Dashboard tiles** are much shorter, in the same order as on the Devices page (Online, Offline, Warning, Total) and with the same icons. The warning tile had no icon at all.
+- **Dashboard: device status over time.** The doughnut is now a stacked chart of the last 30 days, showing the share of time devices spent online, in warning and offline each day, ending in a wide **Now** bar with the current percentages and counts. Click a status to list its devices.
 - **Device status is easier to see on the Network Map.** Each card has a colored stripe and a status icon, and a device that is offline, in warning or in maintenance is tinted; any status but online is also spelled out. The minimap uses the same colors, a VLAN or VXLAN overlay no longer fades the status away, and the device panel lists it.
 - **The Network Map's toolbar stays on one row**, leaving more room for the map: its fields shrink and its buttons become icons in a smaller window, and it folds away in a very narrow one. **Save layout** appears once something was moved, and a chip beside the page title counts VLAN mismatches and marks them.
 - **The Network Map's VLAN, VXLAN and Layers key can be minimized** at any screen size, and stays as you left it.

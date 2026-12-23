@@ -5020,6 +5020,24 @@
           "response": []
         },
         {
+          "name": "GET /reports/status-days",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/reports/status-days",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "reports",
+                "status-days"
+              ]
+            }
+          },
+          "response": []
+        },
+        {
           "name": "GET /reports/:id",
           "request": {
             "method": "GET",

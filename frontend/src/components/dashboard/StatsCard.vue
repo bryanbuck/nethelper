@@ -9,50 +9,36 @@
     @click="showActions && $emit('action-click')"
   >
     <!-- On a filled card everything inherits one readable color (contentStyle) -->
-    <v-card-text class="d-flex align-center justify-space-between" :style="contentStyle">
-      <div>
-        <div class="text-h4 font-weight-bold stats-value" :class="valueColor">
-          {{ formattedValue }}
+    <v-card-text class="stats-body" :style="contentStyle">
+      <div class="d-flex align-center ga-2">
+        <div class="stats-heading">
+          <span class="text-h5 font-weight-bold stats-value" :class="valueColor">{{ formattedValue }}</span>
+          <span class="text-body-2" :class="filled ? 'stats-secondary' : 'text-medium-emphasis'">{{ title }}</span>
         </div>
-        <div class="text-subtitle-1 mt-1" :class="filled ? 'stats-secondary' : 'text-medium-emphasis'">
-          {{ title }}
-        </div>
-        <div v-if="trend" class="d-flex align-center mt-2" :class="{ 'stats-secondary': filled }">
-          <v-icon 
-            :color="filled ? undefined : trendColor" 
-            size="small" 
-            class="mr-1"
-          >
+        <v-spacer />
+        <v-icon class="stats-icon" :color="filled ? undefined : iconColor" size="28" :icon="icon" />
+      </div>
+      <div class="stats-foot">
+        <div v-if="trend" class="d-flex align-center" :class="{ 'stats-secondary': filled }">
+          <v-icon :color="filled ? undefined : trendColor" size="small" class="mr-1">
             {{ trendIcon }}
           </v-icon>
-          <span 
-            class="text-caption font-weight-medium" 
-            :class="filled ? undefined : trendColor"
-          >
+          <span class="text-caption font-weight-medium" :class="filled ? undefined : trendColor">
             {{ trendValue }}{{ trendSuffix }} {{ trendLabel }}
           </span>
         </div>
-      </div>
-      <div class="stats-icon">
-        <v-icon 
-          :color="filled ? undefined : iconColor" 
-          size="48"
+        <v-btn
+          v-if="showActions"
+          class="stats-action"
+          variant="text"
+          size="x-small"
+          append-icon="mdi-arrow-right"
+          :color="filled ? 'inherit' : color"
         >
-          {{ icon }}
-        </v-icon>
+          View Details
+        </v-btn>
       </div>
     </v-card-text>
-    
-    <v-card-actions v-if="showActions" :style="contentStyle">
-      <v-btn 
-        variant="text" 
-        size="small" 
-        :color="filled ? 'inherit' : color"
-      >
-        View Details
-        <v-icon end>mdi-arrow-right</v-icon>
-      </v-btn>
-    </v-card-actions>
   </v-card>
 </template>
 
@@ -168,22 +154,49 @@ const iconColor = computed(() => {
   transform: translateY(-2px);
 }
 
+.stats-body {
+  padding: 8px 12px;
+}
+
+.stats-heading {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  column-gap: 8px;
+  min-width: 0;
+}
+
 .stats-value {
   line-height: 1.2;
+}
+
+/* What changed on the left, the link on the right; wraps when both don't fit */
+.stats-foot {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0 8px;
+}
+
+.stats-foot .text-caption {
+  letter-spacing: normal !important;
+}
+
+.stats-action {
+  margin-inline: auto -8px;
+  letter-spacing: normal;
+  text-transform: none;
 }
 
 .stats-icon {
   opacity: 0.7;
 }
 
-/* Phones show two cards per row: drop the icon, shrink the number. */
+/* Phones show two cards per row: drop the icon. */
 @media (max-width: 599.98px) {
   .stats-icon {
     display: none;
-  }
-
-  .stats-value {
-    font-size: 1.75rem !important;
   }
 }
 

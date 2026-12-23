@@ -14,6 +14,7 @@ const answer = (work, KnownError) => async (req, res, next) => {
 module.exports = {
   list: answer(() => reports.list(), reports.ReportError),
   run: answer((req) => reports.run(req.params.id, req.query), reports.ReportError),
+  statusDays: answer((req) => reports.statusByDay(req.query), reports.ReportError),
   getConfig: answer(() => reportConfig.get(), reportConfig.ReportConfigError),
   saveConfig: answer((req) => reportConfig.update(req.body || {}, req.user, req), reportConfig.ReportConfigError),
 };
