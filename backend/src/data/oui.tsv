@@ -2,8 +2,8 @@
 # public listings MA-L (oui.csv), MA-M (mam.csv) and MA-S (oui36.csv): https://standards-oui.ieee.org/
 # IEEE does not assert copyright in the public listing or restrict its distribution; it asks users to
 # obtain it from IEEE and update it regularly. Regenerate with `npm run oui:update` (scripts/update-oui.js).
-# downloaded: 2026-12-22
-# entries: 54229 (MA-L 40224, MA-M 6676, MA-S 7332)
+# downloaded: 2026-12-23
+# entries: 54230 (MA-L 40225, MA-M 6676, MA-S 7332)
 000000	Xerox
 000001	Xerox
 000002	Xerox
@@ -11963,6 +11963,7 @@
 0092FA	Shenzhen Wisky Technology
 009337	Intel
 009363	Uni-Link Technology
+0093A2	Maritime Infrastructure Partners
 0094A1	F5
 0094EC	Huawei
 009569	LSD Science and Technology
