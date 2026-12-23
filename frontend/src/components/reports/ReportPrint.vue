@@ -79,14 +79,18 @@ onBeforeUnmount(() => document.documentElement.classList.remove('printing-report
 <style>
 .report-print { display: none; }
 
-/* No size: the paper (Letter, A4, either way up) is chosen in the print dialog. */
+/* No size: the paper (Letter, A4, either way up) is chosen in the print dialog.
+   The half inch around the text is .report-print's own padding, repeated on every
+   page: a browser or a print dialog can drop the page's margins, not that. The
+   page itself only keeps a strip for its number (Chrome and Edge 131+). */
 @page report {
-  margin: 14mm 12mm 16mm;
-  /* Chrome and Edge 131+; other browsers number pages in their own footer. */
+  margin: 0 0 0.4in;
   @bottom-right {
+    padding-right: 0.5in;
     content: counter(page) ' / ' counter(pages);
     color: #555;
     font: 8pt Roboto, Arial, sans-serif;
+    vertical-align: top;
   }
 }
 
@@ -102,6 +106,9 @@ onBeforeUnmount(() => document.documentElement.classList.remove('printing-report
   .report-print {
     display: block;
     page: report;
+    padding: 0.5in;
+    -webkit-box-decoration-break: clone;
+    box-decoration-break: clone;
     color: #111;
     background: #fff;
     font: 9pt/1.35 Roboto, Arial, sans-serif;
