@@ -24,6 +24,19 @@ class ReportsService {
     }
   }
 
+  /**
+   * Seconds in each status per day over every device, for a trend (same params as run()).
+   * @returns {Promise<{ from, to, timeZone, recording: boolean, days: { day, estimated, devices, online, warning, offline, maintenance }[] }>}
+   */
+  async statusDays (params = {}) {
+    try {
+      const response = await api.get('/reports/status-days', { params })
+      return response.data.data
+    } catch (error) {
+      throw handleApiError(error, 'loading the status history')
+    }
+  }
+
   async getConfig () {
     try {
       const response = await api.get('/settings/reports')

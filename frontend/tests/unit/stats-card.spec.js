@@ -32,7 +32,7 @@ describe('StatsCard', () => {
     const text = wrapper.find('.v-card-text')
     expect(text.element.style.color).toBe(expected)
     expect(text.find('.stats-value').classes()).not.toContain('text-high-emphasis')
-    expect(wrapper.find('.v-card-actions').element.style.color).toBe(expected)
+    expect(text.find('.v-btn').text()).toBe('View Details')
     expect(wrapper.find('.v-btn').classes()).not.toContain('text-primary')
     expect(wrapper.find('.v-btn').classes()).not.toContain(`text-${color}`)
   })
