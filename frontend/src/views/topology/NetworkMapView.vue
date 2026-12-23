@@ -264,110 +264,114 @@
           <v-icon size="14">mdi-lan-pending</v-icon> marker.
         </v-alert>
         <div v-if="is3d && (layerVlans.length || layerVxlan) && !showNoLinksHint" class="map-legend">
-          <div
-            class="text-subtitle-2"
-            :class="{ 'legend-toggle': xs }"
-            :role="xs ? 'button' : undefined"
-            :aria-expanded="xs ? legendOpen : undefined"
-            @click="legendOpen = !legendOpen"
+          <button
+            type="button"
+            class="legend-toggle text-subtitle-2"
+            :aria-expanded="legendOpen"
+            :title="legendOpen ? 'Minimize the key' : 'Show the key'"
+            @click="toggleLegend"
           >
-            <v-icon v-if="xs" size="16" class="mr-1">{{ legendOpen ? 'mdi-chevron-up' : 'mdi-chevron-down' }}</v-icon>
+            <v-icon size="16" class="mr-1">{{ legendOpen ? 'mdi-chevron-up' : 'mdi-chevron-down' }}</v-icon>
             Layers
-          </div>
-          <div
-            v-for="layer in layerLegend"
-            v-show="!xs || legendOpen"
-            :key="layer.vlan"
-            class="text-caption"
-            :title="layer.entry ? `${vlanTitle(layer.entry)}: ${vlanSummaryText(layer.entry)}` : ''"
-          >
-            <span class="layer-swatch" :style="{ background: layer.color }" />
-            <strong>VLAN {{ layer.vlan }}</strong>
-            <span class="text-medium-emphasis"> · {{ layerLine(layer.entry) }}</span>
-          </div>
-          <div v-if="layerVlans.length" v-show="!xs || legendOpen" class="d-flex flex-wrap ga-3 mt-1 text-caption text-medium-emphasis">
-            <span><v-icon size="12" color="primary">mdi-rhombus</v-icon> routed</span>
-            <span><v-icon size="12" color="warning">mdi-circle-outline</v-icon> no path to a gateway</span>
-            <span><span class="swatch swatch-pruned" /> not allowed one side</span>
-            <span><v-icon size="12">mdi-tunnel-outline</v-icon> VXLAN extension</span>
-            <span><v-icon size="12">mdi-circle-double</v-icon> halo: hosts on it (wider = more)</span>
-            <span><v-icon size="12">mdi-circle-outline</v-icon> hollow: transit only</span>
-            <span><v-icon size="12" color="primary">mdi-square-outline</v-icon> managed on it</span>
-            <span><v-icon size="12" color="info">mdi-circle-small</v-icon> watched device</span>
-            <span v-if="hasStpBlocks"><span class="swatch swatch-stp" /> spanning tree blocks it (ring at the blocked end)</span>
-          </div>
-          <div v-if="layerVxlan" v-show="!xs || legendOpen" class="text-caption text-truncate mt-1">
-            <strong>VXLAN</strong>
-            <span class="text-medium-emphasis">
-              · {{ selectedVni !== null ? (selectedVniEntry ? `${vniTitle(selectedVniEntry)}, ${vniSummaryText(selectedVniEntry)}` : `No VTEP on this map has VNI ${selectedVni}.`) : fabricSummaryText(vxlan) }}
-            </span>
-          </div>
-          <div v-if="layerVlans.length" v-show="!xs || legendOpen" class="text-caption text-medium-emphasis">
-            A device without VLAN data has no pad; an AP or host takes its VLANs from its switch port (fainter pad).
-          </div>
+          </button>
+          <template v-if="legendOpen">
+            <div
+              v-for="layer in layerLegend"
+              :key="layer.vlan"
+              class="text-caption"
+              :title="layer.entry ? `${vlanTitle(layer.entry)}: ${vlanSummaryText(layer.entry)}` : ''"
+            >
+              <span class="layer-swatch" :style="{ background: layer.color }" />
+              <strong>VLAN {{ layer.vlan }}</strong>
+              <span class="text-medium-emphasis"> · {{ layerLine(layer.entry) }}</span>
+            </div>
+            <div v-if="layerVlans.length" class="d-flex flex-wrap ga-3 mt-1 text-caption text-medium-emphasis">
+              <span><v-icon size="12" color="primary">mdi-rhombus</v-icon> routed</span>
+              <span><v-icon size="12" color="warning">mdi-circle-outline</v-icon> no path to a gateway</span>
+              <span><span class="swatch swatch-pruned" /> not allowed one side</span>
+              <span><v-icon size="12">mdi-tunnel-outline</v-icon> VXLAN extension</span>
+              <span><v-icon size="12">mdi-circle-double</v-icon> halo: hosts on it (wider = more)</span>
+              <span><v-icon size="12">mdi-circle-outline</v-icon> hollow: transit only</span>
+              <span><v-icon size="12" color="primary">mdi-square-outline</v-icon> managed on it</span>
+              <span><v-icon size="12" color="info">mdi-circle-small</v-icon> watched device</span>
+              <span v-if="hasStpBlocks"><span class="swatch swatch-stp" /> spanning tree blocks it (ring at the blocked end)</span>
+            </div>
+            <div v-if="layerVxlan" class="text-caption text-truncate mt-1">
+              <strong>VXLAN</strong>
+              <span class="text-medium-emphasis">
+                · {{ selectedVni !== null ? (selectedVniEntry ? `${vniTitle(selectedVniEntry)}, ${vniSummaryText(selectedVniEntry)}` : `No VTEP on this map has VNI ${selectedVni}.`) : fabricSummaryText(vxlan) }}
+              </span>
+            </div>
+            <div v-if="layerVlans.length" class="text-caption text-medium-emphasis">
+              A device without VLAN data has no pad; an AP or host takes its VLANs from its switch port (fainter pad).
+            </div>
+          </template>
         </div>
         <div v-else-if="!is3d && overlay === 'vlan' && selectedVlan !== null && !showNoLinksHint" class="map-legend">
-          <!-- Phones: the legend is one line until tapped, so it doesn't cover the map -->
-          <div
-            class="text-subtitle-2"
-            :class="{ 'legend-toggle': xs }"
-            :role="xs ? 'button' : undefined"
-            :aria-expanded="xs ? legendOpen : undefined"
-            @click="legendOpen = !legendOpen"
+          <button
+            type="button"
+            class="legend-toggle text-subtitle-2"
+            :aria-expanded="legendOpen"
+            :title="legendOpen ? 'Minimize the key' : 'Show the key'"
+            @click="toggleLegend"
           >
-            <v-icon v-if="xs" size="16" class="mr-1">{{ legendOpen ? 'mdi-chevron-up' : 'mdi-chevron-down' }}</v-icon>
+            <v-icon size="16" class="mr-1">{{ legendOpen ? 'mdi-chevron-up' : 'mdi-chevron-down' }}</v-icon>
             {{ selectedVlanEntry ? vlanTitle(selectedVlanEntry) : `VLAN ${selectedVlan}` }}
             <v-chip v-if="selectedVlanEntry?.names.length > 1" size="x-small" color="warning" variant="tonal" class="ml-1">
               names differ
             </v-chip>
-          </div>
-          <div v-show="!xs || legendOpen" class="text-caption text-medium-emphasis">
-            {{ selectedVlanEntry ? vlanSummaryText(selectedVlanEntry) : 'No device on this map carries it.' }}
-          </div>
-          <div v-if="selectedVlanEntry?.edge" v-show="!xs || legendOpen" class="text-caption text-medium-emphasis">
-            <v-icon size="14">mdi-ethernet</v-icon> {{ vlanEdgeSummaryText(selectedVlanEntry) }}
-          </div>
-          <div v-show="!xs || legendOpen" class="d-flex flex-wrap ga-3 mt-1 text-caption">
-            <span><span class="swatch swatch-carried" /> carried</span>
-            <span><span class="swatch swatch-pruned" /> not allowed on one side</span>
-            <span><span class="swatch swatch-unknown" /> no VLAN data</span>
-            <span><v-icon size="14" color="primary">mdi-router</v-icon> routed here</span>
-            <span><span class="swatch swatch-transit" /> transit only</span>
-            <span><v-icon size="14" color="primary">mdi-cog-outline</v-icon> managed on it</span>
-            <span v-if="hasStpBlocks"><span class="swatch swatch-stp" /> spanning tree blocks it</span>
-          </div>
-          <div v-if="selectedVlanEntry?.vnis?.length" v-show="!xs || legendOpen" class="text-caption mt-1">
-            <v-icon size="14">mdi-tunnel-outline</v-icon>
-            Extended over VXLAN (VNI {{ selectedVlanEntry.vnis.join(', ') }}):
-            <a href="#" @click.prevent="showVni(selectedVlanEntry.vnis[0])">show tunnels</a>
-          </div>
+          </button>
+          <template v-if="legendOpen">
+            <div class="text-caption text-medium-emphasis">
+              {{ selectedVlanEntry ? vlanSummaryText(selectedVlanEntry) : 'No device on this map carries it.' }}
+            </div>
+            <div v-if="selectedVlanEntry?.edge" class="text-caption text-medium-emphasis">
+              <v-icon size="14">mdi-ethernet</v-icon> {{ vlanEdgeSummaryText(selectedVlanEntry) }}
+            </div>
+            <div class="d-flex flex-wrap ga-3 mt-1 text-caption">
+              <span><span class="swatch swatch-carried" /> carried</span>
+              <span><span class="swatch swatch-pruned" /> not allowed on one side</span>
+              <span><span class="swatch swatch-unknown" /> no VLAN data</span>
+              <span><v-icon size="14" color="primary">mdi-router</v-icon> routed here</span>
+              <span><span class="swatch swatch-transit" /> transit only</span>
+              <span><v-icon size="14" color="primary">mdi-cog-outline</v-icon> managed on it</span>
+              <span v-if="hasStpBlocks"><span class="swatch swatch-stp" /> spanning tree blocks it</span>
+            </div>
+            <div v-if="selectedVlanEntry?.vnis?.length" class="text-caption mt-1">
+              <v-icon size="14">mdi-tunnel-outline</v-icon>
+              Extended over VXLAN (VNI {{ selectedVlanEntry.vnis.join(', ') }}):
+              <a href="#" @click.prevent="showVni(selectedVlanEntry.vnis[0])">show tunnels</a>
+            </div>
+          </template>
         </div>
         <div v-else-if="vxlanShown && !showNoLinksHint" class="map-legend">
-          <div
-            class="text-subtitle-2"
-            :class="{ 'legend-toggle': xs }"
-            :role="xs ? 'button' : undefined"
-            :aria-expanded="xs ? legendOpen : undefined"
-            @click="legendOpen = !legendOpen"
+          <button
+            type="button"
+            class="legend-toggle text-subtitle-2"
+            :aria-expanded="legendOpen"
+            :title="legendOpen ? 'Minimize the key' : 'Show the key'"
+            @click="toggleLegend"
           >
-            <v-icon v-if="xs" size="16" class="mr-1">{{ legendOpen ? 'mdi-chevron-up' : 'mdi-chevron-down' }}</v-icon>
+            <v-icon size="16" class="mr-1">{{ legendOpen ? 'mdi-chevron-up' : 'mdi-chevron-down' }}</v-icon>
             {{ selectedVni !== null ? (selectedVniEntry ? vniTitle(selectedVniEntry) : `VNI ${selectedVni}`) : 'VXLAN tunnels' }}
             <v-chip v-if="selectedVniEntry?.vlanDiffers" size="x-small" color="warning" variant="tonal" class="ml-1">
               VLANs differ
             </v-chip>
-          </div>
-          <div v-show="!xs || legendOpen" class="text-caption text-medium-emphasis">
-            {{ selectedVni !== null ? (selectedVniEntry ? vniSummaryText(selectedVniEntry) : 'No VTEP on this map has it.') : fabricSummaryText(vxlan) }}
-          </div>
-          <div v-show="!xs || legendOpen" class="d-flex flex-wrap ga-3 mt-1 text-caption">
-            <span><span class="swatch swatch-tunnel" /> carried</span>
-            <span><span class="swatch swatch-tunnel swatch-tunnel-one-sided" /> one side only</span>
-            <span><span class="swatch swatch-tunnel swatch-tunnel-down" /> down</span>
-            <span><span class="swatch swatch-unknown" /> far end not read</span>
-          </div>
-          <div v-for="u in legendUnresolved" v-show="!xs || legendOpen" :key="`${u.node}-${u.remoteIp}`" class="text-caption text-warning">
-            {{ nodeName(u.node) }} has a peer at {{ u.remoteIp }} that matches no device
-          </div>
+          </button>
+          <template v-if="legendOpen">
+            <div class="text-caption text-medium-emphasis">
+              {{ selectedVni !== null ? (selectedVniEntry ? vniSummaryText(selectedVniEntry) : 'No VTEP on this map has it.') : fabricSummaryText(vxlan) }}
+            </div>
+            <div class="d-flex flex-wrap ga-3 mt-1 text-caption">
+              <span><span class="swatch swatch-tunnel" /> carried</span>
+              <span><span class="swatch swatch-tunnel swatch-tunnel-one-sided" /> one side only</span>
+              <span><span class="swatch swatch-tunnel swatch-tunnel-down" /> down</span>
+              <span><span class="swatch swatch-unknown" /> far end not read</span>
+            </div>
+            <div v-for="u in legendUnresolved" :key="`${u.node}-${u.remoteIp}`" class="text-caption text-warning">
+              {{ nodeName(u.node) }} has a peer at {{ u.remoteIp }} that matches no device
+            </div>
+          </template>
         </div>
         <div v-else-if="(is3d || overlay === 'vlan') && showMismatches && !showNoLinksHint" class="map-legend">
           <div class="text-subtitle-2">VLAN mismatches</div>
@@ -885,12 +889,35 @@ const importDefaults = ref({})
 
 const canEdit = computed(() => ['admin', 'operator'].includes(authStore.userRole))
 
-// Phones: a full-width details panel, the toolbar folded behind an options
-// toggle, and a one-line legend until tapped.
+// Phones: a full-width details panel, and the toolbar folded behind an options
+// toggle.
 const { xs, width: viewportWidth } = useDisplay()
 const optionsOpen = ref(false)
 const showOptions = computed(() => !xs.value || optionsOpen.value)
-const legendOpen = ref(false)
+// The legend minimizes to its title line. Until the user picks, it starts
+// minimized on a phone and open elsewhere; the choice is kept per browser.
+const LEGEND_KEY = 'nethelper.mapLegend'
+const legendChoice = ref(readLegendChoice())
+const legendOpen = computed(() => (legendChoice.value ? legendChoice.value === 'open' : !xs.value))
+
+function readLegendChoice() {
+  try {
+    const saved = localStorage.getItem(LEGEND_KEY)
+    return ['open', 'minimized'].includes(saved) ? saved : null
+  } catch {
+    return null
+  }
+}
+
+function toggleLegend() {
+  legendChoice.value = legendOpen.value ? 'minimized' : 'open'
+  try {
+    localStorage.setItem(LEGEND_KEY, legendChoice.value)
+  } catch {
+    // Storage blocked: the choice lasts until the page is left
+  }
+}
+
 const graph = computed(() => topologyStore.graph)
 // Some link on the map has a port spanning tree blocks (legends add a swatch).
 const hasStpBlocks = computed(() => (graph.value?.edges || []).some((e) => e.stp?.blocked?.length))
@@ -1440,6 +1467,9 @@ onMounted(load)
 }
 
 .legend-toggle {
+  display: block;
+  width: 100%;
+  text-align: start;
   cursor: pointer;
 }
 
@@ -1475,11 +1505,6 @@ onMounted(load)
   .map-options-toggle {
     order: -1;
   }
-
-  .map-legend {
-    right: 12px;
-    max-width: none;
-  }
 }
 
 .map-hint {
@@ -1496,7 +1521,7 @@ onMounted(load)
   top: 12px;
   left: 12px;
   z-index: 5;
-  max-width: 460px;
+  max-width: min(460px, calc(100% - 24px));
   padding: 8px 12px;
   border-radius: 8px;
   background: rgb(var(--v-theme-surface));
