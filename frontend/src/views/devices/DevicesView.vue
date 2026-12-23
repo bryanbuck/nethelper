@@ -2,10 +2,10 @@
   <div class="devices-view">
     <v-container fluid class="pa-4">
       <!-- Header Section -->
-      <div class="d-flex flex-wrap align-center justify-space-between ga-2 mb-6">
-        <div>
-          <h1 class="text-h4 font-weight-bold mb-1">Device Management</h1>
-          <p class="text-subtitle-1 text-medium-emphasis mb-0">
+      <div class="page-header">
+        <div class="page-heading">
+          <h1 class="page-title">Device Management</h1>
+          <p class="page-subtitle">
             Monitor and manage your network infrastructure devices
           </p>
         </div>

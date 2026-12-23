@@ -1,12 +1,11 @@
 <template>
   <v-container fluid class="pa-4">
-    <div class="d-flex flex-wrap align-center ga-2 mb-4">
-      <v-btn icon="mdi-arrow-left" variant="text" to="/reports" aria-label="All reports" />
-      <div>
-        <h1 class="text-h4 font-weight-bold">{{ report?.title || 'Report' }}</h1>
-        <div v-if="report" class="text-body-2 text-medium-emphasis">{{ periodText }}</div>
+    <div class="page-header">
+      <v-btn icon="mdi-arrow-left" variant="text" density="comfortable" to="/reports" aria-label="All reports" />
+      <div class="page-heading">
+        <h1 class="page-title">{{ report?.title || 'Report' }}</h1>
+        <div v-if="report" class="page-subtitle">{{ periodText }}</div>
       </div>
-      <v-spacer />
       <ActionButton variant="outlined" icon="mdi-printer-outline" label="Print or save as PDF" :disabled="!report || loading || Boolean(error)" @click="print" />
       <ActionButton variant="outlined" icon="mdi-refresh" label="Refresh" :loading="loading" @click="load" />
     </div>

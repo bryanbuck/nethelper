@@ -13,6 +13,36 @@
   white-space: nowrap;
 }
 
+// Page heading, the same on every page: title and one-line description on the
+// left, actions on the right, no taller than its buttons need.
+//   .page-header > .page-heading > h1.page-title + p.page-subtitle
+.page-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 8px;
+  margin-bottom: 12px;
+}
+
+// Takes the spare room, and wraps its text before it pushes the actions down.
+.page-heading {
+  flex: 1 1 280px;
+  min-width: 0;
+}
+
+.page-title {
+  font-size: 1.25rem;
+  font-weight: 700;
+  line-height: 1.5rem;
+}
+
+.page-subtitle {
+  margin: 0;
+  font-size: 0.75rem;
+  line-height: 1rem;
+  color: rgba(var(--v-theme-on-surface), var(--v-medium-emphasis-opacity));
+}
+
 @media (max-width: $phone-max) {
   // Tighter page, card and grid spacing. Utility classes (pa-4…) are
   // !important, so the containers match them.
@@ -48,7 +78,7 @@
 
   // A page title's one-line description (h1 + p) is desktop context; on a
   // phone it costs two or three lines above every page.
-  h1.text-h4 + p {
+  .page-title + .page-subtitle {
     display: none;
   }
 
@@ -58,10 +88,9 @@
     display: none;
   }
 
-  // Page titles: text-h4 (34px) wraps every word on a phone.
-  h1.text-h4 {
-    font-size: 1.5rem !important;
-    line-height: 2rem !important;
+  // With the description gone, the title needs only its own width beside the actions.
+  .page-heading {
+    flex-basis: auto;
   }
 
   // Vuetify card titles and subtitles are one clipped line. Pages put filters

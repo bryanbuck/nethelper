@@ -1,15 +1,14 @@
 <template>
   <div>
     <v-container fluid class="pa-4">
-      <div class="d-flex align-center flex-wrap mb-4 ga-2">
-        <div>
-          <h1 class="text-h4 font-weight-bold">Checks</h1>
-          <p class="text-body-2 text-medium-emphasis mb-0">
+      <div class="page-header">
+        <div class="page-heading">
+          <h1 class="page-title">Checks</h1>
+          <p class="page-subtitle">
             Services that should answer: a DNS server, a portal page, a certificate, a time server.
             Each runs from the NetHelper server on its own schedule.
           </p>
         </div>
-        <v-spacer />
         <ActionButton v-if="canEdit" color="primary" variant="flat" icon="mdi-plus" label="Add check" keep-label @click="add" />
       </div>
 

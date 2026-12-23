@@ -1,15 +1,14 @@
 <template>
   <div>
     <v-container fluid class="pa-4">
-      <div class="d-flex align-center flex-wrap mb-4 ga-2">
-        <div>
-          <h1 class="text-h4 font-weight-bold">Run History</h1>
-          <p class="text-body-2 text-medium-emphasis mb-0">
+      <div class="page-header">
+        <div class="page-heading">
+          <h1 class="page-title">Run History</h1>
+          <p class="page-subtitle">
             Every automation run: Run now, schedules, and alert triggers. Finished runs are kept for
             90 days by default.
           </p>
         </div>
-        <v-spacer />
         <v-btn variant="text" prepend-icon="mdi-arrow-left" to="/automations">Automations</v-btn>
       </div>
 

@@ -3,13 +3,13 @@
     <!-- Header Section -->
     <div class="automations-header">
       <v-container fluid>
-        <div class="d-flex flex-wrap align-center justify-space-between ga-2 mb-4">
-          <div>
-            <h1 class="text-h4 font-weight-bold mb-1">
+        <div class="page-header">
+          <div class="page-heading">
+            <h1 class="page-title">
               Automations
               <v-chip size="small" color="warning" variant="tonal" label class="ml-2 align-middle">Experimental</v-chip>
             </h1>
-            <p class="text-body-1 text-medium-emphasis">
+            <p class="page-subtitle">
               Create and manage your network automation workflows
             </p>
           </div>
@@ -675,17 +675,12 @@ onMounted(async () => {
 
 .automations-header {
   background: rgb(var(--v-theme-surface));
-  padding: 24px 0;
   border-bottom: 1px solid rgba(var(--v-border-color), var(--v-border-opacity));
 }
 
 .stats-card {
   height: 100%;
   border-left: 4px solid currentColor;
-}
-
-.automations-filters {
-  padding: 16px 0;
 }
 
 .automations-content {

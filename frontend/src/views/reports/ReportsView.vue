@@ -1,9 +1,13 @@
 <template>
   <v-container fluid class="pa-4">
-    <h1 class="text-h4 font-weight-bold mb-1">Reports</h1>
-    <p class="text-body-2 text-medium-emphasis mb-4">
-      The whole network over a week, a month or a year, across every vendor and cloud.
-    </p>
+    <div class="page-header">
+      <div class="page-heading">
+        <h1 class="page-title">Reports</h1>
+        <p class="page-subtitle">
+          The whole network over a week, a month or a year, across every vendor and cloud.
+        </p>
+      </div>
+    </div>
     <v-alert v-if="error" type="error" variant="tonal" density="compact" class="mb-4">
       {{ error }}
       <template #append><v-btn variant="text" size="small" @click="load">Retry</v-btn></template>

@@ -1,13 +1,13 @@
 <template>
   <div class="network-map">
     <!-- Header -->
-    <div class="d-flex flex-wrap align-center ga-2 mb-3">
-      <div class="mr-4">
-        <h1 class="text-h5 font-weight-bold">Network Map</h1>
-        <div class="text-body-2 text-medium-emphasis">
+    <div class="page-header">
+      <div class="page-heading">
+        <h1 class="page-title">Network Map</h1>
+        <p class="page-subtitle">
           Links from each device's LLDP/CDP neighbor table.
           <span v-if="lastCollectedText">Last collected {{ lastCollectedText }}.</span>
-        </div>
+        </p>
       </div>
       <v-chip size="small" variant="tonal" prepend-icon="mdi-router-wireless">
         {{ stats.devices || 0 }} devices
@@ -43,7 +43,7 @@
     <!-- Toolbar -->
     <!-- One row at any width: fields shrink, then buttons lose their labels; when
          even that doesn't fit, search and an options toggle, the rest opening below. -->
-    <v-card variant="outlined" class="mb-3 flex-shrink-0">
+    <v-card class="mb-3 flex-shrink-0">
       <v-card-text ref="toolbar" class="map-toolbar" :class="{ folded, tight: !folded && toolbarWidth < TIGHT_WIDTH }">
         <v-select
           v-show="showOptions"
@@ -240,7 +240,7 @@
     </v-card>
 
     <!-- Map -->
-    <v-card variant="outlined" class="map-card">
+    <v-card class="map-card">
       <v-progress-linear v-if="topologyStore.loading" indeterminate color="primary" absolute />
 
       <div v-if="!topologyStore.loading && !graph.nodes.length" class="empty-state">
@@ -909,7 +909,7 @@ const optionsOpen = ref(false)
 const LABELS_WIDTH = 1300
 // Below this the fields drop their leading icons, to keep their text readable.
 const TIGHT_WIDTH = 960
-const FOLD_WIDTH = { '2d': 760, '3d': 860 }
+const FOLD_WIDTH = { '2d': 720, '3d': 800 }
 const toolbar = ref(null)
 const measuredWidth = ref(null)
 const toolbarWidth = computed(() => measuredWidth.value ?? viewportWidth.value)
@@ -1461,8 +1461,10 @@ onMounted(load)
 .network-map {
   display: flex;
   flex-direction: column;
-  height: calc(100vh - 120px);
+  /* The viewport under the app bar and status bar (v-main's layout offsets). */
+  height: calc(100dvh - var(--v-layout-top, 0px) - var(--v-layout-bottom, 0px));
   min-height: 480px;
+  padding: 16px;
 }
 
 .map-card {
@@ -1587,8 +1589,8 @@ onMounted(load)
 
 @media (max-width: 599.98px) {
   .network-map {
-    height: calc(100dvh - 112px);
     min-height: 420px;
+    padding: 8px;
   }
 
   .map-card {

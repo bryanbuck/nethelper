@@ -2,14 +2,13 @@
   <div>
     <v-container fluid class="pa-4">
       <!-- Header -->
-      <div class="d-flex align-center flex-wrap mb-4 ga-2">
-        <div>
-          <h1 class="text-h4 font-weight-bold">System Status</h1>
-          <p class="text-body-2 text-medium-emphasis mb-0">
+      <div class="page-header">
+        <div class="page-heading">
+          <h1 class="page-title">System Status</h1>
+          <p class="page-subtitle">
             How this NetHelper server is doing. Charts cover the last hour the server has kept in memory; the chart buttons show hourly totals over days.
           </p>
         </div>
-        <v-spacer />
         <v-chip :color="modeChip.color" size="small" variant="tonal" :prepend-icon="modeChip.icon">
           {{ modeChip.label }}
         </v-chip>
