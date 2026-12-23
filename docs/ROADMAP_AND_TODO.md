@@ -245,4 +245,5 @@ Decided 2026-12-22: useful rollups from data NetHelper already has, because the 
 - **Phase 1** (built and merged to master 2026-12-22): the daily status history, four reports (summary, availability, inventory and firmware, config protection) with filters and CSV, three dashboard figures, the report time zone.
 - **Phase 2** (built 2026-12-22): a print layout (Letter and A4) to print or save as PDF from the browser; saved monthly summaries (the last 13), compared side by side. ⏳ Look at a print from a current Chrome, Edge and Firefox (page numbers need Chrome or Edge 131; waiting list).
 - **Earlier days filled in** (built 2026-12-22): at the first start, up to `DEVICE_EVENT_RETENTION_DAYS` (30) of availability from the logged status changes, marked as estimated.
+- **Offline throughout** (built 2026-12-22): devices not online at all in the period are listed apart and left out of the availability figures.
 - ⏳ Phase 3, only to consider: an emailed PDF, port capacity, a report of recurring problems.

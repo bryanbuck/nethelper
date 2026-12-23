@@ -74,12 +74,13 @@ async function read(month) {
 const COLUMNS = [
   { key: 'month', label: 'Month', kind: 'text' },
   { key: 'availability', label: 'Availability', kind: 'percent' },
+  { key: 'away', label: 'Offline throughout', kind: 'number' }, // left out of the availability
   { key: 'outages', label: 'Outages', kind: 'number' },
-  { key: 'alerts', label: 'Alerts opened', kind: 'number' },
+  { key: 'alerts', label: 'Alerts', kind: 'number' },
   { key: 'devices', label: 'Devices', kind: 'number' },
-  { key: 'backups', label: 'Backups up to date', kind: 'percent' },
+  { key: 'backups', label: 'Backups', kind: 'percent' },
   { key: 'configChanges', label: 'Config changes', kind: 'number' },
-  { key: 'mixedFirmware', label: 'Models with mixed firmware', kind: 'number' },
+  { key: 'mixedFirmware', label: 'Mixed firmware', kind: 'number' },
 ];
 
 /** The saved months up to a day, side by side; null when there are none. */

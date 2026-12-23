@@ -1,11 +1,14 @@
 /** Reports: periods, filters, the figures' arithmetic, firmware and backup rules. */
-jest.mock('../../src/config/database', () => ({ getPrisma: () => ({}) }));
+const mockPrisma = {};
+jest.mock('../../src/config/database', () => ({ getPrisma: () => mockPrisma }));
 const {
   resolvePeriod, readFilters, percent, ReportError,
 } = require('../../src/services/reports/report-common');
-const { figures, coverageNotes } = require('../../src/services/reports/availability.report');
+const availability = require('../../src/services/reports/availability.report');
 const { firmwareByModel } = require('../../src/services/reports/inventory.report');
 const { backupObstacle, coverageHeadline } = require('../../src/services/reports/config-protection.report');
+
+const { figures, coverageNotes, offlineThroughout } = availability;
 
 const NOW = Date.parse('2026-12-22T12:00:00Z');
 
@@ -77,7 +80,7 @@ describe('backupObstacle', () => {
 
 describe('coverage notes', () => {
   const period = { from: '2026-11-01', to: '2026-11-30' };
-  const notes = (over) => coverageNotes({ from: null, recordedFrom: null, devices: [], days: [], ...over }, period).join(' ');
+  const notes = (over) => coverageNotes({ from: null, recordedFrom: null, devices: [], away: [], days: [], ...over }, period).join(' ');
   it('nothing recorded ever, and nothing in this period, are told apart', () => {
     expect(notes({})).toMatch(/No availability has been recorded yet/);
     expect(notes({ recordedFrom: '2026-12-22' })).toMatch(/since 2026-12-22; there is none for this period/);
@@ -102,5 +105,61 @@ describe('coverage notes', () => {
   });
   it('devices no longer in the inventory are counted', () => {
     expect(notes({ from: '2026-11-01', devices: [{ device: { id: null } }, { device: { id: 'a' } }] })).toMatch(/Includes 1 device no longer/);
+  });
+});
+
+describe('devices offline throughout', () => {
+  const DAY = 86400;
+  const sums = (over) => ({
+    online: 0, warning: 0, offline: 0, maintenance: 0, outages: 0, longestOutage: 0, ...over,
+  });
+  it.each([
+    ['offline all along', { offline: 7 * DAY }, true],
+    ['an address that answered ping for an hour while the cloud said offline', { offline: 7 * DAY, warning: 3600, outages: 1 }, true],
+    ['online for a minute', { offline: 7 * DAY, online: 60 }, false],
+    ['an outage early in the month', { offline: 2 * DAY }, false],
+    ['online in the cloud, out of reach from here', { offline: 3 * DAY, warning: 4 * DAY }, false],
+    ['nothing measured', {}, false],
+  ])('%s', (_name, over, expected) => expect(offlineThroughout(sums(over))).toBe(expected));
+
+  describe('in the report', () => {
+    const period = resolvePeriod('2026-11', 'UTC', NOW);
+    const part = (deviceId, site, over) => ({ deviceId, site, type: 'switch', name: deviceId, lastDay: '2026-11-30', ...sums(over) });
+    const arrange = (parts, dayRows) => {
+      const answers = [[{ first: '2026-11-01' }], parts, dayRows];
+      Object.assign(mockPrisma, {
+        $queryRaw: jest.fn(() => Promise.resolve(answers.shift())),
+        $executeRaw: jest.fn(() => Promise.resolve()),
+        $transaction: (list) => Promise.all(list),
+        device: { findMany: async () => [{ id: 'up', lastSeen: null }, { id: 'spare', lastSeen: new Date('2026-05-22T08:00:00Z') }, { id: 'never', lastSeen: null }] },
+      });
+      return availability.build({ period, filters: readFilters({}) });
+    };
+    const table = (report, key) => report.tables.find((t) => t.key === key).rows;
+    const value = (report, key) => report.headline.find((h) => h.key === key).value;
+    afterEach(() => Object.keys(mockPrisma).forEach((k) => delete mockPrisma[k]));
+
+    it('they are listed apart, counted, and in no other figure', async () => {
+      const report = await arrange(
+        [part('up', 'HQ', { online: 27 * DAY, offline: 3 * DAY, outages: 1 }), part('spare', 'HQ', { offline: 30 * DAY }), part('never', 'Attic', { offline: 30 * DAY })],
+        [{ day: '2026-11-01', away: false, estimated: false, ...sums({ online: DAY }) }, { day: '2026-11-01', away: true, estimated: true, ...sums({ offline: 2 * DAY }) }],
+      );
+      expect(value(report, 'availability')).toBe(90);
+      expect(value(report, 'offline')).toBe(3 * DAY);
+      expect(value(report, 'away')).toBe(2);
+      expect(report.headline[0].detail).toBe('1 device, without 2 offline throughout');
+      expect(table(report, 'sites')).toEqual([expect.objectContaining({ label: 'HQ', devices: 1, availability: 90 })]);
+      expect(table(report, 'devices').map((r) => r.device.name)).toEqual(['up']);
+      expect(table(report, 'away').map((r) => [r.device.name, r.lastSeen])).toEqual([['never', null], ['spare', '2026-05-22T08:00:00.000Z']]);
+      expect(report.series[0].points).toEqual([expect.objectContaining({ availability: 100, estimated: true, shares: expect.objectContaining({ offline: 0, notMeasured: 0 }) })]);
+      expect(report.notes.join(' ')).toMatch(/2 devices offline throughout are listed apart and left out/);
+    });
+
+    it('with nothing else there is no availability, and it says why', async () => {
+      const report = await arrange([part('spare', 'HQ', { offline: 30 * DAY })], [{ day: '2026-11-01', away: true, estimated: false, ...sums({ offline: DAY }) }]);
+      expect(value(report, 'availability')).toBeNull();
+      expect(report.headline[0].detail).toBe('Every device was offline throughout');
+      expect(table(report, 'away')).toHaveLength(1);
+    });
   });
 });
