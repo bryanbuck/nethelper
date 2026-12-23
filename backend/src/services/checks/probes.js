@@ -378,6 +378,20 @@ function formatAnswer(type, answer) {
   return String(answer);
 }
 
+/** The name a PTR record is looked up under: 10.1.2.3 -> 3.2.1.10.in-addr.arpa. A name stays as it is. */
+function ptrName(name) {
+  const ip = name.replace(/%.*$/, '');
+  const family = net.isIP(ip);
+  if (family === 4) return `${ip.split('.').reverse().join('.')}.in-addr.arpa`;
+  if (family !== 6) return name;
+  // The URL parser writes any IPv6 form as compressed hex groups.
+  const [head, tail] = new URL(`http://[${ip}]/`).hostname.slice(1, -1).split('::');
+  const groups = (part) => (part ? part.split(':') : []);
+  const missing = 8 - groups(head).length - groups(tail).length;
+  const all = [...groups(head), ...Array(tail === undefined ? 0 : missing).fill('0'), ...groups(tail)];
+  return `${all.map((g) => g.padStart(4, '0')).join('').split('').reverse().join('.')}.ip6.arpa`;
+}
+
 async function dnsQuery({ host, port, params, timeoutMs, allowLocal }) {
   const { address, family } = await resolveHost(host, { allowLocal });
   const name = String(params.name || '').trim();
@@ -388,7 +402,7 @@ async function dnsQuery({ host, port, params, timeoutMs, allowLocal }) {
   const started = now();
   let answers;
   try {
-    answers = await resolver.resolve(name, type);
+    answers = await resolver.resolve(type === 'PTR' ? ptrName(name) : name, type);
   } catch (error) {
     const latencyMs = elapsed(started);
     const what = DNS_ERRORS[error.code] || error.code || error.message;

@@ -239,9 +239,11 @@ export const useSettingsStore = defineStore('settings', () => {
 
     try {
       debugLog.progress(DebugCategory.SETTINGS, `Deleting cloud integration ${id}`)
-      await settingsService.deleteCloudIntegration(id)
+      const result = await settingsService.deleteCloudIntegration(id)
       cloudIntegrations.value = cloudIntegrations.value.filter(i => i.id !== id)
       debugLog.success(DebugCategory.SETTINGS, 'Deleted cloud integration:', id)
+      // Devices that became directly managed
+      return result?.data?.released || 0
     } catch (err) {
       integrationsError.value = err.message
       debugLog.error(DebugCategory.SETTINGS, 'Failed to delete cloud integration:', err)

@@ -161,13 +161,10 @@ class PingMonitorService {
     const prisma = getPrisma();
 
     try {
-      // Fetch all devices with IP addresses
-      const devices = await prisma.device.findMany({
-        where: {
-          ipAddress: {
-            not: null,
-          },
-        },
+      // Every device with an IP address, plus those that lost theirs and still
+      // hold a ping result (cleared below).
+      const rows = await prisma.device.findMany({
+        where: { OR: [{ ipAddress: { not: null } }, { pingStatus: { not: null } }] },
         select: {
           id: true,
           name: true,
@@ -187,6 +184,15 @@ class PingMonitorService {
           checkStatus: true,
         },
       });
+
+      // Normally cleared when the address is removed (device.service updateDevice);
+      // this catches a sweep that was pinging the old address meanwhile.
+      for (const device of rows.filter((d) => !d.ipAddress)) {
+        await this.clearNoAddress(device).catch((error) => {
+          logger.error(`Error clearing the ping result of ${device.name}:`, error);
+        });
+      }
+      const devices = rows.filter((d) => d.ipAddress);
 
       if (devices.length === 0) {
         logger.debug('No devices with IP addresses found for ping monitoring');
@@ -512,6 +518,15 @@ class PingMonitorService {
     await this.clearPingResult(device, { disabled: true }, 'ping is turned off for it');
   }
 
+  /**
+   * A device whose IP address was removed: nothing pings it any more, so its
+   * last result would stand for good. The ping lane shows "not pinged"
+   * (`ping.unknown` with `noAddress: true`).
+   */
+  async clearNoAddress(device) {
+    await this.clearPingResult(device, { noAddress: true }, 'it has no IP address');
+  }
+
   async clearPingResult(device, data, why) {
     if (device.pingStatus === null && !device.consecutiveFailures) return;
     await getPrisma().device.update({
@@ -520,7 +535,9 @@ class PingMonitorService {
     });
     logger.info(`Device ${device.name} not pinged: ${why}`);
     this.emitStatusUpdate(device.id, device.name, null, null, device);
-    alertService.clear('device.offline', { subjectKey: device.id, deviceId: device.id });
+    if (isNetworkGear(device)) alertService.clear('device.offline', { subjectKey: device.id, deviceId: device.id });
+    // While a check decides, the watched-offline alert is the check's.
+    else if (!device.checkStatus) alertService.clear(WATCHED_OFFLINE_RULE, { subjectKey: device.id, deviceId: device.id });
     await deviceEvents.recordStateIfChanged({ id: device.id, name: device.name }, 'ping.', 'unknown', 'ping', data);
   }
 

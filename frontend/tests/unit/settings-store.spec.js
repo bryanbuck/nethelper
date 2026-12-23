@@ -79,8 +79,8 @@ describe('settings store: cloud integrations', () => {
     expect(store.gitBackupError).toBeNull()
     expect(store.cloudIntegrations).toHaveLength(2)
 
-    settingsService.deleteCloudIntegration.mockResolvedValueOnce({})
-    await store.deleteCloudIntegration('i1')
+    settingsService.deleteCloudIntegration.mockResolvedValueOnce({ success: true, data: { released: 2 } })
+    expect(await store.deleteCloudIntegration('i1')).toBe(2)
     expect(store.cloudIntegrations.map((i) => i.id)).toEqual(['i2'])
   })
 })

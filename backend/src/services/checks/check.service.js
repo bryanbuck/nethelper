@@ -32,7 +32,7 @@ const { isNetworkGear } = require('../../utils/device-platform');
 const deviceStatus = require('./device-status');
 const checkRollup = require('./check-rollup.service');
 const { runProbe, statusMatcher, oneLine } = require('./probes');
-const { protectParams, maskParams, revealParams } = require('./check-secrets');
+const { protectParams, maskParams, revealParams, isStored } = require('./check-secrets');
 const {
   CHECK_TYPES, CHECK_TYPE_IDS, CHECK_STATUSES, CHECK_INTERVALS, DEFAULT_INTERVAL, MAX_TIMEOUT_SECONDS,
   DEFAULT_TIMEOUT_SECONDS, MAX_FAILURES_TO_DOWN, DEFAULT_FAILURES_TO_DOWN, DNS_RECORD_TYPES, HTTP_SCHEMES, HTTP_AUTH_TYPES,
@@ -98,10 +98,16 @@ const HEADER_NAME = /^[A-Za-z0-9!#$%&'*+.^_`|~-]{1,100}$/;
 const RESERVED_HEADERS = ['host', 'content-length', 'transfer-encoding', 'connection', 'user-agent'];
 const MAX_SECRET = 4096;
 
-/** A secret as typed (not trimmed: a password may end in a space). '' when absent. */
+/**
+ * A secret as typed (not trimmed: a password may end in a space). '' when absent.
+ * A stored one (an update that leaves params out) is ciphertext, longer than what
+ * was typed, so the limits don't apply. protectParams() never takes a ciphertext
+ * from a client.
+ */
 function secretText(value, field, max = MAX_SECRET) {
   if (value == null || value === '') return '';
   if (typeof value !== 'string') throw new CheckError(`${field} must be text`);
+  if (isStored(value)) return value;
   if (value.length > max) throw new CheckError(`${field} is longer than ${max} characters`);
   if (hasControlChars(value)) throw new CheckError(`${field} contains a line break or control character`);
   return value;
@@ -666,7 +672,13 @@ class CheckService {
           checkId: row.id, daysLeft: result.data.daysLeft, validTo: result.data.validTo, subject: result.data.subject,
         },
       }, { bump: false });
-    } else if (previous.lastData?.expiring) {
+      return;
+    }
+    // Only a certificate that was read says the old one is gone: a failed
+    // handshake says nothing about it. The run before may have been such a
+    // failure (no certificate in its lastData), so that one clears too.
+    const wasRead = (data) => Number.isFinite(data?.daysLeft);
+    if (wasRead(result.data) && (previous.lastData?.expiring || !wasRead(previous.lastData))) {
       await alertService.clear(CERT_EXPIRING_RULE, subject);
     }
   }

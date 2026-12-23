@@ -385,10 +385,11 @@ class SettingsController {
    */
   async deleteCloudIntegration(req, res, next) {
     try {
-      await settingsService.deleteCloudIntegration(req.params.id);
+      const { released } = await settingsService.deleteCloudIntegration(req.params.id);
 
       res.json({
         success: true,
+        data: { released },
         message: 'Cloud integration deleted successfully',
       });
     } catch (error) {

@@ -214,7 +214,8 @@ class ScopeBackupService {
   }
 
   /**
-   * Apply a schedule's retention per scope, like pruneRetention for devices.
+   * Apply a schedule's retention per scope, like pruneRetention for devices
+   * (each scope's newest successful backup is always kept).
    * Git history is left intact, deliberately (see config-backup.service).
    */
   async pruneRetention(schedule) {
@@ -235,6 +236,7 @@ class ScopeBackupService {
       const key = `${backup.integrationId}|${backup.scopeType}|${backup.scopeId}`;
       const index = seen.get(key) || 0;
       seen.set(key, index + 1);
+      if (index === 0) continue;
       const tooMany = retentionMaxCount && index >= retentionMaxCount;
       const tooOld = cutoff && backup.createdAt < cutoff;
       if (!tooMany && !tooOld) continue;

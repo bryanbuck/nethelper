@@ -642,7 +642,7 @@
                   v-model.number="scheduleForm.retentionDays"
                   label="Retention (days)"
                   type="number"
-                  hint="0 = keep forever"
+                  hint="0 = keep forever. Each device's newest backup is always kept."
                   persistent-hint
                 />
               </v-col>

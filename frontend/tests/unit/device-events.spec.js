@@ -25,8 +25,9 @@ describe('device event labels', () => {
     expect(eventInfo({ type: 'cloud.online', data: {} }).label).toBe('Cloud reports online')
   })
 
-  test('not pinged says why: ping turned off, else another device has the address', () => {
+  test('not pinged says why: ping turned off, no address, else another device has the address', () => {
     expect(eventInfo({ type: 'ping.unknown', data: { disabled: true } }).label).toBe('Not pinged: ping turned off')
+    expect(eventInfo({ type: 'ping.unknown', data: { noAddress: true } }).label).toBe('Not pinged: no IP address')
     expect(eventInfo({ type: 'ping.unknown', data: { answeredBy: { id: 'x', name: 'X' } } }).label).toBe('Not pinged: another device has its address')
   })
 

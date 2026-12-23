@@ -628,3 +628,26 @@ describe('backups and discovery', () => {
     expect(result.failed).toEqual([{ id: 'h1', error: 'Already ignored in this scan' }]);
   });
 });
+
+describe('removing a device\'s IP address', () => {
+  const row = { id: 'd9', name: 'sw9', type: 'switch', managementMode: 'direct', pingEnabled: true, ipAddress: '10.0.0.9', pingStatus: 'offline', consecutiveFailures: 5 };
+  beforeEach(() => {
+    jest.clearAllMocks();
+    mockPrisma.device.findUnique.mockResolvedValue(row);
+    mockPrisma.device.update.mockImplementation(async ({ data }) => ({ ...row, ...data }));
+  });
+  afterAll(() => require('../../src/utils/status-broadcast').reset());
+
+  test('clears its ping result and offline alert at once', async () => {
+    const saved = await deviceService.updateDevice('d9', { ipAddress: null });
+    expect(saved).toMatchObject({ ipAddress: null, pingStatus: null, consecutiveFailures: 0 });
+    expect(mockPrisma.device.update).toHaveBeenCalledWith({ where: { id: 'd9' }, data: expect.objectContaining({ pingStatus: null }) });
+    expect(alertService.clear).toHaveBeenCalledWith('device.offline', { subjectKey: 'd9', deviceId: 'd9' });
+  });
+
+  test('another address, or another field, leaves the ping result to the next sweep', async () => {
+    await deviceService.updateDevice('d9', { ipAddress: '10.0.0.10' });
+    expect(await deviceService.updateDevice('d9', { name: 'renamed' })).toMatchObject({ pingStatus: 'offline' });
+    expect(alertService.clear).not.toHaveBeenCalled();
+  });
+});

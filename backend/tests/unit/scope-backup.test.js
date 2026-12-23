@@ -162,3 +162,15 @@ test('retention keeps the newest N per scope', async () => {
   expect(mockDb.rows.map((r) => r.scopeId).sort()).toEqual(['org-1', 'site-a']);
   expect(mockDb.rows.every((r) => fs.existsSync(r.filePath))).toBe(true);
 });
+
+test('retention by age keeps the newest per scope', async () => {
+  CloudProviderFactory.activeProviders.mockResolvedValue([mistProvider()]);
+  for (let i = 0; i < 2; i++) await scopeBackupService.runScopeBackups();
+  const newest = mockDb.rows.slice(2).map((r) => r.id);
+  mockDb.rows.forEach((r, i) => { r.createdAt = new Date(Date.now() - (i < 2 ? 200 : 100) * 86400000); });
+
+  await scopeBackupService.pruneRetention({ retentionMaxCount: 30, retentionDays: 90 });
+
+  expect(mockDb.rows.map((r) => r.id)).toEqual(newest);
+  expect(mockDb.rows.every((r) => fs.existsSync(r.filePath))).toBe(true);
+});

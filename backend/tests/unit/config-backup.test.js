@@ -625,6 +625,7 @@ describe('pruneRetention', () => {
     const json = path.join(storageDir, 'old.json');
     fs.writeFileSync(cfg, 'x');
     fs.writeFileSync(json, '{}');
+    seedBackups('d2', [0]);
     mockDb.backups.push({
       id: 'old', deviceId: 'd2', status: 'success', filePath: cfg, createdAt: new Date(Date.now() - 400 * DAY),
       artifacts: [{ filePath: cfg }, { filePath: json }],
@@ -642,6 +643,15 @@ describe('pruneRetention', () => {
     await configBackupService.pruneRetention(['d1'], { retentionMaxCount: 0, retentionDays: 30 });
 
     expect(mockDb.backups.map((b) => b.id).sort()).toEqual(['d1-0', 'd1-1', 'd1-failed']);
+  });
+
+  test('the newest backup is kept whatever its age (backups failing since then)', async () => {
+    seedBackups('d1', [100, 101, 130]);
+
+    await configBackupService.pruneRetention(['d1'], { retentionMaxCount: 30, retentionDays: 90 });
+
+    expect(mockDb.backups.map((b) => b.id).sort()).toEqual(['d1-0', 'd1-failed']);
+    expect(fs.existsSync(path.join(storageDir, 'd1-0.cfg'))).toBe(true);
   });
 
   test('zero limits prune nothing', async () => {
