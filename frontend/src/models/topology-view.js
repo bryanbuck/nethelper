@@ -82,9 +82,12 @@ export function visibleGraph(graph, view) {
   }
 }
 
-/** Lines to devices still drawn, and the clouds they leave from; a drawn cloud with no lines at all stays. */
+/** Lines to devices still drawn, and the clouds and gateways they leave from; a drawn cloud with no lines at all stays. */
 function visibleBeyond({ nodes, edges }, ids) {
-  const lines = edges.filter((e) => ids.has(e.target))
+  const own = new Set(nodes.map((n) => n.id))
+  const toDevices = edges.filter((e) => ids.has(e.target) && (own.has(e.source) || ids.has(e.source)))
+  const hops = new Set(toDevices.map((e) => e.source))
+  const lines = edges.filter((e) => toDevices.includes(e) || (own.has(e.target) && hops.has(e.target)))
   const used = new Set(lines.map((e) => e.source))
   const had = new Set(edges.map((e) => e.source))
   return { nodes: nodes.filter((n) => used.has(n.id) || !had.has(n.id)), edges: lines }

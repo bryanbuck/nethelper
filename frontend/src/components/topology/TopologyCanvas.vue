@@ -57,7 +57,8 @@
  *
  * Beyond the gateways (`graph.beyond`, models/topology-beyond.js): the Internet
  * and other clouds in a row above the map, a line solid when its uplink was read
- * or drawn by hand, dashed when worked out from a default route. An overlay
+ * or drawn by hand, dashed when worked out from a default route. A default
+ * route's next hop that is nowhere on the map is a box between the two. An overlay
  * fades them: clouds carry no VLAN.
  *
  * Spanning tree (models/topology-stp.js): a link STP blocks for the view (no
@@ -79,6 +80,7 @@ import DeviceNode from './nodes/DeviceNode.vue'
 import GhostNode from './nodes/GhostNode.vue'
 import SubnetGroupNode from './nodes/SubnetGroupNode.vue'
 import CloudNode from './nodes/CloudNode.vue'
+import HopNode from './nodes/HopNode.vue'
 import BeyondEdge from './edges/BeyondEdge.vue'
 import { DeviceStatusInfo, effectiveStatus } from '@/models/Device'
 import { layoutTopology, placeClouds } from '@/utils/topologyLayout'
@@ -116,7 +118,8 @@ const nodeTypes = {
   device: markRaw(DeviceNode),
   ghost: markRaw(GhostNode),
   subnet: markRaw(SubnetGroupNode),
-  cloud: markRaw(CloudNode)
+  cloud: markRaw(CloudNode),
+  hop: markRaw(HopNode)
 }
 const edgeTypes = { beyond: markRaw(BeyondEdge) }
 
@@ -170,7 +173,7 @@ function cardData(n, data) {
 
 const cloudNodes = computed(() => clouds.value.map((n) => ({
   id: n.id,
-  type: 'cloud',
+  type: n.kind,
   position: positions.value[n.id] || { x: 0, y: 0 },
   data: n.data,
   selected: n.id === props.selectedId
@@ -311,7 +314,8 @@ defineExpose({ relayout, focusNode, fit: () => fitView({ padding: 0.15 }) })
 :deep(.vue-flow__node-device),
 :deep(.vue-flow__node-ghost),
 :deep(.vue-flow__node-subnet),
-:deep(.vue-flow__node-cloud) {
+:deep(.vue-flow__node-cloud),
+:deep(.vue-flow__node-hop) {
   padding: 0;
   border: none;
   background: transparent;

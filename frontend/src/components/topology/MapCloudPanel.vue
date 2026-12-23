@@ -1,7 +1,7 @@
 <template>
   <v-list-item class="py-3" :title="title" :subtitle="subtitle">
     <template #prepend>
-      <v-icon>{{ cloudIcon(cloud?.data.cloud) }}</v-icon>
+      <v-icon>{{ isHop ? 'mdi-router' : cloudIcon(cloud?.data.cloud) }}</v-icon>
     </template>
     <template #append>
       <v-btn icon="mdi-close" variant="text" size="small" @click="emit('close')" />
@@ -17,7 +17,7 @@
       @click="emit('focus', l.target)"
     >
       <template #prepend>
-        <v-icon size="18" :color="l.up === false ? 'error' : undefined">{{ l.how === 'route' ? 'mdi-dots-horizontal' : 'mdi-lan' }}</v-icon>
+        <v-icon size="18" :color="l.up === false ? 'error' : undefined">{{ l.how === 'route' ? 'mdi-dots-horizontal' : l.how === 'hop' ? 'mdi-routes' : 'mdi-lan' }}</v-icon>
       </template>
       <div v-if="beyondLabel(l)" class="text-body-2">{{ beyondLabel(l) }}</div>
       <div class="text-caption text-medium-emphasis">{{ beyondText(l, wanOf(l)) }}</div>
@@ -30,13 +30,16 @@
   <div v-if="cloud?.data.cloud === 'unknown'" class="px-4 pb-2 text-caption text-medium-emphasis">
     Nothing shows where these default routes lead. Draw a cloud on the device to name it.
   </div>
+  <div v-if="isHop && !line" class="px-4 pb-2 text-caption text-medium-emphasis">
+    No device or neighbor on this network has this address. Add the gateway to the inventory with this address to name it.
+  </div>
   <div v-if="canEdit && cloud?.data.manual" class="pa-4">
     <v-btn variant="tonal" prepend-icon="mdi-pencil" @click="emit('edit', cloud)">Edit cloud</v-btn>
   </div>
 </template>
 
 <script setup>
-/** The map's details for a cloud, or for one line to it (`line`). */
+/** The map's details for a cloud or a gateway that is nowhere on the map (kind `hop`), or for one line from it (`line`). */
 import { computed } from 'vue'
 import { CloudKindInfo, beyondLabel, beyondText, cloudIcon } from '@/models/topology-beyond'
 
@@ -50,11 +53,14 @@ const props = defineProps({
 })
 const emit = defineEmits(['close', 'focus', 'edit'])
 
+const isHop = computed(() => props.cloud?.kind === 'hop')
 const nameOf = (id) => props.nodesById.get(id)?.data.name || id
 const wanOf = (line) => props.nodesById.get(line.target)?.data.wan
 const shownLines = computed(() => (props.line ? [props.line] : props.lines))
 const title = computed(() => (props.line ? `${props.cloud?.data.name} ↔ ${nameOf(props.line.target)}` : props.cloud?.data.name))
 const subtitle = computed(() => {
+  if (isHop.value) return 'Gateway, not in inventory'
+  if (props.cloud?.kind === 'device') return 'Default route'
   if (props.line) return 'Beyond the gateways'
   return props.cloud?.data.manual ? `${CloudKindInfo[props.cloud.data.cloud]?.label}, drawn by hand` : 'Beyond the gateways'
 })

@@ -5,7 +5,8 @@ export const NODE_SIZE = {
   device: { width: 220, height: 76 },
   ghost: { width: 200, height: 64 },
   subnet: { width: 200, height: 64 },
-  cloud: { width: 180, height: 56 }
+  cloud: { width: 180, height: 56 },
+  hop: { width: 200, height: 64 }
 }
 
 const GRID_GAP_X = 40
@@ -72,9 +73,28 @@ export function layoutTopology(nodes, edges, saved = {}, { force = false } = {})
 
 const CLOUD_GAP = 110
 
+/** One row of `nodes` at height `y`, each over the middle of what it connects to, none overlapping. */
+function placeRow(nodes, y, edges, positions, saved) {
+  const wanted = nodes.map((n) => {
+    const { width } = sizeOf(n)
+    const xs = edges.filter((e) => e.source === n.id && positions[e.target])
+      .map((e) => positions[e.target].x + (e.target.startsWith('hop:') ? NODE_SIZE.hop : NODE_SIZE.device).width / 2)
+    return { id: n.id, width, x: xs.length ? xs.reduce((a, b) => a + b, 0) / xs.length - width / 2 : 50 }
+  }).sort((a, b) => a.x - b.x)
+  const placed = {}
+  let free = -Infinity
+  for (const { id, width, x } of wanted) {
+    const at = Math.round(Math.max(x, free))
+    free = at + width + GRID_GAP_X
+    const kept = saved?.[id]
+    placed[id] = Number.isFinite(kept?.x) && Number.isFinite(kept?.y) ? { x: kept.x, y: kept.y } : { x: at, y }
+  }
+  return placed
+}
+
 /**
- * Positions for the clouds beyond the gateways: a row above the whole map,
- * each over the middle of what it connects to. Placed after everything else,
+ * Positions for what lies beyond the map's devices: a row of clouds above it
+ * all and, under them, the gateways that are nowhere on the map. Placed last,
  * so they never move a device. A saved position wins.
  *
  * @param {{ nodes: Object[], edges: Object[] }|null} beyond - graph.beyond
@@ -83,21 +103,14 @@ const CLOUD_GAP = 110
  */
 export function placeClouds(beyond, positions, saved = {}) {
   if (!beyond?.nodes?.length) return {}
-  const { width, height } = NODE_SIZE.cloud
   const tops = Object.values(positions).map((p) => p.y)
-  const y = Math.round((tops.length ? Math.min(...tops) : 0) - height - CLOUD_GAP)
-  const wanted = beyond.nodes.map((n) => {
-    const xs = beyond.edges.filter((e) => e.source === n.id && positions[e.target])
-      .map((e) => positions[e.target].x + NODE_SIZE.device.width / 2)
-    return { id: n.id, x: xs.length ? xs.reduce((a, b) => a + b, 0) / xs.length - width / 2 : 50 }
-  }).sort((a, b) => a.x - b.x)
+  let top = tops.length ? Math.min(...tops) : 0
   const placed = {}
-  let free = -Infinity
-  for (const { id, x } of wanted) {
-    const at = Math.round(Math.max(x, free))
-    free = at + width + GRID_GAP_X
-    const kept = saved?.[id]
-    placed[id] = Number.isFinite(kept?.x) && Number.isFinite(kept?.y) ? { x: kept.x, y: kept.y } : { x: at, y }
+  for (const kind of ['hop', 'cloud']) {
+    const row = beyond.nodes.filter((n) => n.kind === kind)
+    if (!row.length) continue
+    top = Math.round(top - NODE_SIZE[kind].height - CLOUD_GAP)
+    Object.assign(placed, placeRow(row, top, beyond.edges, { ...positions, ...placed }, saved))
   }
   return placed
 }

@@ -379,9 +379,9 @@ function build() {
       group.add(ring)
     }
     const isSelected = node.id === props.selectedId
-    if (isSelected || node.kind === 'device' || node.kind === 'cloud' || fewNodes) {
+    if (isSelected || node.kind === 'device' || node.kind === 'cloud' || node.kind === 'hop' || fewNodes) {
       const name = data.name || data.sysName || node.id
-      const tag = label(name, isSelected ? data.ipAddress || data.mgmtIp : null, node.dim && node.kind !== 'cloud' && !isSelected ? 'map3d-label-dim' : '')
+      const tag = label(name, isSelected ? data.ipAddress || data.mgmtIp : null, node.dim && !['cloud', 'hop'].includes(node.kind) && !isSelected ? 'map3d-label-dim' : '')
       tag.position.set(0, (node.kind === 'cloud' ? 1.6 : FLOOR_TOP) + 0.3, 0)
       tag.center.set(0.5, 1.25) // above the device, not over it
       group.add(tag)

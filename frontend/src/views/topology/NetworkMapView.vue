@@ -748,7 +748,7 @@
 
       <!-- Cloud beyond the gateways, or a line to one -->
       <MapCloudPanel
-        v-else-if="(panel === 'node' && selected?.kind === 'cloud') || (panel === 'beyond' && selectedLine)"
+        v-else-if="(panel === 'node' && ['cloud', 'hop'].includes(selected?.kind)) || (panel === 'beyond' && selectedLine)"
         :cloud="selectedLine ? nodesById.get(selectedLine.source) : selected"
         :line="selectedLine"
         :lines="selectedCloudLines"
@@ -1145,7 +1145,7 @@ const layerLegend = computed(() => layerVlans.value.map((vlan, i) => ({
 
 function openRide(fromId) {
   const node = fromId && nodesById.value.get(fromId)
-  if (node && !['subnet', 'cloud'].includes(node.kind)) rideFrom.value = fromId
+  if (node && !['subnet', 'cloud', 'hop'].includes(node.kind)) rideFrom.value = fromId
   closePanel()
   rideOpen.value = true
 }

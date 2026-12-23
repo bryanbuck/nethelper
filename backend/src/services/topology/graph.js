@@ -197,6 +197,7 @@ function discoveredSummary(h) {
  * @param {Object[]} input.discovered - unimported DiscoveredDevice rows, newest first
  * @param {string|null} input.site - Device.location to scope to, or null for all
  * @param {Object[]} [input.clouds] - MapCloud rows; leaves `beyond` out when absent
+ * @param {Object[]} [input.hopSightings] - where Port Identity saw a next hop (`beyond`)
  * @param {boolean} input.includeDiscovered - add subnet groups of unmanaged hosts
  */
 function buildGraph({ devices, links, states = [], discovered = [], site = null, includeDiscovered = false }) {
@@ -212,17 +213,20 @@ function buildGraph({ devices, links, states = [], discovered = [], site = null,
     if (inScope(d) && isNetworkGear(d)) nodes.set(`device:${d.id}`, deviceNode(d, stateById.get(d.id)));
   }
 
+  const joined = []; // every link's ends, whatever the site: what is one network (beyond.js)
   const edges = new Map(); // edge id -> edge
   const byPair = new Map(); // "a~b" -> [edge]
   const usedDiscovered = new Set();
 
   for (const link of links) {
     const local = deviceById.get(link.deviceId);
-    if (!local || !inScope(local)) continue;
+    if (!local) continue;
     const source = `device:${local.id}`;
+    const remoteId = resolver.device(link);
+    joined.push([source, remoteId ? `device:${remoteId}` : ghostKey(link)]);
+    if (!inScope(local)) continue;
 
     let target;
-    const remoteId = resolver.device(link);
     if (remoteId === local.id) continue; // a device hearing itself (loop or shared chassis)
     if (remoteId) {
       target = `device:${remoteId}`;
@@ -309,6 +313,7 @@ function buildGraph({ devices, links, states = [], discovered = [], site = null,
   return {
     nodes: nodeList,
     edges: edgeList,
+    joined,
     sites,
     stats: {
       devices: inScopeDevices.length,
@@ -455,7 +460,7 @@ function inferVlans(graph, snapshots, deviceById, input) {
 }
 
 function buildGraphJson(input) {
-  const graph = buildGraph(input);
+  const { joined, ...graph } = buildGraph(input);
   const snapshots = new Map();
   const vxlanSnapshots = new Map();
   const deviceById = new Map(input.devices.map((d) => [d.id, d]));
@@ -484,7 +489,7 @@ function buildGraphJson(input) {
   applyVlanEdge(graph, vlans, snapshots, input.edge || {});
   // Which link ends spanning tree blocks (input.stp, optional; Trace path).
   applyLinkStp(graph, snapshots, input.stp);
-  const beyond = input.clouds ? buildBeyond(graph, input) : null;
+  const beyond = input.clouds ? buildBeyond(graph, { ...input, joined }) : null;
   return {
     ...graph,
     edges: graph.edges.map(serializeEdge),

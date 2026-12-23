@@ -34,6 +34,9 @@ describe('wording', () => {
     [{ how: 'uplink', name: 'wan1_inet_lte', kind: 'lte', up: null }, 'wan1_inet_lte'],
     [{ how: 'route', nextHop: '10.0.0.1' }, 'via 10.0.0.1'],
     [{ how: 'route', nextHop: null }, ''],
+    [{ how: 'route', target: 'hop:|10.0.0.1', nextHop: '10.0.0.1' }, ''],
+    [{ how: 'hop', nextHop: '10.0.0.1', interface: 'vlan252', port: null }, 'vlan252'],
+    [{ how: 'hop', nextHop: '10.0.0.1', interface: 'vlan252', port: '1/1/51' }, '1/1/51'],
     [{ how: 'manual', name: null }, '']
   ])('%o is labelled "%s"', (line, text) => expect(beyondLabel(line)).toBe(text))
 
@@ -42,11 +45,11 @@ describe('wording', () => {
     expect(beyondText({ how: 'uplink', up: false, kind: 'lte' }, { source: 'Central' })).toBe('WAN uplink (LTE), down, reported by Central.')
   })
 
-  test('a default route names its router, both when two hold the address, or that it is off the map', () => {
+  test('a default route names its router, both when two hold the address, or that it is not in the inventory', () => {
     const route = { vrf: 'default', nextHop: '10.0.0.1', interface: 'vlan10' }
     expect(defaultRouteText({ ...route, via: [{ name: 'Core' }] })).toBe('via Core, 10.0.0.1 (vlan10)')
     expect(defaultRouteText({ ...route, vrf: 'guest', via: [{ name: 'A' }, { name: 'B' }] })).toBe('VRF guest: 10.0.0.1 (vlan10), held by A and B')
-    expect(defaultRouteText({ ...route, via: [] })).toBe('10.0.0.1 (vlan10), not on the map')
+    expect(defaultRouteText({ ...route, via: [] })).toBe('10.0.0.1 (vlan10), not in inventory')
   })
 })
 
@@ -109,6 +112,41 @@ describe('placement', () => {
   test('a saved place wins; no clouds, no places', () => {
     expect(placeClouds(graph.beyond, positions, { 'cloud:x': { x: 7, y: 8 } })['cloud:x']).toEqual({ x: 7, y: 8 })
     expect(placeClouds(null, positions)).toEqual({})
+  })
+})
+
+describe('a gateway that is nowhere on the map', () => {
+  const hop = { id: 'hop:|10.0.0.1', kind: 'hop', data: { name: '10.0.0.1', usedBy: [] } }
+  const lines = [
+    { id: 'r', source: 'cloud:internet', target: hop.id, how: 'route', nextHop: '10.0.0.1' },
+    { id: 'h', source: hop.id, target: 'device:sw', how: 'hop', nextHop: '10.0.0.1', interface: 'vlan252', port: null }
+  ]
+  const withHop = { ...graph, beyond: { nodes: [cloud('cloud:internet'), hop], edges: lines } }
+
+  test('sits between its cloud and the devices, in a row of its own', () => {
+    const positions = layoutTopology(graph.nodes, graph.edges)
+    const placed = placeClouds(withHop.beyond, positions)
+    const top = Math.min(...Object.values(positions).map((p) => p.y))
+    expect(placed[hop.id].y + NODE_SIZE.hop.height).toBeLessThan(top)
+    expect(placed['cloud:internet'].y + NODE_SIZE.cloud.height).toBeLessThan(placed[hop.id].y)
+    // Centered over each other.
+    expect(placed['cloud:internet'].x + NODE_SIZE.cloud.width / 2).toBeCloseTo(placed[hop.id].x + NODE_SIZE.hop.width / 2, -1)
+  })
+
+  test('goes, with its cloud, when the device it serves is hidden', () => {
+    const nodes = [...graph.nodes, { id: 'ghost:x', kind: 'ghost', data: { guessedType: 'switch' } }]
+    const hiding = { ...DEFAULT_VIEW, unmanagedGear: false }
+    expect(visibleGraph({ ...withHop, nodes }, hiding).beyond).toEqual(withHop.beyond)
+    const onGhost = { ...withHop, nodes, beyond: { ...withHop.beyond, edges: [lines[0], { ...lines[1], target: 'ghost:x' }] } }
+    expect(visibleGraph(onGhost, hiding).beyond).toEqual({ nodes: [], edges: [] })
+  })
+
+  test('3D draws it; Trace path cannot use it', () => {
+    const positions = layoutTopology(graph.nodes, graph.edges)
+    const plan = scenePlan(withHop, { ...positions, ...placeClouds(withHop.beyond, positions) })
+    expect(plan.nodes.map((n) => n.kind)).toContain('hop')
+    expect(plan.beyond.map((l) => l.dashed)).toEqual([true, false])
+    expect(tracePath(withHop, hop.id, 'device:sw').hops || []).toEqual([])
   })
 })
 
