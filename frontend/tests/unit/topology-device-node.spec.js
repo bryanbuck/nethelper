@@ -21,3 +21,19 @@ test.each([
 ])('%s', (_, data, label) => {
   expect(tooltips(data)).toContain(label)
 })
+
+test.each([
+  ['online', 'compact', ['sw1'], ['10.0.0.1', 'CX 6300', 'Online']],
+  ['offline', 'compact', ['sw1', 'Offline'], ['10.0.0.1', 'CX 6300']],
+  ['offline', 'standard', ['Offline', '10.0.0.1', 'CX 6300'], ['HQ']],
+  ['online', 'detailed', ['10.0.0.1', 'CX 6300', 'HQ', '3 neighbors'], []]
+])('%s, %s card', (pingStatus, cards, has, hasNot) => {
+  const wrapper = shallowMount(DeviceNode, {
+    props: { data: { name: 'sw1', type: 'switch', managementMode: 'direct', ipAddress: '10.0.0.1', model: 'CX 6300', location: 'HQ', topology: { status: 'ok', neighborCount: 3 }, pingStatus, cards } },
+    global: { stubs: { Handle: true, VTooltip: true } }
+  })
+  for (const text of has) expect(wrapper.text()).toContain(text)
+  for (const text of hasNot) expect(wrapper.text()).not.toContain(text)
+  expect(wrapper.classes()).toContain(`status-${pingStatus}`)
+  wrapper.unmount()
+})

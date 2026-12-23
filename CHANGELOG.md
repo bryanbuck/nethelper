@@ -10,9 +10,13 @@ All notable changes to NetHelper. Versions follow [Semantic Versioning](https://
 - **Each month is kept.** When a month ends, NetHelper saves the network summary of the whole network and keeps the last 13. Pick a saved month as the period to see it as it was then; the summary also lists the saved months side by side, so alerts and config changes can be compared after the originals have been deleted.
 - **Daily status history.** NetHelper now records how long each device spends online, in warning, offline and in maintenance each day, using the same status the Devices page shows. Availability is time online divided by time online plus offline; warning and unmeasured time are shown beside it. It starts empty at this upgrade and is kept 400 days (`STATUS_HISTORY_RETENTION_DAYS`); `STATUS_HISTORY_ENABLED=false` turns the recording off.
 - **Dashboard: the last 30 days.** Availability, backups up to date and models with mixed firmware, each opening its report.
+- **View settings on the Network Map.** A **View** button sets how much the map shows: Simple, Standard or Detailed, or pick yourself: how much each device card says, port names on links, devices with no links, watched devices, network gear and phones or computers not in the inventory, the minimap, and fading devices that are online so the rest stand out. The button counts what is hidden, and your choice is kept in the browser. "Discovered hosts", "VLAN mismatches" and "Auto-arrange" moved into this menu.
 - **A time zone for reports** (Settings → Data collection), in which report days and months begin and end.
 
 ### Changed
+- **Device status is easier to see on the Network Map.** Each card has a colored stripe and a status icon, and a device that is offline, in warning or in maintenance is tinted; any status but online is also spelled out. The minimap uses the same colors, a VLAN or VXLAN overlay no longer fades the status away, and the device panel lists it.
+- **The Network Map's toolbar stays on one row**, leaving more room for the map: its fields shrink and its buttons become icons in a smaller window, and it folds away in a very narrow one. **Save layout** appears once something was moved, and a chip beside the page title counts VLAN mismatches and marks them.
+- **The Network Map's VLAN, VXLAN and Layers key can be minimized** at any screen size, and stays as you left it.
 - **Availability by month on the device page** now shows the same availability as the reports, with outages and the time in each status. The ping figure is still there as **Ping replies**: it counts pings only, so a device its cloud reports online could look down.
 
 ### Fixed

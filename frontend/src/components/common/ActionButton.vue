@@ -1,5 +1,5 @@
 <template>
-  <!-- Phones: icon only, so a row of actions stays on one line; the label
+  <!-- Phones (or `compact`): icon only, so a row of actions stays on one line; the label
        becomes the tooltip and the accessible name. -->
   <v-btn
     v-if="iconOnly"
@@ -39,11 +39,13 @@ const props = defineProps({
   badge: { type: [Number, String], default: null },
   // Keep the label on a phone too (the page's main action).
   keepLabel: { type: Boolean, default: false },
+  // Icon only at any width, for a row that has run out of room.
+  compact: { type: Boolean, default: false },
 })
 
 const { xs } = useDisplay()
 const slots = useSlots()
-const iconOnly = computed(() => xs.value && !props.keepLabel)
+const iconOnly = computed(() => props.compact || (xs.value && !props.keepLabel))
 // Forwarded as-is (e.g. #loader); the default slot is the label.
 const namedSlots = computed(() => Object.keys(slots).filter((name) => name !== 'default'))
 const badgeContent = computed(() => props.badge || null)
