@@ -1,26 +1,39 @@
 <template>
   <div
     class="topo-node topo-device"
-    :class="{ selected, 'out-of-scope': data.outOfScope, 'no-data': !hasNeighborData }"
+    :class="[`status-${status}`, `cards-${cards}`, { selected, dimmed: data.dimmed, 'out-of-scope': data.outOfScope, 'no-data': !hasNeighborData }]"
   >
+    <!-- Status: a stripe that overlays never fade, a tint when it needs a look -->
+    <div class="topo-status" />
     <Handle type="target" :position="Position.Top" class="topo-handle" />
     <div class="d-flex align-center ga-2">
-      <v-icon :color="typeInfo.color" size="22">{{ typeInfo.icon }}</v-icon>
+      <!-- No type color: on this card color means status -->
+      <v-icon size="22" class="topo-meta" :title="typeInfo.label">{{ typeInfo.icon }}</v-icon>
       <div class="flex-grow-1 overflow-hidden">
         <div class="topo-title text-truncate" :title="data.name">{{ data.name }}</div>
-        <div class="topo-sub text-truncate">{{ data.ipAddress || 'No IP' }}</div>
+        <div v-if="cards !== 'compact' || status !== 'online'" class="topo-sub text-truncate">
+          <strong v-if="status !== 'online'" class="topo-status-text">{{ statusInfo.label }}</strong>
+          <template v-if="cards !== 'compact'">
+            <span v-if="status !== 'online'"> · </span>{{ data.ipAddress || 'No IP' }}
+          </template>
+        </div>
       </div>
       <v-tooltip location="top" :text="statusInfo.label">
         <template #activator="{ props: tip }">
-          <v-icon v-bind="tip" :color="statusInfo.color" size="12">mdi-circle</v-icon>
+          <v-icon v-bind="tip" :color="statusInfo.color" size="20" class="topo-status-icon">{{ statusInfo.icon }}</v-icon>
         </template>
       </v-tooltip>
     </div>
-    <div class="d-flex align-center ga-1 mt-1">
-      <v-icon :color="vendorInfo.color" size="14">{{ vendorInfo.icon }}</v-icon>
-      <span class="topo-meta text-truncate">{{ data.model || vendorInfo.label }}</span>
+    <div v-if="cards === 'detailed'" class="topo-meta text-truncate mt-1">
+      {{ [data.location || 'No location', data.managementMode === 'cloud' ? 'cloud-managed' : 'direct', neighborCountText].filter(Boolean).join(' · ') }}
+    </div>
+    <div v-if="cards !== 'compact' || hasBadge" class="d-flex align-center ga-1 mt-1">
+      <template v-if="cards !== 'compact'">
+        <v-icon :color="vendorInfo.color" size="14">{{ vendorInfo.icon }}</v-icon>
+        <span class="topo-meta text-truncate">{{ data.model || vendorInfo.label }}</span>
+      </template>
       <v-spacer />
-      <v-tooltip v-if="!hasNeighborData" location="bottom" :text="neighborHint">
+      <v-tooltip v-if="!hasNeighborData && cards !== 'compact'" location="bottom" :text="neighborHint">
         <template #activator="{ props: tip }">
           <v-icon v-bind="tip" size="14" class="topo-meta">mdi-lan-pending</v-icon>
         </template>
@@ -62,7 +75,7 @@
 <script setup>
 import { computed } from 'vue'
 import { Handle, Position } from '@vue-flow/core'
-import { DeviceTypeInfo, DeviceStatusInfo, effectiveStatus } from '@/models/Device'
+import { deviceTypeInfo, DeviceStatusInfo, effectiveStatus } from '@/models/Device'
 import { VendorInfo } from '@/models/vendors'
 import { edgeCountText, managementText, inferredFromText } from '@/models/topology-vlans'
 
@@ -71,10 +84,18 @@ const props = defineProps({
   selected: { type: Boolean, default: false }
 })
 
-const typeInfo = computed(() => DeviceTypeInfo[props.data.type] || { icon: 'mdi-help-network', color: 'grey' })
+const typeInfo = computed(() => deviceTypeInfo(props.data.type))
 const vendorInfo = computed(() => VendorInfo[props.data.vendor] || VendorInfo.other)
 
-const statusInfo = computed(() => DeviceStatusInfo[effectiveStatus(props.data)] || DeviceStatusInfo.unknown)
+const status = computed(() => effectiveStatus(props.data))
+const statusInfo = computed(() => DeviceStatusInfo[status.value] || DeviceStatusInfo.unknown)
+
+// How much the card says: compact | standard | detailed (the map's View menu).
+const cards = computed(() => props.data.cards || 'standard')
+const neighborCountText = computed(() => {
+  const n = props.data.topology?.neighborCount
+  return Number.isFinite(n) ? `${n} neighbor${n === 1 ? '' : 's'}` : ''
+})
 
 const hasNeighborData = computed(() => props.data.topology?.status === 'ok')
 
@@ -101,6 +122,8 @@ const vxlanBadge = computed(() => {
     unknown: { icon: 'mdi-help-circle-outline', color: undefined, text: `No VXLAN data: ${props.data.vxlan?.error || 'not read'}` }
   }[props.data.vxlanRole] || null
 })
+
+const hasBadge = computed(() => !!(vlanBadge.value || vxlanBadge.value || props.data.vlanManaged || props.data.outOfScope))
 
 const neighborHint = computed(() => {
   const t = props.data.topology

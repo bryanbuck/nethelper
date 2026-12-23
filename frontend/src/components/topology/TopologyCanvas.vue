@@ -12,7 +12,7 @@
       :max-zoom="2"
       :default-edge-options="{ type: 'default' }"
       class="vue-flow-container"
-      :class="{ 'vlan-overlay': vlan !== null, 'vxlan-overlay': vxlan }"
+      :class="{ 'vlan-overlay': vlan !== null, 'vxlan-overlay': vxlan, 'zoomed-out': zoomedOut }"
       @node-click="({ node }) => emit('node-click', node)"
       @edge-click="({ edge }) => emit('edge-click', edge.data)"
       @pane-click="emit('pane-click')"
@@ -23,7 +23,7 @@
       <Controls position="bottom-left" :show-interactive="false" />
       <!-- Not on phones: it would cover a third of the map -->
       <MiniMap
-        v-if="!$vuetify.display.xs"
+        v-if="minimap && !$vuetify.display.xs"
         position="bottom-right"
         pannable
         zoomable
@@ -50,6 +50,10 @@
  * status (models/topology-vxlan.js); cabled links fade, and nodes are styled
  * by `vxlanRoles`. Tunnel-only nodes (another site's VTEP) appear only then.
  *
+ * View settings (models/topology-view.js): `cards` (how much a device card
+ * says), `portLabels`, `minimap`, and `dimOnline`, which fades online devices.
+ * With port labels off a link still says what is wrong with it.
+ *
  * Spanning tree (models/topology-stp.js): a link STP blocks for the view (no
  * VLAN: blocked for every VLAN; with the VLAN overlay: for that VLAN) is drawn
  * dashed and faded and labelled "STP blocked"; with no VLAN picked, a link
@@ -68,6 +72,7 @@ import '@vue-flow/minimap/dist/style.css'
 import DeviceNode from './nodes/DeviceNode.vue'
 import GhostNode from './nodes/GhostNode.vue'
 import SubnetGroupNode from './nodes/SubnetGroupNode.vue'
+import { DeviceStatusInfo, effectiveStatus } from '@/models/Device'
 import { layoutTopology } from '@/utils/topologyLayout'
 import { edgeVlanStatus, edgeMismatch, vlanEdgeAt, vlanEdgeKind, isManagementVlan } from '@/models/topology-vlans'
 import { visibleTunnels, tunnelStatusFor, tunnelLabel } from '@/models/topology-vxlan'
@@ -83,13 +88,19 @@ const props = defineProps({
   showMismatches: { type: Boolean, default: false },
   vxlan: { type: Boolean, default: false },
   vni: { type: Number, default: null },
-  vxlanRoles: { type: Map, default: () => new Map() }
+  vxlanRoles: { type: Map, default: () => new Map() },
+  cards: { type: String, default: 'standard' },
+  portLabels: { type: Boolean, default: true },
+  minimap: { type: Boolean, default: true },
+  dimOnline: { type: Boolean, default: false }
 })
 
 const emit = defineEmits(['node-click', 'edge-click', 'pane-click', 'moved'])
 
 const flowId = 'network-map'
-const { fitView, setCenter, findNode } = useVueFlow(flowId)
+const { fitView, setCenter, findNode, viewport } = useVueFlow(flowId)
+// Far out, the status stripe widens so it can still be seen.
+const zoomedOut = computed(() => viewport.value.zoom < 0.55)
 const theme = useTheme()
 
 const nodeTypes = {
@@ -100,10 +111,13 @@ const nodeTypes = {
 
 // vue-flow writes these into SVG attributes, where CSS variables don't resolve.
 const canvasColors = computed(() => theme.current.value.dark
-  ? { pattern: '#3a3f47', minimapMask: 'rgba(0, 0, 0, 0.55)', device: '#64b5f6', ghost: '#9e9e9e', subnet: '#616161' }
-  : { pattern: '#e2e8f0', minimapMask: 'rgba(240, 240, 240, 0.6)', device: '#1976d2', ghost: '#bdbdbd', subnet: '#9e9e9e' })
+  ? { pattern: '#3a3f47', minimapMask: 'rgba(0, 0, 0, 0.55)', ghost: '#9e9e9e', subnet: '#616161' }
+  : { pattern: '#e2e8f0', minimapMask: 'rgba(240, 240, 240, 0.6)', ghost: '#bdbdbd', subnet: '#9e9e9e' })
 
-const minimapColor = (node) => canvasColors.value[node.type] || canvasColors.value.ghost
+// Devices in their status color, everything else grey.
+const minimapColor = (node) => (node.type === 'device'
+  ? theme.current.value.colors[DeviceStatusInfo[effectiveStatus(node.data)]?.color]
+  : canvasColors.value[node.type]) || canvasColors.value.ghost
 
 // Positions live here so status patches (node data changes) don't reset a
 // drag. They are recomputed only when the set of nodes or the saved layout
@@ -136,15 +150,24 @@ function nodeOverlay(n) {
   return { data: n.data, class: '' }
 }
 
+function cardData(n, data) {
+  if (n.kind !== 'device') return data
+  return { ...data, cards: props.cards, dimmed: props.dimOnline && effectiveStatus(n.data) === 'online' }
+}
+
 const flowNodes = computed(() => props.graph.nodes
   .filter((n) => props.vxlan || !n.data.tunnelOnly)
-  .map((n) => ({
-    id: n.id,
-    type: n.kind,
-    position: positions.value[n.id] || { x: 0, y: 0 },
-    ...nodeOverlay(n),
-    selected: n.id === props.selectedId
-  })))
+  .map((n) => {
+    const overlay = nodeOverlay(n)
+    return {
+      id: n.id,
+      type: n.kind,
+      position: positions.value[n.id] || { x: 0, y: 0 },
+      class: overlay.class,
+      data: cardData(n, overlay.data),
+      selected: n.id === props.selectedId
+    }
+  }))
 
 const nodesById = computed(() => new Map(props.graph.nodes.map((n) => [n.id, n])))
 
@@ -155,7 +178,8 @@ const cabledEdges = computed(() => props.graph.edges.map((e) => {
   const ports = [e.sourcePort, e.targetPort].filter(Boolean).join(' ↔ ')
   // Spanning tree: a link blocked in this view, or (no VLAN picked) for some VLANs.
   const stp = props.vxlan || status === 'absent' ? null : edgeStpState(e, props.vlan)
-  const text = [status === 'pruned' || mismatch ? `⚠ ${ports}` : ports, stpEdgeLabel(stp, e)].filter(Boolean).join(' · ')
+  const named = props.portLabels ? ports : ''
+  const text = [status === 'pruned' || mismatch ? `⚠ ${named}`.trim() : named, stpEdgeLabel(stp, e)].filter(Boolean).join(' · ')
   return {
     id: e.id,
     source: e.source,
@@ -264,7 +288,39 @@ defineExpose({ relayout, focusNode, fit: () => fitView({ padding: 0.15 }) })
   cursor: pointer;
 }
 
-:deep(.topo-device) { width: 220px; }
+:deep(.topo-device) {
+  position: relative;
+  width: 220px;
+  padding-left: 18px;
+  overflow: hidden;
+}
+
+/* Device status. The card's border belongs to the overlays and selection. */
+:deep(.topo-device) { --topo-status: 158, 158, 158; }
+:deep(.topo-device.status-online) { --topo-status: var(--v-theme-success); }
+:deep(.topo-device.status-offline) { --topo-status: var(--v-theme-error); }
+:deep(.topo-device.status-warning) { --topo-status: var(--v-theme-warning); }
+:deep(.topo-device.status-maintenance) { --topo-status: var(--v-theme-info); }
+
+:deep(.topo-status) {
+  position: absolute;
+  inset: 0 auto 0 0;
+  width: 7px;
+  background: rgb(var(--topo-status));
+}
+
+.zoomed-out :deep(.topo-status) {
+  width: 14px;
+}
+
+/* Over the surface color, so links don't show through the tint. */
+:deep(.topo-device.status-offline),
+:deep(.topo-device.status-warning),
+:deep(.topo-device.status-maintenance) {
+  background: linear-gradient(rgba(var(--topo-status), 0.16), rgba(var(--topo-status), 0.16)), rgb(var(--v-theme-surface));
+}
+
+:deep(.topo-status-text) { color: rgba(var(--v-theme-on-surface), var(--v-high-emphasis-opacity)); }
 :deep(.topo-ghost),
 :deep(.topo-subnet) { width: 200px; }
 
@@ -283,12 +339,27 @@ defineExpose({ relayout, focusNode, fit: () => fitView({ padding: 0.15 }) })
   box-shadow: 0 0 0 2px rgba(var(--v-theme-primary), 0.35);
 }
 
-:deep(.topo-node.out-of-scope) {
+/* Fade what a card says, never its status stripe or tint. */
+:deep(.topo-node.out-of-scope > :not(.topo-status, .topo-handle)) {
   opacity: 0.6;
 }
 
-:deep(.vlan-role-absent),
-:deep(.vlan-role-unknown) {
+:deep(.vlan-role-absent .topo-node > :not(.topo-status, .topo-handle)),
+:deep(.vlan-role-unknown .topo-node > :not(.topo-status, .topo-handle)),
+:deep(.vxlan-role-absent .topo-node > :not(.topo-status, .topo-handle)),
+:deep(.vxlan-role-unknown .topo-node > :not(.topo-status, .topo-handle)) {
+  opacity: 0.35;
+}
+
+:deep(.vlan-role-absent .topo-node),
+:deep(.vlan-role-unknown .topo-node),
+:deep(.vxlan-role-absent .topo-node),
+:deep(.vxlan-role-unknown .topo-node) {
+  box-shadow: none;
+}
+
+/* "Fade devices that are online" fades the whole card. */
+:deep(.topo-device.dimmed) {
   opacity: 0.35;
 }
 
@@ -303,11 +374,6 @@ defineExpose({ relayout, focusNode, fit: () => fitView({ padding: 0.15 }) })
 
 :deep(.vlan-role-island .topo-node) {
   border: 2px dashed rgb(var(--v-theme-warning));
-}
-
-:deep(.vxlan-role-absent),
-:deep(.vxlan-role-unknown) {
-  opacity: 0.35;
 }
 
 :deep(.vxlan-role-vtep .topo-node) {

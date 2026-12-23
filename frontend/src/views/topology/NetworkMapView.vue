@@ -25,12 +25,26 @@
           </v-chip>
         </template>
       </v-tooltip>
+      <v-chip
+        v-if="mismatchCount"
+        size="small"
+        color="warning"
+        :variant="showMismatches ? 'flat' : 'tonal'"
+        prepend-icon="mdi-alert-outline"
+        :disabled="mismatchesDisabled"
+        :aria-pressed="showMismatches"
+        title="Mark the links on the map"
+        @click="showMismatches = !showMismatches"
+      >
+        {{ mismatchCount }} VLAN mismatch{{ mismatchCount === 1 ? '' : 'es' }}
+      </v-chip>
     </div>
 
     <!-- Toolbar -->
-    <v-card variant="outlined" class="mb-3">
-      <v-card-text class="d-flex flex-wrap align-center ga-3 py-2">
-        <!-- Phones: search and an options toggle; the rest opens below them -->
+    <!-- One row at any width: fields shrink, then buttons lose their labels; when
+         even that doesn't fit, search and an options toggle, the rest opening below. -->
+    <v-card variant="outlined" class="mb-3 flex-shrink-0">
+      <v-card-text ref="toolbar" class="map-toolbar" :class="{ folded, tight: !folded && toolbarWidth < TIGHT_WIDTH }">
         <v-select
           v-show="showOptions"
           v-model="siteModel"
@@ -40,15 +54,6 @@
           variant="outlined"
           hide-details
           class="map-field map-field-site"
-        />
-        <v-switch
-          v-show="showOptions"
-          v-model="topologyStore.includeDiscovered"
-          label="Discovered hosts"
-          density="compact"
-          color="primary"
-          hide-details
-          :disabled="!!topologyStore.site"
         />
         <v-autocomplete
           v-model="searchModel"
@@ -64,7 +69,7 @@
           class="map-field map-field-search"
         />
         <v-btn
-          v-if="xs"
+          v-if="folded"
           class="map-options-toggle"
           :icon="optionsOpen ? 'mdi-chevron-up' : 'mdi-tune-variant'"
           variant="text"
@@ -116,13 +121,14 @@
               </span>
             </template>
           </v-autocomplete>
-          <v-switch
+          <ActionButton
             v-show="showOptions"
-            v-model="layerVxlan"
+            :variant="layerVxlan ? 'tonal' : 'text'"
+            :aria-pressed="layerVxlan"
+            :compact="compactActions"
+            icon="mdi-tunnel-outline"
             label="VXLAN layer"
-            density="compact"
-            color="primary"
-            hide-details
+            @click="layerVxlan = !layerVxlan"
           />
         </template>
         <v-select
@@ -169,71 +175,67 @@
           :no-data-text="vxlan.vnis.length ? 'No matching VNI' : 'No VXLAN data yet (AOS-CX switches report it on a topology refresh)'"
           class="map-field map-field-vlan"
         />
-        <v-tooltip v-if="is3d || overlay === 'vlan'" location="bottom" text="Mark links where a VLAN both switches have is not allowed on one side, or the untagged VLANs differ">
-          <template #activator="{ props: tip }">
-            <v-switch
-              v-show="showOptions"
-              v-bind="tip"
-              v-model="showMismatches"
-              :label="mismatchCount ? `VLAN mismatches (${mismatchCount})` : 'VLAN mismatches'"
-              density="compact"
-              color="warning"
-              hide-details
-              :disabled="!is3d && selectedVlan !== null"
-            />
-          </template>
-        </v-tooltip>
         <v-spacer v-show="showOptions" />
         <ActionButton
-          v-show="showOptions"
-          variant="text"
-          icon="mdi-history"
-          label="Changes"
-          @click="openChanges"
-        />
-        <ActionButton
-          v-if="is3d"
-          v-show="showOptions"
-          variant="text"
-          :disabled="!graph.nodes.length"
-          icon="mdi-map-marker-path"
-          label="Trace path"
-          @click="openRide(selected?.id)"
-        />
-        <ActionButton
-          v-if="canEdit && !is3d"
-          v-show="showOptions"
-          variant="text"
-          :disabled="!graph.nodes.length"
-          icon="mdi-graph-outline"
-          label="Auto-arrange"
-          @click="canvas?.relayout()"
-        />
-        <ActionButton
-          v-if="canEdit && !is3d"
+          v-if="canEdit && !is3d && (topologyStore.layoutDirty || topologyStore.savingLayout)"
           v-show="showOptions"
           variant="tonal"
-          :disabled="!topologyStore.layoutDirty"
+          :compact="compactActions"
           :loading="topologyStore.savingLayout"
           icon="mdi-content-save"
           label="Save layout"
           @click="saveLayout"
         />
-        <v-btn
+        <ActionButton
+          v-if="is3d"
+          v-show="showOptions"
+          variant="text"
+          :compact="compactActions"
+          :disabled="!graph.nodes.length"
+          icon="mdi-map-marker-path"
+          label="Trace path"
+          @click="openRide(selected?.id)"
+        />
+        <div v-show="showOptions">
+          <MapViewMenu
+            v-model:view="mapSettings"
+            v-model:discovered="topologyStore.includeDiscovered"
+            v-model:mismatches="showMismatches"
+            :is3d="is3d"
+            :hidden="hidden"
+            :discovered-disabled="!!topologyStore.site"
+            :mismatch-count="mismatchCount"
+            :mismatches-disabled="mismatchesDisabled"
+            :can-arrange="canEdit && !is3d && graph.nodes.length > 0"
+            :compact="compactActions"
+            @arrange="canvas?.relayout()"
+          />
+        </div>
+        <ActionButton
+          v-show="showOptions"
+          variant="text"
+          :compact="compactActions"
+          icon="mdi-history"
+          label="Changes"
+          @click="openChanges"
+        />
+        <ActionButton
           v-if="canEdit"
           v-show="showOptions"
           color="primary"
           variant="flat"
-          prepend-icon="mdi-refresh"
+          :compact="compactActions"
           :loading="topologyStore.collecting || starting"
+          :title="progressText ? `Reading neighbors: ${progressText} devices` : 'Refresh topology'"
+          icon="mdi-refresh"
+          label="Refresh topology"
           @click="refreshTopology"
         >
-          Refresh topology
           <template #loader>
-            <v-progress-circular indeterminate size="16" width="2" class="mr-2" />
-            {{ progressText }}
+            <v-progress-circular indeterminate size="16" width="2" />
+            <span v-if="!compactActions && progressText" class="ml-2">{{ progressText }}</span>
           </template>
-        </v-btn>
+        </ActionButton>
       </v-card-text>
     </v-card>
 
@@ -382,8 +384,8 @@
         <TopologyCanvas3D
           v-if="is3d"
           ref="canvas"
-          :graph="graph"
-          :saved-positions="topologyStore.layout.positions"
+          :graph="shownGraph"
+          :saved-positions="layoutPositions"
           :selected-id="selected?.id || null"
           :vlans="layerVlans"
           :show-mismatches="showMismatches"
@@ -402,8 +404,8 @@
         <TopologyCanvas
           v-else
           ref="canvas"
-          :graph="graph"
-          :saved-positions="topologyStore.layout.positions"
+          :graph="shownGraph"
+          :saved-positions="layoutPositions"
           :draggable="canEdit"
           :selected-id="selected?.id || null"
           :vlan="overlay === 'vlan' ? selectedVlan : null"
@@ -412,6 +414,10 @@
           :vxlan="overlay === 'vxlan'"
           :vni="selectedVni"
           :vxlan-roles="vxlanRoles"
+          :cards="mapSettings.cards"
+          :port-labels="mapSettings.portLabels"
+          :minimap="mapSettings.minimap"
+          :dim-online="mapSettings.dimOnline"
           @node-click="selectNode"
           @edge-click="selectEdge"
           @pane-click="selected = null"
@@ -456,6 +462,9 @@
         </v-list-item>
         <v-divider />
         <v-list density="compact">
+          <v-list-item :title="selectedStatus.label" subtitle="Status">
+            <template #prepend><v-icon :color="selectedStatus.color" class="opacity-100">{{ selectedStatus.icon }}</v-icon></template>
+          </v-list-item>
           <v-list-item prepend-icon="mdi-ip-network" :title="selected.data.ipAddress || '—'" subtitle="IP address" />
           <v-list-item prepend-icon="mdi-map-marker" :title="selected.data.location || '—'" subtitle="Location" />
           <v-list-item prepend-icon="mdi-lan-check" :title="neighborStatusText(selected.data.topology)" subtitle="Neighbor data">
@@ -794,7 +803,8 @@ import topologyService from '@/services/topology.service'
 import { useAuthStore } from '@/stores/auth'
 import { useNotificationsStore } from '@/stores/notifications'
 import { useWebSocket } from '@/composables/useWebSocket'
-import { DeviceTypeInfo } from '@/models/Device'
+import { DeviceTypeInfo, DeviceStatusInfo, effectiveStatus } from '@/models/Device'
+import { MAP_PREFERENCE_PREFIX, readMapView, writeMapView, visibleGraph, hiddenSummary } from '@/models/topology-view'
 import { VendorInfo, liveStateMode } from '@/models/vendors'
 import {
   edgeVlanStatus, edgeMismatch, vlanNodeRoles, vlanTitle, vlanSummaryText, vlanRangeText, nativeText, vlanEdgeAt, edgeCountText, vlanEdgeSummaryText, inferredFromText, managementText } from '@/models/topology-vlans'
@@ -803,6 +813,7 @@ import {
 } from '@/models/topology-vxlan'
 import { useRoute, useRouter } from 'vue-router'
 import TopologyCanvas from '@/components/topology/TopologyCanvas.vue'
+import MapViewMenu from '@/components/topology/MapViewMenu.vue'
 import MapRideBar from '@/components/topology/MapRideBar.vue'
 import { stpBlockText } from '@/models/topology-stp'
 import { traceEndpoints } from '@/models/topology-endpoints'
@@ -889,14 +900,33 @@ const importDefaults = ref({})
 
 const canEdit = computed(() => ['admin', 'operator'].includes(authStore.userRole))
 
-// Phones: a full-width details panel, and the toolbar folded behind an options
-// toggle.
+// Phones: a full-width details panel.
 const { xs, width: viewportWidth } = useDisplay()
 const optionsOpen = ref(false)
-const showOptions = computed(() => !xs.value || optionsOpen.value)
+
+// The toolbar fits its own width (not the window's: the menu drawer takes some).
+// Below FOLD_WIDTH not even icon buttons fit beside the fields.
+const LABELS_WIDTH = 1300
+// Below this the fields drop their leading icons, to keep their text readable.
+const TIGHT_WIDTH = 960
+const FOLD_WIDTH = { '2d': 760, '3d': 860 }
+const toolbar = ref(null)
+const measuredWidth = ref(null)
+const toolbarWidth = computed(() => measuredWidth.value ?? viewportWidth.value)
+const folded = computed(() => toolbarWidth.value < FOLD_WIDTH[mapView.value])
+const compactActions = computed(() => toolbarWidth.value < LABELS_WIDTH)
+const showOptions = computed(() => !folded.value || optionsOpen.value)
+let toolbarObserver = null
+onMounted(() => {
+  const el = toolbar.value?.$el
+  if (!el || typeof ResizeObserver === 'undefined') return
+  toolbarObserver = new ResizeObserver(() => { measuredWidth.value = el.offsetWidth || null })
+  toolbarObserver.observe(el)
+})
+onBeforeUnmount(() => toolbarObserver?.disconnect())
 // The legend minimizes to its title line. Until the user picks, it starts
 // minimized on a phone and open elsewhere; the choice is kept per browser.
-const LEGEND_KEY = 'nethelper.mapLegend'
+const LEGEND_KEY = `${MAP_PREFERENCE_PREFIX}Legend`
 const legendChoice = ref(readLegendChoice())
 const legendOpen = computed(() => (legendChoice.value ? legendChoice.value === 'open' : !xs.value))
 
@@ -923,6 +953,20 @@ const graph = computed(() => topologyStore.graph)
 const hasStpBlocks = computed(() => (graph.value?.edges || []).some((e) => e.stp?.blocked?.length))
 const stats = computed(() => topologyStore.stats)
 
+// --- View settings (models/topology-view.js) ---
+
+const mapSettings = ref(readMapView())
+watch(mapSettings, writeMapView)
+const visible = computed(() => visibleGraph(graph.value, mapSettings.value))
+// A ride may pass through anything, so nothing is hidden while one is open.
+const shownGraph = computed(() => (is3d.value && rideOpen.value ? graph.value : visible.value))
+const hidden = computed(() => hiddenSummary(graph.value, shownGraph.value))
+// Saved positions with unsaved moves on top: hiding and showing devices lays
+// the map out again, and must not undo a drag.
+const layoutPositions = computed(() => (pendingPositions.value
+  ? { ...topologyStore.layout.positions, ...pendingPositions.value }
+  : topologyStore.layout.positions))
+
 const siteItems = computed(() => [
   { title: 'All sites', value: null },
   ...topologyStore.sites.map((s) => ({ title: s, value: s }))
@@ -934,7 +978,7 @@ const siteModel = computed({
 })
 
 // Tunnel-only nodes (another site's VTEP) are drawn only with the VXLAN overlay.
-const searchItems = computed(() => graph.value.nodes
+const searchItems = computed(() => shownGraph.value.nodes
   .filter((n) => n.kind !== 'subnet' && (!n.data.tunnelOnly || overlay.value === 'vxlan'))
   .map((n) => ({
     title: [n.data.name, n.data.ipAddress || n.data.mgmtIp].filter(Boolean).join(' · '),
@@ -952,6 +996,8 @@ const vlanModel = computed({
 const selectedVlanEntry = computed(() => vlans.value.find((v) => v.id === selectedVlan.value) || null)
 const vlanRoles = computed(() => vlanNodeRoles(selectedVlanEntry.value, graph.value.nodes))
 const mismatchCount = computed(() => graph.value.edges.filter((e) => edgeMismatch(e)).length)
+// 2D shows one thing at a time: a picked VLAN or the VXLAN overlay takes the links.
+const mismatchesDisabled = computed(() => !is3d.value && (selectedVlan.value !== null || overlay.value === 'vxlan'))
 
 // --- VXLAN overlay ---
 
@@ -1114,6 +1160,9 @@ const lastCollectedText = computed(() => {
 })
 
 const nodesById = computed(() => new Map(graph.value.nodes.map((n) => [n.id, n])))
+
+// Read from the graph, not the selection, so it follows live updates.
+const selectedStatus = computed(() => DeviceStatusInfo[effectiveStatus(nodesById.value.get(selected.value?.id)?.data)] || DeviceStatusInfo.unknown)
 
 // Links touching the selected node, from its point of view.
 const selectedLinks = computed(() => {
@@ -1314,14 +1363,17 @@ async function openChanges() {
 }
 
 function onMoved(positions) {
-  pendingPositions.value = positions
+  pendingPositions.value = { ...pendingPositions.value, ...positions }
   topologyStore.markLayoutDirty()
 }
 
 async function saveLayout() {
   if (!pendingPositions.value) return
   try {
-    await topologyStore.saveLayout(pendingPositions.value)
+    // Saving replaces the whole layout: keep the places of devices the view hides.
+    await topologyStore.saveLayout(Object.fromEntries(
+      Object.entries(layoutPositions.value).filter(([id]) => nodesById.value.has(id))
+    ))
     notifications.showSuccess('Layout saved')
   } catch (error) {
     notifications.showError(error.userMessage || 'Failed to save the layout')
@@ -1420,24 +1472,77 @@ onMounted(load)
   overflow: hidden;
 }
 
+.map-toolbar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding-block: 8px;
+}
+
+.map-field {
+  flex: 10 1 0;
+}
+
+/* The fields get the spare room first (their flex-grow is ten times this). */
+.map-toolbar .v-spacer {
+  flex-grow: 1;
+}
+
+.map-toolbar.tight {
+  gap: 6px;
+  padding-inline: 8px;
+}
+
+.tight .map-field :deep(.v-field) {
+  --v-field-padding-start: 10px;
+  --v-field-padding-end: 4px;
+}
+
+.tight .map-field :deep(.v-field__prepend-inner) {
+  display: none;
+}
+
 .map-field-site {
   max-width: 220px;
-  min-width: 160px;
+  min-width: 90px;
 }
 
 .map-field-search {
+  flex-grow: 15;
   max-width: 280px;
-  min-width: 200px;
+  min-width: 110px;
 }
 
 .map-field-vlan {
+  flex-grow: 15;
   max-width: 240px;
-  min-width: 160px;
+  min-width: 110px;
 }
 
 .map-field-layers {
+  flex-grow: 20;
   max-width: 360px;
-  min-width: 200px;
+  min-width: 130px;
+}
+
+.map-toolbar.folded {
+  flex-wrap: wrap;
+}
+
+.folded .map-field {
+  flex: 1 1 200px;
+  max-width: none;
+  min-width: 0;
+}
+
+/* Search and the options toggle share the first line. */
+.folded .map-field-search {
+  flex: 1 1 calc(100% - 64px);
+  order: -2;
+}
+
+.folded .map-options-toggle {
+  order: -1;
 }
 
 .swatch-transit {
@@ -1462,8 +1567,8 @@ onMounted(load)
 }
 
 .map-field-overlay {
-  max-width: 140px;
-  min-width: 120px;
+  max-width: 120px;
+  min-width: 100px;
 }
 
 .legend-toggle {
@@ -1488,22 +1593,6 @@ onMounted(load)
 
   .map-card {
     min-height: 300px;
-  }
-
-  .map-field {
-    flex: 1 1 100%;
-    max-width: none;
-    min-width: 0;
-  }
-
-  /* Search and the options toggle share the first line. */
-  .map-field-search {
-    flex: 1 1 0;
-    order: -2;
-  }
-
-  .map-options-toggle {
-    order: -1;
   }
 }
 
