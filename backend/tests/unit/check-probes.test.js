@@ -230,6 +230,7 @@ describe('dns', () => {
   // A tiny responder: A queries for ok.example.test answer 192.0.2.10; anything else is NXDOMAIN.
   let port;
   let mute = false;
+  const asked = [];
   beforeAll(async () => {
     const server = dgram.createSocket('udp4');
     server.on('message', (msg, rinfo) => {
@@ -242,6 +243,7 @@ describe('dns', () => {
       }
       const question = msg.subarray(12, i + 5);
       const qtype = msg.readUInt16BE(i + 1);
+      asked.push(labels.join('.'));
       const found = labels.join('.') === 'ok.example.test' && qtype === 1;
       const header = Buffer.alloc(12);
       msg.copy(header, 0, 0, 2);
@@ -263,6 +265,18 @@ describe('dns', () => {
     expect(result.message).toMatch(/ok.example.test A → 192.0.2.10/);
     expect(result.data.answers).toEqual(['192.0.2.10']);
     expect(await query({ name: 'ok.example.test', expect: '192.0.2.99' })).toMatchObject({ outcome: 'down', message: expect.stringMatching(/not "192.0.2.99"/) });
+  });
+
+  test.each([
+    ['10.1.2.3', '3.2.1.10.in-addr.arpa'],
+    ['2001:db8::1', `1.${'0.'.repeat(23)}8.b.d.0.1.0.0.2.ip6.arpa`],
+    ['2001:0db8:0:0:0:0:0:1', `1.${'0.'.repeat(23)}8.b.d.0.1.0.0.2.ip6.arpa`],
+    ['3.2.1.10.in-addr.arpa', '3.2.1.10.in-addr.arpa'],
+  ])('a PTR check on %s asks for its reverse name', async (name, reverse) => {
+    asked.length = 0;
+    const result = await query({ name, recordType: 'PTR' });
+    expect(asked[0]).toBe(reverse);
+    expect(result.message).toContain(`${name} PTR`);
   });
 
   test('NXDOMAIN is down and named', async () => {

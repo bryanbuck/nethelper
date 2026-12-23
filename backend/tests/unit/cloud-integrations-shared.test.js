@@ -30,6 +30,8 @@ jest.mock('../../src/services/cloud-providers/cloud-provider-factory', () => ({
   invalidate: jest.fn(),
 }));
 jest.mock('../../src/services/alert.service', () => ({ clear: jest.fn() }));
+const mockRelease = jest.fn(async () => 2);
+jest.mock('../../src/services/device.service', () => ({ releaseIntegrationDevices: (...args) => mockRelease(...args) }));
 
 const settingsService = require('../../src/services/settings.service');
 const alertService = require('../../src/services/alert.service');
@@ -69,6 +71,17 @@ describe('an integration that stops syncing resolves its sync.failed alert', () 
   test('deleting clears it', async () => {
     await settingsService.deleteCloudIntegration('mist-1');
     expect(alertService.clear).toHaveBeenCalledWith('sync.failed', { subjectKey: 'mist-1' });
+  });
+
+  test('deleting releases its devices first; deactivating leaves them alone', async () => {
+    mockRelease.mockClear();
+    mockPrisma.cloudIntegration.delete.mockClear();
+    await settingsService.updateCloudIntegration('mist-1', { isActive: false });
+    expect(mockRelease).not.toHaveBeenCalled();
+
+    expect(await settingsService.deleteCloudIntegration('mist-1')).toEqual({ released: 2 });
+    expect(mockRelease).toHaveBeenCalledWith(expect.objectContaining({ id: 'mist-1' }));
+    expect(mockRelease.mock.invocationCallOrder[0]).toBeLessThan(mockPrisma.cloudIntegration.delete.mock.invocationCallOrder[0]);
   });
 });
 

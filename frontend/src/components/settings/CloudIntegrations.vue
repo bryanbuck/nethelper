@@ -247,7 +247,8 @@
         <v-card-text>
           <p>
             <strong>{{ pendingDelete?.name }}</strong> will be removed. Devices synced from it are
-            kept, but lose their cloud attribution and will no longer sync.
+            kept as directly managed devices, watched by ping only. Adding the integration again
+            takes them back.
           </p>
         </v-card-text>
         <v-card-actions>
@@ -528,8 +529,12 @@ const confirmDelete = (integration) => {
 const doDelete = async () => {
   deleting.value = true
   try {
-    await settingsStore.deleteCloudIntegration(pendingDelete.value.id)
-    notify('Integration deleted')
+    const released = await settingsStore.deleteCloudIntegration(pendingDelete.value.id)
+    notify(released
+      ? `Integration deleted. ${released} device${released === 1 ? ' is' : 's are'} now watched by ping only.`
+      : 'Integration deleted')
+    // The loaded device list still shows them as cloud devices.
+    if (released && devicesStore.devices.length) devicesStore.fetchDevices().catch(() => {})
     deleteDialog.value = false
   } catch (err) {
     notify(err.message || 'Delete failed', 'error')

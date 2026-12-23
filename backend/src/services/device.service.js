@@ -472,7 +472,7 @@ class DeviceService {
       // A watched device stays ping-only whatever the edit carries; changing
       // the type moves the row to the other class and drops what that class
       // doesn't have.
-      const before = await prisma.device.findUnique({ where: { id: deviceId }, select: { type: true, alertWhenOffline: true, pingEnabled: true } });
+      const before = await prisma.device.findUnique({ where: { id: deviceId }, select: { type: true, alertWhenOffline: true, pingEnabled: true, ipAddress: true } });
       const type = data.type || before?.type;
       const becameWatched = type === WATCHED_TYPE && before?.type !== WATCHED_TYPE;
       if (type === WATCHED_TYPE) {
@@ -488,7 +488,7 @@ class DeviceService {
         delete data.alertDelaySeconds;
       }
 
-      const device = await prisma.device.update({
+      let device = await prisma.device.update({
         where: { id: deviceId },
         data: {
           ...data,
@@ -498,6 +498,12 @@ class DeviceService {
       this.syncOfflineAlert(before, device);
       if (before?.pingEnabled !== false && device.pingEnabled === false && device.type !== WATCHED_TYPE) {
         await this.stopPinging([device]);
+      } else if ('ipAddress' in data && !data.ipAddress && before?.ipAddress) {
+        await require('./ping-monitor.service').clearNoAddress(device).catch((error) => {
+          logger.warn('Clearing the ping result failed', { deviceId, error: error.message });
+        });
+        // As cleared, or the caller would show the old status again.
+        device = { ...device, pingStatus: null, pingResponseTime: null, consecutiveFailures: 0 };
       }
 
       logger.debug('Device updated', { deviceId, changes: Object.keys(updateData) });
@@ -798,8 +804,31 @@ class DeviceService {
       return 0;
     }
 
+    return this.releaseDevices(gone, ownerId, { label: provider.label, providerType: provider.providerType, via: 'sync' });
+  }
+
+  /**
+   * A cloud integration is about to be deleted: nothing will report on its
+   * devices again, so they are released like ones removed from the cloud.
+   * Adding the integration again takes them back by serial.
+   * @param {{ id: string, name: string, provider: string }} integration
+   * @returns {Promise<number>} devices released
+   */
+  async releaseIntegrationDevices(integration) {
+    const owned = await getPrisma().device.findMany({
+      where: { managementMode: 'cloud', cloudIntegrationId: integration.id },
+      select: { id: true, name: true, serial: true, cloudStatus: true, cloudManagedSource: true },
+    });
+    return this.releaseDevices(owned, integration.id, {
+      label: `${integration.name} (${integration.provider})`, providerType: integration.provider, via: 'integration-deleted',
+    });
+  }
+
+  /** Turn these cloud devices into direct ones and close their cloud alerts. @returns {Promise<number>} how many */
+  async releaseDevices(devices, ownerId, { label, providerType, via }) {
+    const prisma = getPrisma();
     let released = 0;
-    for (const device of gone) {
+    for (const device of devices) {
       // The switch's own answer about its cloud (switch-rest) stays; what the
       // cloud told us about ownership no longer applies.
       const fromCloud = device.cloudManagedSource !== 'switch-rest';
@@ -818,20 +847,20 @@ class DeviceService {
         });
         if (!count) continue; // changed by someone else meanwhile
       } catch (error) {
-        logger.warn(`Could not release ${device.name} from ${provider.label}: ${error.message}`);
+        logger.warn(`Could not release ${device.name} from ${label}: ${error.message}`);
         continue;
       }
       released++;
       await deviceEvents.recordStateIfChanged(device, 'cloud.', 'removed', 'cloud', {
         previous: device.cloudStatus,
-        via: 'sync',
-        provider: provider.providerType || null,
-        integrationName: provider.label,
+        via,
+        provider: providerType || null,
+        integrationName: label,
       });
       const subject = { subjectKey: device.id, deviceId: device.id };
       alertService.clear('device.cloud-offline', subject);
       alertService.clear('device.cloud-config', subject);
-      logger.info(`${device.name} is no longer in ${provider.label}; now a direct device`, { deviceId: device.id, serial: device.serial });
+      logger.info(`${device.name} is no longer in ${label}; now a direct device`, { deviceId: device.id, serial: device.serial });
     }
     return released;
   }

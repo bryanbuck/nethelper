@@ -627,8 +627,9 @@ class SettingsService {
   }
 
   /**
-   * Delete a cloud integration. Devices that referenced it keep their rows
-   * (the FK is SetNull) but lose their cloud attribution.
+   * Delete a cloud integration. Its devices are kept and released: they become
+   * direct devices watched by ping, as when their cloud stops listing them.
+   * @returns {Promise<{ released: number }>}
    */
   async deleteCloudIntegration(integrationId) {
     const prisma = getPrisma();
@@ -641,6 +642,8 @@ class SettingsService {
       throw error;
     }
 
+    // First: the delete sets their integration to null, and nothing could tell them apart then.
+    const released = await require('./device.service').releaseIntegrationDevices(integration);
     await this.clearIntegrationCache(integration);
     await prisma.cloudIntegration.delete({ where: { id: integrationId } });
     // Its status-refresh stamp (cloud-status.service); harmless if left behind.
@@ -649,6 +652,7 @@ class SettingsService {
     require('./cloud-providers/api-stats').forget(integrationId);
     this.clearSyncAlert(integrationId);
     this.integrationsChanged();
+    return { released };
   }
 
   /** Resolve an integration's sync.failed alert (never throws, not awaited). */

@@ -10,6 +10,16 @@ All notable changes to NetHelper. Versions follow [Semantic Versioning](https://
 - **Draw your own clouds.** For what no device reports, such as an ISP, an MPLS network or a partner: **View → Add a cloud**, or the same button on a device. It replaces the worked-out line of the devices it connects to. Admins and operators can draw them; everyone sees them.
 - **View → Internet and other clouds** turns them off. Trace path, VLAN overlays and link counts never go through a cloud.
 
+### Changed
+- **Deleting a cloud integration hands its devices over.** They are kept as directly managed devices watched by ping, as when their cloud stops listing them, and their open cloud alerts are closed. Before, they kept the cloud's last status for good, so one that went down later read Warning instead of Offline. Adding the integration again takes them back. Turning an integration off leaves its devices as they are.
+
+### Fixed
+- **A device's newest config backup is never deleted for its age.** Retention by days could remove the only good copy of a device, or a cloud site or organization, whose backups had been failing for longer than that.
+- **RADIUS checks can be paused, resumed and have alerts turned on or off in bulk.** They were skipped with "Shared secret is longer than 128 characters". Web page checks with a very long token had the same problem.
+- **A failed connection no longer clears a certificate's expiry alert**, which then came back as a new one on the next good run.
+- **DNS checks for a PTR record accept an IP address**, IPv4 or IPv6. They looked up the address as if it were a name and always failed.
+- **A device whose IP address is removed no longer keeps its last ping status** and offline alert. It reads its cloud's status, or Unknown. Devices already in that state are corrected at the first ping sweep.
+
 ## [0.9.3-beta.3] — 2026-12-23
 
 The third beta of 0.9.3: Reports, built on a daily history of each device's status, a dashboard that shows the last 30 days, a clearer Network Map with View settings, and slimmer pages that leave more room for the content.

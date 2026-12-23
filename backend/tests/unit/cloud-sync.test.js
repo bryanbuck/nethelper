@@ -270,6 +270,21 @@ describe('syncDevicesFromCloud releases devices the cloud no longer lists', () =
     expect(alertService.clear).toHaveBeenCalledWith('device.cloud-config', { subjectKey: 'd2', deviceId: 'd2' });
   });
 
+  test('deleting an integration releases every device it owns', async () => {
+    const released = await deviceService.releaseIntegrationDevices({ id: 'int-c', name: 'HQ', provider: 'aruba_central' });
+
+    expect(released).toBe(2);
+    expect(mockPrisma.device.updateMany.mock.calls.map(([a]) => a.where.id)).toEqual(['d1', 'd2']);
+    expect(mockPrisma.device.updateMany.mock.calls[0][0]).toMatchObject({
+      where: { managementMode: 'cloud', cloudIntegrationId: 'int-c' }, data: { managementMode: 'direct', cloudStatus: 'offline' },
+    });
+    expect(alertService.clear).toHaveBeenCalledWith('device.cloud-offline', { subjectKey: 'd1', deviceId: 'd1' });
+    expect(deviceEvents.recordStateIfChanged).toHaveBeenCalledWith(
+      expect.objectContaining({ id: 'd1' }), 'cloud.', 'removed', 'cloud',
+      expect.objectContaining({ via: 'integration-deleted', integrationName: 'HQ (aruba_central)', provider: 'aruba_central' })
+    );
+  });
+
   test("keeps the switch's own answer about its cloud", async () => {
     mockPrisma.device.findMany.mockImplementation(async ({ where } = {}) => (
       where?.managementMode === 'cloud' ? [owned('d2', 'SN2', { cloudManagedSource: 'switch-rest' })] : []

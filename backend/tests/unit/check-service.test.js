@@ -252,6 +252,25 @@ describe('apply', () => {
   });
 });
 
+describe('a certificate alert and runs that read no certificate', () => {
+  const tls = (over) => check({ type: 'tls', params: normalizeParams('tls', {}), status: 'degraded', ...over });
+  const failed = { outcome: 'down', message: 'connection timed out', data: { address: '192.0.2.5' } };
+  const certClears = () => mockAlerts.clear.mock.calls.filter(([rule]) => rule === 'check.cert-expiring');
+
+  test('a failed handshake leaves the alert open', async () => {
+    await service.apply(tls({ lastData: { expiring: true, daysLeft: 9 } }), failed);
+    expect(certClears()).toEqual([]);
+  });
+
+  test('a certificate renewed during the failure clears it on the next good run, once', async () => {
+    const renewed = { outcome: 'up', message: 'valid', data: { daysLeft: 300 } };
+    const row = await service.apply(tls({ lastData: failed.data }), renewed);
+    expect(certClears()).toHaveLength(1);
+    await service.apply(row, renewed);
+    expect(certClears()).toHaveLength(1);
+  });
+});
+
 describe('probe target', () => {
   test('host null uses the device address; a detached check says why it cannot run', async () => {
     mockProbe.mockResolvedValue({ outcome: 'up', message: 'ok', data: {} });
@@ -435,6 +454,18 @@ describe('checks with a secret', () => {
       .rejects.toThrow('The check now goes somewhere else: enter the password again');
     // Turning sign-in off drops it
     expect((await service.normalize(body({ params: { authType: 'none', authSecret: '***' } }), current)).data.params.authSecret).toBe('');
+  });
+
+  test('an update without params keeps the stored secret, however long its ciphertext', async () => {
+    const radius = { name: 'R', type: 'radius', host: 'radius.example.test' };
+    for (const input of [{ ...radius, params: { secret: 's'.repeat(128) } }, body({ params: { authType: 'bearer', authSecret: 't'.repeat(4000) } })]) {
+      const { data } = await service.normalize(input);
+      const kept = await service.normalize({ enabled: false }, check({ ...data, id: 'c1' }));
+      expect(kept.data).toMatchObject({ enabled: false, params: data.params });
+    }
+    // The limit still holds for a typed one, and a ciphertext from a client is not taken.
+    await expect(service.normalize({ ...radius, params: { secret: 's'.repeat(129) } })).rejects.toThrow('longer than 128');
+    await expect(service.normalize({ ...radius, params: { secret: `enc:${'a'.repeat(300)}` } })).rejects.toThrow('Shared secret is required');
   });
 
   test('Test on a saved check uses its stored secret for a masked one', async () => {

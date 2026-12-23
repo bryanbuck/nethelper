@@ -611,7 +611,9 @@ class ConfigBackupService {
   /**
    * Apply a schedule's retention policy to the given devices: keep at most
    * retentionMaxCount successful backups per device and drop anything older
-   * than retentionDays. Zero disables the respective limit.
+   * than retentionDays. Zero disables the respective limit. A device's newest
+   * successful backup is always kept, whatever its age: when backups have been
+   * failing for longer than retentionDays, it is the only copy left.
    *
    * This prunes NetHelper's own rows and flat files only. The Git mirror's
    * history is deliberately left intact — keeping every version cheaply is the
@@ -634,6 +636,7 @@ class ConfigBackupService {
         ? new Date(Date.now() - retentionDays * 24 * 60 * 60 * 1000)
         : null;
       const toDelete = backups.filter((b, index) => {
+        if (index === 0) return false;
         if (retentionMaxCount && index >= retentionMaxCount) return true;
         if (cutoff && b.createdAt < cutoff) return true;
         return false;

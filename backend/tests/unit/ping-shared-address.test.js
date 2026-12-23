@@ -62,6 +62,8 @@ describe('the sweep', () => {
     // Each test's first status change goes out at once (utils/status-broadcast.js).
     require('../../src/utils/status-broadcast').reset();
   });
+  // A second change waits in a batch: don't let it fire after the tests.
+  afterAll(() => require('../../src/utils/status-broadcast').reset());
 
   test('clears the stepping-aside device\'s ping result once and pings the rest', async () => {
     const old = dev('old', { cloudStatus: 'offline', cloudIntegration: { name: 'Central' } });
@@ -119,5 +121,26 @@ describe('the sweep', () => {
     }) });
     expect(pingMonitor.getStats().lastCheck).toMatchObject({ total: 2, notPinged: 1 });
     pinged.mockRestore();
+  });
+
+  test('a device without an address is cleared, not pinged', async () => {
+    const gone = dev('gone', { ipAddress: null, type: 'switch', managementMode: 'direct', pingStatus: 'offline', consecutiveFailures: 5 });
+    mockPrisma.device.findMany.mockResolvedValueOnce([gone]);
+    const pinged = jest.spyOn(pingMonitor, 'pingDeviceWithRetries');
+
+    await pingMonitor.checkAllDevices();
+
+    expect(pinged).not.toHaveBeenCalled();
+    expect(mockPrisma.device.update).toHaveBeenCalledWith({ where: { id: 'gone' }, data: expect.objectContaining({ pingStatus: null, consecutiveFailures: 0 }) });
+    expect(alertService.clear).toHaveBeenCalledWith('device.offline', { subjectKey: 'gone', deviceId: 'gone' });
+    expect(mockPrisma.deviceEvent.create).toHaveBeenCalledWith({ data: expect.objectContaining({ type: 'ping.unknown', data: expect.objectContaining({ noAddress: true }) }) });
+    pinged.mockRestore();
+  });
+
+  test('a watched device gives up its own offline alert, unless a check decides its status', async () => {
+    const watched = (id, over) => dev(id, { ipAddress: null, type: 'endpoint', managementMode: 'direct', pingStatus: 'offline', ...over });
+    await pingMonitor.clearNoAddress(watched('w1'));
+    await pingMonitor.clearNoAddress(watched('w2', { checkStatus: 'offline' }));
+    expect(alertService.clear.mock.calls).toEqual([['device.watched-offline', { subjectKey: 'w1', deviceId: 'w1' }]]);
   });
 });
