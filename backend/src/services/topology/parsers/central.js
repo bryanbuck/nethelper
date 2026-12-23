@@ -10,18 +10,24 @@
  * are typed Switch / Access Point / Gateway; LLDP neighbors Central doesn't
  * manage are `Unmanaged`, under a made-up serial (`tpd_<mac>`) and often
  * named by their MAC. A gateway's WAN uplinks are links to `Internet` / `LTE`
- * pseudo-devices with no ports; those are skipped. Central computes the links
- * (from LLDP), so the protocol is `cloud`.
+ * pseudo-devices with no ports, named after the uplink, whose `status` is
+ * Up / Down: those become the gateway's `wan` (topology/wan-snapshot.js), not
+ * neighbors. Central computes the links (from LLDP), so the protocol is `cloud`.
  */
 
 const { makeNeighbor } = require('../neighbor');
 const { normalizeMac } = require('../../../utils/device-key');
+const { makeWanSnapshot } = require('../wan-snapshot');
 
 const MANAGED_CAPABILITIES = {
   Switch: ['bridge'],
   'Access Point': ['wlan-ap'],
   Gateway: ['router'],
 };
+
+/** WAN pseudo-device types and the uplink kind each stands for. */
+const WAN_TYPES = { Internet: 'internet', LTE: 'lte' };
+const WAN_STATUS = { up: true, down: false };
 
 const isMac = (value) => Boolean(normalizeMac(value)) && /[:.-]/.test(String(value));
 
@@ -43,11 +49,12 @@ const portNames = (list) => (Array.isArray(list) ? list : []).map((p) => p?.name
 
 /**
  * @param {Object[]} replies - topology replies, one per site
- * @returns {Map<string, {neighbors: Object[], identity: {chassisId, sysName}, online: boolean}>} by serial,
+ * @returns {Map<string, {neighbors: Object[], identity: {chassisId, sysName}, online: boolean, wan: Object|null}>} by serial,
  *   for every managed device the topology lists
  */
 function parseCentralTopology(replies) {
   const bySerial = new Map();
+  const uplinks = new Map(); // serial -> WAN uplinks
 
   for (const reply of replies) {
     const devices = new Map();
@@ -67,6 +74,15 @@ function parseCentralTopology(replies) {
       const from = devices.get(link?.from);
       const to = devices.get(link?.to);
       if (!from || !to) continue;
+      const wan = [from, to].find((d) => WAN_TYPES[d.type]);
+      if (wan) {
+        const { serial } = wan === from ? to : from;
+        if (!uplinks.has(serial)) uplinks.set(serial, []);
+        uplinks.get(serial).push({
+          name: wan.name || wan.type, kind: WAN_TYPES[wan.type], up: WAN_STATUS[String(wan.status).toLowerCase()],
+        });
+        continue;
+      }
       const fromPorts = portNames(link.fromPortList);
       const toPorts = portNames(link.toPortList);
       // Ports pair up by position (a LAG lists its members on both sides).
@@ -84,6 +100,7 @@ function parseCentralTopology(replies) {
     }
   }
 
+  for (const [serial, entry] of bySerial) entry.wan = makeWanSnapshot({ uplinks: uplinks.get(serial) });
   return bySerial;
 }
 

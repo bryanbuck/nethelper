@@ -5,6 +5,7 @@ const { filterValues, invalidValues } = require('../utils/device-filters');
 const { ALERT_RULES, SEVERITIES, MAX_SETTLE_SECONDS } = require('../constants/alert-rules');
 const { ACTIVITY_CATEGORIES } = require('../constants/activity');
 const { CHECK_STATUSES, CHECK_TYPE_IDS } = require('../constants/checks');
+const { CLOUD_KINDS } = require('../services/topology/beyond');
 
 const { WATCHED_TYPE, WATCHED_CATEGORIES, DEVICE_CLASSES, ALERT_DELAYS } = require('../constants/watched-devices');
 
@@ -502,6 +503,14 @@ const validateUUID = (paramName) => [
 ];
 
 // Network Map (services/topology/)
+const cloudBody = [
+    body('name').isString().trim().isLength({ min: 1, max: 80 }).withMessage('name must be 1 to 80 characters'),
+    body('kind').isIn(CLOUD_KINDS).withMessage(`kind must be one of ${CLOUD_KINDS.join(', ')}`),
+    body('links').isArray({ min: 1, max: 100 }).withMessage('links must name at least one device'),
+    body('links.*.node').matches(/^(device|ghost):.{1,250}$/).withMessage('links must point at a device or neighbor on the map'),
+    body('links.*.label').optional({ values: 'null' }).isString().isLength({ max: 60 }).withMessage('a line label is at most 60 characters'),
+];
+
 const validateTopology = {
   graph: [
     query('site').optional().isString().isLength({ min: 1, max: 200 }),
@@ -532,6 +541,10 @@ const validateTopology = {
     body('positions').isObject().withMessage('positions must be an object of { x, y } by node id'),
     handleValidationErrors,
   ],
+
+  createCloud: [...cloudBody, handleValidationErrors],
+  updateCloud: [param('cloudId').isUUID().withMessage('Invalid cloudId'), ...cloudBody, handleValidationErrors],
+  cloudId: [param('cloudId').isUUID().withMessage('Invalid cloudId'), handleValidationErrors],
 };
 
 const validateAlerts = {

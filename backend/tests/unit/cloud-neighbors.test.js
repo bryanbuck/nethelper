@@ -82,8 +82,16 @@ describe('Central parser (live capture)', () => {
     expect(unmanaged.mac).toBe(unmanaged.chassisId.toLowerCase());
   });
 
-  test("a gateway's WAN uplinks are not neighbors; an offline switch is marked offline", () => {
-    expect(bySerial('MLab-GW')).toMatchObject({ online: true, neighbors: [] });
+  test("a gateway's WAN uplinks are its way out, not neighbors; an offline switch is marked offline", () => {
+    expect(bySerial('MLab-GW')).toMatchObject({
+      online: true,
+      neighbors: [],
+      wan: {
+        uplinks: [{ name: 'wan0_inet', kind: 'internet', up: false }, { name: 'wan1_inet_lte', kind: 'lte', up: true }],
+        routes: [],
+      },
+    });
+    expect(bySerial('MLab-6200F').wan).toBeNull();
     expect(bySerial('MLab-6200F').online).toBe(false);
   });
 

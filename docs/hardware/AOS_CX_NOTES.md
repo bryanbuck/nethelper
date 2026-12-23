@@ -204,6 +204,11 @@ port tables, on one session), parsed by
   routing switch has most entries (Sw-CoreA 65, the access switch 7), so IP
   enrichment is fleet-wide. A switch that routes nothing answers with an empty
   table; an ARP failure leaves the IPs empty rather than failing the read.
+- The default route's next hops, every VRF in one 120-byte reply (two switches,
+  2026-12-23): `GET system/vrfs/*/routes/0.0.0.0%2F0/nexthops?depth=1&attributes=ip_address,port`
+  returns `{ <vrf>: { "0.0.0.0/0": { "": { ip_address, port: { vlan252: ref } } } } }`
+  (the key was empty on both). `depth=2` expands the whole interface, 19 KB. A
+  VRF without a default route is left out. `static_routes` has only configured ones.
 - A quiet MAC leaves the table after `inactivity_timeout` (300 s), so one read
   that misses a MAC proves nothing.
 - Ports seen: uplinks to inventory switches had 56 MACs; AP ports (LLDP `WLAN`)

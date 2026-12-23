@@ -8,6 +8,7 @@ const { normalizePortName } = require('../topology/neighbor');
 const cxTopology = require('../topology/parsers/aos-cx');
 const { parseCxVlans } = require('../topology/parsers/aos-cx-vlans');
 const { parseCxVxlan, vxlanInterfaceNames } = require('../topology/parsers/aos-cx-vxlan');
+const { parseCxDefaultRoutes } = require('../topology/parsers/aos-cx-routes');
 const logger = require('../../utils/logger');
 
 // One REST version for every call (login, requests, logout, notifications).
@@ -623,6 +624,24 @@ class CXSwitchAPI extends BaseDeviceAPI {
       );
     }
     return parseCxVxlan({ interfaces, vnis, tunnelEndpoints });
+  }
+
+  /**
+   * The default route's next hops in every VRF, for the way out on the Network
+   * Map (topology/wan-snapshot.js). One small GET; [] when there is no default route.
+   */
+  async getDefaultRoutes() {
+    try {
+      return parseCxDefaultRoutes(await this.makeAuthenticatedRequest(
+        'GET',
+        '/system/vrfs/*/routes/0.0.0.0%2F0/nexthops?depth=1&attributes=ip_address,port',
+        null,
+        { expected: [404] }
+      ));
+    } catch (error) {
+      if (error.status === 404) return [];
+      throw error;
+    }
   }
 
   /** CPU and memory percentages from the management module. */

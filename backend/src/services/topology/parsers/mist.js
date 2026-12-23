@@ -17,11 +17,15 @@
  * and device stats `if_stat` carries the irb interfaces (`vlan`, `ips`). They
  * become the entry's `vlans` snapshot (topology/vlan-membership.js). A trunk's
  * `vlan_ids` don't say which VLAN is native, so its untagged VLAN is unknown.
+ *
+ * Device stats also carry the device's default gateway (`ip_stat.gateway`) and
+ * the address Mist sees it from (`ext_ip`): its `wan` (topology/wan-snapshot.js).
  */
 
 const { makeNeighbor } = require('../neighbor');
 const { normalizeMac } = require('../../../utils/device-key');
 const { makeVlanSnapshot, vlanIds } = require('../vlan-membership');
+const { makeWanSnapshot } = require('../wan-snapshot');
 
 /** The AP's LLDP entries by local port: `lldp_stats` when present, else `lldp_stat`. */
 function apLldpEntries(stat) {
@@ -51,7 +55,7 @@ function mistRouted(stat) {
 
 /**
  * @param {{ stats: Object[], ports: Object[] }} input - org device stats and port search results
- * @returns {Map<string, {neighbors: Object[], identity: {chassisId, sysName}, online: boolean, vlans: Object|null}>} by serial
+ * @returns {Map<string, {neighbors: Object[], identity: {chassisId, sysName}, online: boolean, vlans: Object|null, wan: Object|null}>} by serial
  */
 function parseMistNeighbors({ stats = [], ports = [] }) {
   const bySerial = new Map();
@@ -82,6 +86,7 @@ function parseMistNeighbors({ stats = [], ports = [] }) {
       identity: { chassisId: mac, sysName: stat.hostname || stat.name || null },
       online: stat.status === 'connected',
       vlans: null,
+      wan: makeWanSnapshot({ routes: [{ nextHop: stat.ip_stat?.gateway }], publicIp: stat.ext_ip }),
       vlanInput: { ports: [], routed: mistRouted(stat) },
     });
   }

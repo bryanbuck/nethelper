@@ -79,6 +79,17 @@ export const useTopologyStore = defineStore('topology', () => {
     }
   }
 
+  // Clouds come with the graph, which also decides which lines they replace.
+  async function saveCloud(id, cloud) {
+    await topologyService.saveCloud(id, cloud)
+    await fetchGraph()
+  }
+
+  async function deleteCloud(id) {
+    await topologyService.deleteCloud(id)
+    await fetchGraph()
+  }
+
   function markLayoutDirty() {
     layoutDirty.value = true
   }
@@ -138,6 +149,8 @@ export const useTopologyStore = defineStore('topology', () => {
     sites,
     stats,
     fetchGraph,
+    saveCloud,
+    deleteCloud,
     fetchLayout,
     saveLayout,
     markLayoutDirty,

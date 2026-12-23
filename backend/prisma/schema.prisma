@@ -442,6 +442,12 @@ model DeviceTopologyState {
   vxlanSource      String?
   vxlanCollectedAt DateTime?
   vxlanError       String?
+  // The way out of the network (topology/wan-snapshot.js shape: WAN uplinks,
+  // default routes, public address). Same keep/clear rules.
+  wan              Json?
+  wanSource        String?
+  wanCollectedAt   DateTime?
+  wanError         String?
 }
 
 // A link appearing, disappearing or changing between collections. Pruned after
@@ -466,6 +472,19 @@ model MapLayout {
   scope     String   @id
   positions Json     @default("{}") // { "<nodeKey>": { "x": 0, "y": 0 } }
   updatedBy String?
+  updatedAt DateTime @updatedAt
+}
+
+// A cloud drawn on the Network Map by hand (an ISP, an MPLS network, a partner),
+// for what no device reports. links: [{ node, label }], node being a map node
+// id (device:<id> or ghost:<mac>). updatedBy is a plain user id, as on MapLayout.
+model MapCloud {
+  id        String   @id @default(uuid())
+  name      String
+  kind      String   @default("other") // internet | mpls | vpn | other
+  links     Json     @default("[]")
+  updatedBy String?
+  createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 }
 

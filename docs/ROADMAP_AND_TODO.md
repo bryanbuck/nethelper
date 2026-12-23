@@ -41,6 +41,7 @@ Checks that need real equipment, a real host or a browser. Each names the item t
 |---|---|---|
 | 0.9.3 | Metrics for monitoring tools and hourly ping history (added 2026-12-19, moved from 0.9.4 on 2026-12-20) | 27 |
 | 0.9.3 | Reports, phase 1, and the daily status history (added 2026-12-22, moved from 0.9.4) | 28 |
+| 0.9.3 | Internet and other clouds on the Network Map (added 2026-12-23) | 3a |
 | Tabled | Config restore and rollback (direct AOS-CX and Junos first): tabled 2026-12-21 while NetHelper stays read-only | 20 |
 | 0.9.4 or later | Compliance and drift engine | 10 |
 | 1.0.0 or later | Scale-out (several backend instances) | 12 |
@@ -101,7 +102,10 @@ Checks that need real equipment, a real host or a browser. Each names the item t
 - ⏳ VXLAN: Junos VTEPs over NETCONF, Mist `evpn_topologies` as fabric context, Central NetConductor, EVPN BGP session state, an alert for a tunnel going down or one-sided.
 - ⏳ IOS-XE and Junos-CLI neighbor parsers on real output.
 - ✅ **View settings and clearer status in 2D** (2026-12-22, for 0.9.3): the View menu (Simple/Standard/Detailed, what to hide, fading online devices), per browser; status stripe, icon and tint on the cards, status colors in the minimap. Checked headless on made-up data.
-- ⏳ Live link-state edges from `device:event`; manual links and annotations (ISP handoff, unmanaged switches); watched devices as leaves of their switch port.
+- 🚧 **The Internet and other clouds** (built 2026-12-23 on `feat/map-beyond`, for `0.9.3-beta.4`): WAN uplinks from Central, default routes from AOS-CX REST and Mist, clouds drawn by hand, a View toggle. Default route checked on two lab AOS-CX switches 2026-12-23; the uplinks on the 2026-10-19 Central capture only (all lab gateways offline).
+  - ⏳ Default routes from Junos (NETCONF `get-route-information`), Cisco IOS (`show ip route 0.0.0.0`, or `show ip default-gateway` on a layer-2 switch) and AOS-S: capture real replies first (JNEX-01 and the 3560E were unreachable 2026-12-23).
+  - ⏳ Meraki MX uplinks (no MX to check against); Central gateways' own default routes.
+- ⏳ Live link-state edges from `device:event`; manual links between devices and other annotations (unmanaged switches); watched devices as leaves of their switch port.
 - ✅ **0.9.2: VLAN edge, inferred VLANs, 3D view** (built 2026-12-07 on `feat/map-3d`, merged 2026-12-11 for `0.9.2-beta.2`; `MULTI_VENDOR_ROADMAP.md` §8d): the VLAN overlay reaches past the switches (access ports and Port Identity clients per VLAN, "N ports · N clients" or transit only in 2D, halos in 3D, the device panel's "At the edge" linking to the Ports tab's `?vlan=` filter); APs, watched devices and host neighbors without VLANs take their switch port's, with a management VLAN; a 3D view (`?view=3d`; no Experimental chip in the toolbar since 2026-12-11: VLAN tiers under a VXLAN plane, Trace path over collected links); Trace path leaves out links spanning tree blocks (2026-12-11, `link-stp.js`, `PortReadState.stpReadAt`). Checked on the dev lab 2026-12-07; the production build under the nginx CSP on 2026-12-11 (3D chunk loads, no violations).
   - ⏳ VLAN edge: wireless clients behind an AP per VLAN (MACs learned on the AP port, then SSID→VLAN from Central/Mist); a finding when a port's description disagrees with its LLDP neighbor.
   - ✅ Trace path from host to host (2026-12-11, in `0.9.2-beta.2`): either end may be a Port Identity client or watched device found by name, IP or MAC; across VLANs through the device that routes both, else each VLAN's router with the gap between named. Checked on an export of the dev lab (same VLAN, routed on Sw-CoreA, an unread gap Sw-CoreA → Sw-Mgmt, a VLAN routed nowhere).

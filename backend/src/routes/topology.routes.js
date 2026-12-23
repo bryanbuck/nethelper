@@ -25,4 +25,9 @@ router.put(
   topologyController.saveLayout
 );
 
+// Clouds drawn by hand beyond the gateways (an ISP, MPLS, a partner); read with the graph
+router.post('/clouds', authorize('admin', 'operator'), validateTopology.createCloud, topologyController.createCloud);
+router.put('/clouds/:cloudId', authorize('admin', 'operator'), validateTopology.updateCloud, topologyController.updateCloud);
+router.delete('/clouds/:cloudId', authorize('admin', 'operator'), validateTopology.cloudId, topologyController.deleteCloud);
+
 module.exports = router;

@@ -279,6 +279,24 @@ function rewriteLayoutPositions(positions, sourceIds, targetId) {
   return next;
 }
 
+/**
+ * A hand-drawn cloud's lines (MapCloud.links) with the merged devices' moved to
+ * the kept one, which keeps its own line when it had one. null when unchanged.
+ */
+function rewriteCloudLinks(links, sourceIds, targetId) {
+  if (!Array.isArray(links)) return null;
+  const sourceKeys = new Set(sourceIds.map((id) => `device:${id}`));
+  if (!links.some((l) => sourceKeys.has(l?.node))) return null;
+  const targetKey = `device:${targetId}`;
+  let taken = links.some((l) => l?.node === targetKey);
+  return links.flatMap((l) => {
+    if (!sourceKeys.has(l?.node)) return [l];
+    if (taken) return [];
+    taken = true;
+    return [{ ...l, node: targetKey }];
+  });
+}
+
 class DeviceMergeService {
   async findDuplicateGroups() {
     const devices = await getPrisma().device.findMany({
@@ -432,6 +450,10 @@ class DeviceMergeService {
         const positions = rewriteLayoutPositions(layout.positions, ids, targetId);
         if (positions) await tx.mapLayout.update({ where: { scope: layout.scope }, data: { positions } });
       }
+      for (const cloud of await tx.mapCloud.findMany({ select: { id: true, links: true } })) {
+        const links = rewriteCloudLinks(cloud.links, ids, targetId);
+        if (links) await tx.mapCloud.update({ where: { id: cloud.id }, data: { links } });
+      }
       for (const s of scheduleUpdates) {
         await tx.backupSchedule.update({ where: { id: s.id }, data: { deviceSelection: s.deviceSelection } });
       }
@@ -485,3 +507,4 @@ module.exports.mergedFields = mergedFields;
 module.exports.rewriteSelection = rewriteSelection;
 module.exports.rewriteElementDeviceIds = rewriteElementDeviceIds;
 module.exports.rewriteLayoutPositions = rewriteLayoutPositions;
+module.exports.rewriteCloudLinks = rewriteCloudLinks;

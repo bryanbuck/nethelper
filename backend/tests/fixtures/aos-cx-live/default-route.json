@@ -1,0 +1,26 @@
+{
+  "router": {
+    "default": {
+      "0.0.0.0/0": {
+        "": {
+          "ip_address": "192.168.252.1",
+          "port": {
+            "vlan252": "/rest/v10.10/system/interfaces/vlan252"
+          }
+        }
+      }
+    }
+  },
+  "access": {
+    "default": {
+      "0.0.0.0/0": {
+        "": {
+          "ip_address": "192.168.0.1",
+          "port": {
+            "vlan10": "/rest/v10.10/system/interfaces/vlan10"
+          }
+        }
+      }
+    }
+  }
+}

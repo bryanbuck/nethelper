@@ -70,6 +70,27 @@ class TopologyService {
     }
   }
 
+  /** Create (no id) or replace a cloud drawn by hand: { name, kind, links: [{ node, label }] }. */
+  async saveCloud(id, cloud) {
+    try {
+      const response = id ? await api.put(`/topology/clouds/${id}`, cloud) : await api.post('/topology/clouds', cloud)
+      return response.data
+    } catch (error) {
+      console.error('Error saving map cloud:', error)
+      throw handleApiError(error, 'saving the cloud')
+    }
+  }
+
+  async deleteCloud(id) {
+    try {
+      const response = await api.delete(`/topology/clouds/${id}`)
+      return response.data
+    } catch (error) {
+      console.error('Error deleting map cloud:', error)
+      throw handleApiError(error, 'deleting the cloud')
+    }
+  }
+
   /** One device's LLDP/CDP neighbors with far ends resolved. */
   async getDeviceNeighbors(deviceId) {
     try {
