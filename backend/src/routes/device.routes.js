@@ -38,6 +38,8 @@ router.post('/credential', authorize('admin', 'operator'), validateDevice.assign
 // Turn "alert when offline" on or off for many watched devices
 router.post('/watch-alerts', authorize('admin', 'operator'), validateDevice.offlineAlerts, deviceController.setOfflineAlerts);
 router.post('/watch-category', authorize('admin', 'operator'), validateDevice.watchedCategory, deviceController.setWatchedCategory);
+// Acknowledge devices that are offline (or take it back): grey instead of red until they return
+router.post('/acknowledge', authorize('admin', 'operator'), validateDevice.acknowledge, deviceController.acknowledgeOffline);
 // Turn ping monitoring on or off for many network devices (watched devices are always pinged)
 router.post('/ping', authorize('admin', 'operator'), validateDevice.pingEnabled, deviceController.setPingEnabled);
 

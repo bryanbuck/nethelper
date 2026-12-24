@@ -65,6 +65,21 @@ beforeEach(() => {
 // close it, or its timer fires after Jest tears the suite down.
 afterEach(() => require('../../src/utils/status-broadcast').reset());
 
+test('changing class re-reads the status its check decided, and only then', async () => {
+  const deviceStatus = require('../../src/services/checks/device-status');
+  const sync = jest.spyOn(deviceStatus, 'syncDevice').mockResolvedValue(null);
+  mockPrisma.device.findUnique.mockResolvedValue({ type: 'endpoint', alertWhenOffline: false, apiCredentialId: null });
+  mockPrisma.device.update.mockResolvedValueOnce({ id: 'p1', type: 'switch', checkStatus: 'offline' });
+  const device = await deviceService.updateDevice('p1', { type: 'switch' });
+  expect(sync).toHaveBeenCalledWith('p1');
+  expect(device.checkStatus).toBeNull();
+  sync.mockClear();
+  mockPrisma.device.update.mockResolvedValueOnce({ id: 'p1', type: 'endpoint' });
+  await deviceService.updateDevice('p1', { name: 'Renamed' });
+  expect(sync).not.toHaveBeenCalled();
+  sync.mockRestore();
+});
+
 describe('the gate', () => {
   test('a watched device is not network gear, and has no platform whatever its model says', () => {
     expect(isNetworkGear(printer())).toBe(false);

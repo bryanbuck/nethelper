@@ -42,6 +42,7 @@
           <div class="d-flex flex-wrap align-center justify-space-between ga-2 w-100">
             <span class="font-weight-medium">{{ selected.length }} selected</span>
             <div v-if="canEdit" class="d-flex flex-wrap align-center ga-2">
+              <OfflineAckMenu :device-ids="selected" @done="load" />
               <v-btn variant="outlined" size="small" prepend-icon="mdi-bell-outline" :loading="alertsBusy" @click="setAlerts(selected, true)">
                 Alerts on
               </v-btn>
@@ -208,6 +209,7 @@ import {
   hasWatchedViewQuery, sameWatchedView, readLastWatchedView, writeLastWatchedView
 } from '@/models/watched-view'
 import ActionButton from '@/components/common/ActionButton.vue'
+import OfflineAckMenu from './OfflineAckMenu.vue'
 import WatchDeviceDialog from './WatchDeviceDialog.vue'
 import DeviceGroupMembershipDialog from './DeviceGroupMembershipDialog.vue'
 

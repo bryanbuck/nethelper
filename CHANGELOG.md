@@ -5,12 +5,14 @@ All notable changes to NetHelper. Versions follow [Semantic Versioning](https://
 ## [Unreleased]
 
 ### Added
+- **Acknowledge offline devices from the Devices page.** Select devices, in the Network or the Watched list, and choose **Acknowledge**, or use the button on a device's page. They show grey instead of red until they are back, and their open offline alerts are acknowledged with them. It works for a device with no alert too, and can be undone.
 - **A Problems report.** What keeps going wrong: the devices and sites with the most problems, what is open and for how long, how long problems usually take to acknowledge and resolve, and the alarms each cloud raised. An outage seen both by ping and by the device's cloud counts once.
 - **The Internet and other clouds on the Network Map.** The map now shows where the network leads: an Internet cloud above the gateways, with a line for each WAN uplink Aruba Central reports (up, down, LTE), and a dashed line where NetHelper only worked it out, from a default route (read from AOS-CX switches and Juniper Mist). A default gateway that isn't in the inventory, such as a firewall that sends no LLDP, gets a box of its own between the cloud and the devices that route to it, with the switch port it is on when NetHelper knows it. When nothing shows that a route reaches the Internet, the line ends at "Unknown network" instead. A device's panel lists its way out: its WAN uplinks, its default route and which device that is, and the public address Mist sees it from.
 - **Draw your own clouds.** For what no device reports, such as an ISP, an MPLS network or a partner: **View → Add a cloud**, or the same button on a device. It replaces the worked-out line of the devices it connects to. Admins and operators can draw them; everyone sees them.
 - **View → Internet and other clouds** turns them off. Trace path, VLAN overlays and link counts never go through a cloud.
 
 ### Changed
+- **Acknowledging an outage covers all of it.** Acknowledging the "offline in the cloud" alert now marks the device as acknowledged, as the ping alert did, and when the cloud reports an outage you already acknowledged (or the reverse), the second alert opens acknowledged and sends no notification. It ends when the device is back, so the next outage alerts again.
 - **Deleting a cloud integration hands its devices over.** They are kept as directly managed devices watched by ping, as when their cloud stops listing them, and their open cloud alerts are closed. Before, they kept the cloud's last status for good, so one that went down later read Warning instead of Offline. Adding the integration again takes them back. Turning an integration off leaves its devices as they are.
 
 ### Fixed
@@ -20,6 +22,8 @@ All notable changes to NetHelper. Versions follow [Semantic Versioning](https://
 - **DNS checks for a PTR record accept an IP address**, IPv4 or IPv6. They looked up the address as if it were a name and always failed.
 - **A device whose IP address is removed no longer keeps its last ping status** and offline alert. It reads its cloud's status, or Unknown. Devices already in that state are corrected at the first ping sweep.
 - **A device listed in two accounts of one cloud no longer goes offline and back at every sync**, with a false "offline in the cloud" alert each time. It is now taken from the account that sees it online.
+- **An automation run cut off by a crash is no longer started again from the beginning**, which could send its notifications or web requests twice. It is marked failed as interrupted within about a minute, instead of reading as running for up to a day.
+- **A service check whose device was deleted can be paused and changed in bulk** when it was the one deciding that device's status. So can one whose watched device became network gear, and that device's status follows at once.
 
 ## [0.9.3-beta.3] — 2026-12-23
 

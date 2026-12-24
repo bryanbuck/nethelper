@@ -11,10 +11,12 @@ const throughput = {};
  * and error handling. Each queue is configured with exponential backoff for failed jobs.
  * 
  * @param {string} name - The name of the queue to create
+ * @param {Object} [settings] - Bull's advanced queue settings
  * @returns {Queue} Configured Bull queue instance
  */
-function createQueue(name) {
+function createQueue(name, settings) {
   const queue = new Queue(name, {
+    ...(settings && { settings }),
     redis: {
       host: process.env.REDIS_HOST,
       port: process.env.REDIS_PORT,
@@ -58,7 +60,9 @@ function createQueue(name) {
  */
 async function initializeQueues() {
   // Create queues
-  queues.automation = createQueue('automation');
+  // Bull starts a job again when the process running it died. An automation's
+  // steps can't be repeated safely (runs.js), so its job fails instead.
+  queues.automation = createQueue('automation', { maxStalledCount: 0 });
   queues.deviceSync = createQueue('device-sync');
   queues.notification = createQueue('notification');
   queues.cleanup = createQueue('cleanup');

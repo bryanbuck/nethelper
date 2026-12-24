@@ -175,7 +175,8 @@ function alertFigures(alerts) {
     count: alerts.length,
     open: alerts.filter((a) => a.status !== 'resolved').length,
     acknowledged: acknowledged.length,
-    toAcknowledge: median(acknowledged.map((a) => seconds(a.firstSeenAt, a.acknowledgedAt))),
+    // One that joined an outage already acknowledged was never waiting for anyone.
+    toAcknowledge: median(acknowledged.filter((a) => a.acknowledgedAt >= a.firstSeenAt).map((a) => seconds(a.firstSeenAt, a.acknowledgedAt))),
     toResolve: median(alerts.filter((a) => a.status === 'resolved').map((a) => seconds(a.firstSeenAt, a.resolvedAt))),
   };
 }

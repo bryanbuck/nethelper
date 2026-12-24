@@ -112,6 +112,12 @@ const validateDevice = {
     handleValidationErrors,
   ],
 
+  acknowledge: [
+    body('ids').isArray({ min: 1, max: 500 }).withMessage('ids must list 1 to 500 devices'),
+    body('ids.*').isUUID().withMessage('Invalid device ID'),
+    body('acknowledged').isBoolean().withMessage('acknowledged must be true or false').toBoolean(),
+    handleValidationErrors,
+  ],
   offlineAlerts: [
     body('ids').isArray({ min: 1, max: 500 }).withMessage('ids must list 1 to 500 devices'),
     body('ids.*').isUUID().withMessage('Invalid device ID'),

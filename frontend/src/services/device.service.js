@@ -130,6 +130,19 @@ class DeviceService {
   }
 
   /**
+   * Acknowledge devices that are offline, or take it back:
+   * { updated, notOffline }, notOffline being the ones left alone.
+   */
+  async setAcknowledged(ids, acknowledged) {
+    try {
+      const response = await api.post('/devices/acknowledge', { ids, acknowledged })
+      return response.data.data
+    } catch (error) {
+      throw handleApiError(error, acknowledged ? 'acknowledging devices' : 'removing the acknowledgement')
+    }
+  }
+
+  /**
    * "Alert when offline" and/or its delay for watched devices: { updated }.
    * Leave either undefined to keep each device's own; a delay of null = the rule's.
    */

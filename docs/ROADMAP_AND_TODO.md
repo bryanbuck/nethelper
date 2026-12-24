@@ -69,9 +69,10 @@ Checks that need real equipment, a real host or a browser. Each names the item t
 
 ### 2. Alerts and notifications
 ✅ Stateful alerts in `v0.9.0-beta.1`; email and webhook channels in `v0.9.0-beta.4`; cloud alarms through the channels in `v0.9.0-beta.5`; the in-app email server in `v0.9.1-beta.3`; digests and direct delivery while Redis is down in `v0.9.1-beta.3` (item 23).
-- ⏳ Rule scoping (per device, group, site), custom thresholds, maintenance windows and snooze.
+- ⏳ Rule scoping (per device, group, site), custom thresholds.
 - ⏳ Port-flap detection from `port.link.*` events; transport failure alerts beyond backups.
 - ⏳ SMS/PagerDuty, per-user subscriptions, quiet hours.
+- Not planned: maintenance windows and snooze (decided 2026-12-23, outside the app's purpose): acknowledging an offline device covers "I know it's down".
 - Not planned: dependency suppression and escalation chains (decided 2026-12-20, item 27): NetHelper is not an alerting platform; channels deliver, and repeats, escalation and dependencies belong to the tool fed by `/metrics` or `/metrics/check`.
 
 ### 2a. Cloud alarms (read-only mirror)

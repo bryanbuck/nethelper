@@ -148,6 +148,22 @@ describe('scope and the device status option', () => {
     mockPrisma.device.findUnique.mockReset();
   });
 
+  test('a check whose device was deleted can be paused, and stops claiming to decide a status', async () => {
+    const orphan = check({ decidesStatus: true });
+    const { data } = await service.normalize({ enabled: false }, orphan);
+    expect(data).toMatchObject({ enabled: false, deviceId: null, decidesStatus: false });
+    await expect(service.normalize({ decidesStatus: true }, orphan)).rejects.toThrow(/Only a check on a watched device/);
+  });
+
+  test('a check whose device became network gear can be edited, not moved to other gear', async () => {
+    const attached = check({ deviceId: DEVICE.id, host: null, decidesStatus: true });
+    mockPrisma.device.findUnique.mockResolvedValueOnce({ ...DEVICE, type: 'switch' });
+    const { data } = await service.normalize({ enabled: false }, attached);
+    expect(data).toMatchObject({ enabled: false, deviceId: DEVICE.id });
+    mockPrisma.device.findUnique.mockResolvedValueOnce({ ...DEVICE, id: 'other-switch', type: 'switch' });
+    await expect(service.normalize({ deviceId: 'other-switch' }, attached)).rejects.toThrow(/watched devices for now/);
+  });
+
   test('a Test run never trips the one-per-device rule', async () => {
     mockPrisma.device.findUnique.mockResolvedValueOnce(DEVICE);
     mockPrisma.serviceCheck.findFirst.mockResolvedValue({ name: 'Other' });

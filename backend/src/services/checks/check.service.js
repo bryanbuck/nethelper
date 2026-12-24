@@ -334,7 +334,8 @@ class CheckService {
       if (typeof deviceId !== 'string') throw new CheckError('deviceId must be a device id');
       device = await getPrisma().device.findUnique({ where: { id: deviceId }, select: DEVICE_SELECT }).catch(() => null);
       if (!device) throw new CheckError('That device does not exist');
-      if (isNetworkGear(device)) {
+      // One already attached stays editable when its device becomes network gear.
+      if (isNetworkGear(device) && device.id !== current?.deviceId) {
         throw new CheckError('Checks are for watched devices for now. Attach it to a watched device, or give a host and leave the device empty.');
       }
       deviceId = device.id;
@@ -374,7 +375,9 @@ class CheckService {
     if (alertDelaySeconds !== null && !CHECK_ALERT_DELAYS.includes(alertDelaySeconds)) {
       throw new CheckError(`alertDelaySeconds must be null or one of ${CHECK_ALERT_DELAYS.join(', ')}`);
     }
-    const decidesStatus = bool(pick('decidesStatus', false), 'decidesStatus', false);
+    // A check whose device was deleted keeps the flag, with nothing left to decide:
+    // it goes on the next edit rather than refusing one that is about something else.
+    const decidesStatus = bool(deviceId ? pick('decidesStatus', false) : input.decidesStatus, 'decidesStatus', false);
     if (decidesStatus && !deviceId) throw new CheckError('Only a check on a watched device can decide the device\'s status');
     if (decidesStatus) {
       const other = await getPrisma().serviceCheck.findFirst({

@@ -497,6 +497,12 @@ class DeviceService {
         },
       });
       this.syncOfflineAlert(before, device);
+      // Only a watched device's status can come from a check: one that changed
+      // class takes its own status back (or its check's) now, not at the check's next run.
+      if (before && (before.type === WATCHED_TYPE) !== (device.type === WATCHED_TYPE)) {
+        const checkStatus = await require('./checks/device-status').syncDevice(device.id);
+        if (checkStatus !== undefined) device = { ...device, checkStatus };
+      }
       if (before?.pingEnabled !== false && device.pingEnabled === false && device.type !== WATCHED_TYPE) {
         await this.stopPinging([device]);
       } else if ('ipAddress' in data && !data.ipAddress && before?.ipAddress) {
