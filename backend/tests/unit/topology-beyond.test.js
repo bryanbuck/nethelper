@@ -1,15 +1,48 @@
 /** The way out of the network: what is read (wan-snapshot, parsers) and what the map draws from it (beyond.js). */
 const { makeWanSnapshot, isPublicIp } = require('../../src/services/topology/wan-snapshot');
 const { parseCxDefaultRoutes } = require('../../src/services/topology/parsers/aos-cx-routes');
+const { parseIosDefaultRoutes } = require('../../src/services/topology/parsers/ios-routes');
 const { parseMistNeighbors } = require('../../src/services/topology/parsers/mist');
 const { buildGraph } = require('../../src/services/topology/graph');
 const cx = require('../fixtures/aos-cx-live/default-route.json');
+const ios = (name) => require('fs').readFileSync(require('path').join(__dirname, '../fixtures/ios-live', `${name}.txt`), 'utf8');
 const mistStats = require('../fixtures/mist-live/stats-devices-allfields-online.json');
 
 describe('reading', () => {
   test('AOS-CX: next hop, VRF and interface, from a live reply', () => {
     expect(parseCxDefaultRoutes(cx.router)).toEqual([{ vrf: 'default', nextHop: '192.168.252.1', interface: 'vlan252' }]);
     expect(parseCxDefaultRoutes({})).toEqual([]);
+  });
+
+  test('Cisco IOS: the next hop, and its interface from the forwarding table, from live replies', () => {
+    const live = { route: ios('show-ip-route-default'), cef: ios('show-ip-cef-default'), gateway: ios('show-ip-default-gateway') };
+    const route = { vrf: 'default', nextHop: '10.0.0.1', interface: 'Vlan10' };
+    expect(parseIosDefaultRoutes(live)).toEqual([route]);
+    // Without CEF only the interface is missing.
+    expect(parseIosDefaultRoutes({ ...live, cef: "% Invalid input detected at '^' marker." })).toEqual([{ ...route, interface: null }]);
+  });
+
+  test('Cisco IOS: a learned route with two next hops (from the command reference)', () => {
+    const route = [
+      'Routing entry for 0.0.0.0/0, supernet',
+      '  Known via "ospf 1", distance 110, metric 1, candidate default path, type extern 2, forward metric 2',
+      '  Last update from 10.1.0.1 on Vlan20, 00:01:10 ago',
+      '  Routing Descriptor Blocks:',
+      '    10.2.0.1, from 192.0.2.2, 00:01:10 ago, via GigabitEthernet1/0/1',
+      '      Route metric is 1, traffic share count is 1',
+      '  * 10.1.0.1, from 192.0.2.1, 00:01:10 ago, via Vlan20',
+      '      Route metric is 1, traffic share count is 1',
+    ].join('\r\n');
+    expect(parseIosDefaultRoutes({ route }).map((r) => [r.nextHop, r.interface])).toEqual([
+      ['10.2.0.1', 'GigabitEthernet1/0/1'], ['10.1.0.1', 'Vlan20'],
+    ]);
+  });
+
+  test('Cisco IOS: a layer-2 switch\'s gateway, no way out at all, and a refused read', () => {
+    const none = '% Network not in table';
+    expect(parseIosDefaultRoutes({ route: none, gateway: '10.0.0.1\n' })).toEqual([{ vrf: 'default', nextHop: '10.0.0.1', interface: null }]);
+    expect(parseIosDefaultRoutes({ route: none, gateway: '0.0.0.0' })).toEqual([]);
+    expect(() => parseIosDefaultRoutes({ route: '% Invalid input detected', gateway: '' })).toThrow(/did not answer/);
   });
 
   test('Mist: a device\'s gateway and public address, from live stats', () => {

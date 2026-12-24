@@ -175,7 +175,7 @@ class TopologyService {
    * `vlans` is a snapshot (vlan-membership.js), or null when the transport
    * gives none; `vlanError` is set when the VLAN read failed (links still count).
    * `vxlan`/`vxlanError` likewise (vxlan-membership.js; AOS-CX REST only), and
-   * `wan`/`wanError` (wan-snapshot.js; AOS-CX REST, Mist, Central gateways).
+   * `wan`/`wanError` (wan-snapshot.js; AOS-CX REST, IOS over SSH, Mist, Central gateways).
    * @param {Object} [run] - per-run state from collectAll (shared cloud reads)
    * @returns {Promise<{neighbors: Object[], identity: {chassisId, sysName}, source: string, vlans: Object|null, vlanError?: string, vxlan?: Object|null, vxlanError?: string, wan?: Object|null, wanError?: string}>}
    * @throws {TopologySkip} when no transport can run; other errors are real failures

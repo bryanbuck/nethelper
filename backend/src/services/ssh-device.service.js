@@ -5,9 +5,11 @@ const aosSTopology = require('./topology/parsers/aos-s');
 const junosTopology = require('./topology/parsers/junos');
 const iosTopology = require('./topology/parsers/ios');
 const { parseIosVlans } = require('./topology/parsers/ios-vlans');
+const { parseIosDefaultRoutes } = require('./topology/parsers/ios-routes');
 const { cleanIosConfig } = require('../utils/ios-cli');
 const deviceGate = require('../utils/device-gate');
 const { normalizePortName } = require('./topology/neighbor');
+const { makeWanSnapshot } = require('./topology/wan-snapshot');
 const { assertJunosConfigReadable, assertIosConfigReadable, assertCliConfigReadable } = require('../utils/config-format');
 
 const logger = debugLog.createLogger(Services.DEVICE);
@@ -35,6 +37,8 @@ const logger = debugLog.createLogger(Services.DEVICE);
 // takes); `identity` reads the device's own LLDP chassis id/name.
 // `vlans` (optional) lists the commands read with them for the Network Map's
 // VLAN overlay, and `parse` turns their outputs into a VLAN snapshot.
+// `routes` (optional) lists the commands behind the default route, read in the
+// same session (the map's way out).
 // `clients` (optional) lists the Port Identity commands behind
 // getClientTables(): the MAC table first, then ARP, interfaces, LAGs, PoE and
 // DHCP snooping, all in one session (parsers in ports/parsers/).
@@ -115,6 +119,14 @@ const PLATFORM_PROFILES = {
         { label: 'svis', command: 'show ip interface brief' },
       ],
       parse: parseIosVlans,
+    },
+    routes: {
+      commands: [
+        { label: 'route', command: 'show ip route 0.0.0.0' },
+        { label: 'cef', command: 'show ip cef 0.0.0.0/0' },
+        { label: 'gateway', command: 'show ip default-gateway' },
+      ],
+      parse: parseIosDefaultRoutes,
     },
     clients: [
       { label: 'macs', command: 'show mac address-table' },
@@ -470,10 +482,11 @@ class SshDeviceService {
   }
 
   /**
-   * LLDP/CDP neighbors over the CLI, plus the device's own LLDP identity and
-   * VLAN membership when the profile can read them. One SSH session for all
-   * of it. A failed VLAN read is `vlanError`; the neighbors still count.
-   * @returns {Promise<{neighbors: Object[], identity: {chassisId, sysName}, vlans: Object|null, vlanError?: string}>}
+   * LLDP/CDP neighbors over the CLI, plus the device's own LLDP identity, VLAN
+   * membership and default route when the profile can read them. One SSH session
+   * for all of it. A failed VLAN read is `vlanError`, a failed route read
+   * `wanError`; the neighbors still count.
+   * @returns {Promise<{neighbors: Object[], identity: {chassisId, sysName}, vlans: Object|null, vlanError?: string, wan?: Object|null, wanError?: string}>}
    */
   async getNeighbors(device, credentials) {
     const profile = this.resolveProfile(device);
@@ -486,6 +499,7 @@ class SshDeviceService {
     ]);
     if (profile.identity) commands.push({ label: 'identity', command: profile.identity.command });
     for (const { label, command } of profile.vlans?.commands || []) commands.push({ label: `vlan-${label}`, command });
+    for (const { label, command } of profile.routes?.commands || []) commands.push({ label: `route-${label}`, command });
     const outputs = await this.runCommands(device, credentials, commands);
 
     // The same neighbor can appear in both CDP and LLDP: keep the first seen
@@ -504,13 +518,25 @@ class SshDeviceService {
     const identity = profile.identity
       ? profile.identity.parse(outputs.identity || '')
       : { chassisId: null, sysName: null };
-    if (!profile.vlans) return { neighbors, identity, vlans: null };
-    try {
-      const vlanOutputs = Object.fromEntries(profile.vlans.commands.map(({ label }) => [label, outputs[`vlan-${label}`]]));
-      return { neighbors, identity, vlans: profile.vlans.parse(vlanOutputs) };
-    } catch (error) {
-      return { neighbors, identity, vlans: null, vlanError: error.message };
+    const result = { neighbors, identity, vlans: null };
+    const read = ({ commands: list, parse }, prefix) => parse(
+      Object.fromEntries(list.map(({ label }) => [label, outputs[`${prefix}-${label}`]]))
+    );
+    if (profile.vlans) {
+      try {
+        result.vlans = read(profile.vlans, 'vlan');
+      } catch (error) {
+        result.vlanError = error.message;
+      }
     }
+    if (profile.routes) {
+      try {
+        result.wan = makeWanSnapshot({ routes: read(profile.routes, 'route') });
+      } catch (error) {
+        result.wanError = error.message;
+      }
+    }
+    return result;
   }
 
   /**

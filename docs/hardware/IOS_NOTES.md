@@ -68,6 +68,14 @@ Port Identity reads IOS in one SSH session (`services/ports/parsers/ios-clients.
 - **Spanning tree**: this switch arrived with `spanning-tree mode mst` and CIST priority 4096 from an earlier life, and its BPDUs took the root role (an outage, 2026-11-12) until Root Guard on the 6300F held the port (2026-11-30). `spanning-tree vlan … priority` has no effect in MST mode; `spanning-tree mst 0 priority 61440` did. `show spanning-tree summary`, `inconsistentports` and `blockedports` are captured for a later STP chip.
 - **A Cisco IP Phone 9971 on Gi0/12** (2026-11-30): `show power inline` `Gi0/12 auto on 14.4 IP Phone 9971 4 15.4` (delivering, class 4); CDP names it `SEP<mac>` with platform, address and capabilities `Host Phone`; LLDP-MED adds a block whose `System Name` carries the domain (`SEP<mac>.example.local`) while the summary's Device ID drops it, so the detail-to-summary join also matches the name without its domain (fixed: the block had no local port). Gi0/12 was still a trunk from an earlier use (native 1, VLAN 1 not allowed), so the switch dropped the phone's untagged frames and learned no MAC: the Ports tab shows the PoE chip and the CDP neighbor with no client, which is the truth.
 
+## Default route (2026-12-23)
+
+Read in the neighbor session for the map's way out (`services/topology/parsers/ios-routes.js`, fixtures `ios-live/show-ip-*-default*.txt`). `ip routing` on, one static default route:
+
+- `show ip route 0.0.0.0` lists each next hop under `Routing Descriptor Blocks:` (`  * 10.0.0.1`). A static route to an address names **no interface** there; `show ip cef 0.0.0.0/0` does (`  nexthop 10.0.0.1 Vlan10`).
+- `show ip default-gateway` answers a bare address, `0.0.0.0` when none is set. `show ip redirects` says `Default gateway is not set`.
+- `show ip route vrf * 0.0.0.0` is accepted and gives the same reply when there is one table. What it prints with several has not been seen, so only the global table is read.
+
 ## Spanning tree per port (2026-12-10)
 
 MST, a loop cable between Gi0/5 and Gi0/6. Read in the Port Identity session (`parsers/ios-stp.js`, fixtures `ios-live/stp/`):

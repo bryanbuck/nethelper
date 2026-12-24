@@ -259,6 +259,11 @@ test('IOS VLANs read over SSH are stored with the links; a failed VLAN read keep
   const result = await topology.collectDevice(ios);
   expect(result).toMatchObject({ status: 'ok', neighbors: 1 });
   expect(mockStore.states.get('d-ios')).toMatchObject({ vlans, vlanError: 'show interfaces status did not answer' });
+
+  const wan = { uplinks: [], routes: [{ vrf: 'default', nextHop: '10.0.0.1', interface: 'Vlan10' }], publicIp: null };
+  sshDevice.getNeighbors.mockResolvedValue({ neighbors: [], identity: {}, vlans, wan });
+  await topology.collectDevice(ios);
+  expect(mockStore.states.get('d-ios')).toMatchObject({ wan, wanSource: 'SSH', wanError: null });
 });
 
 test('the default route is stored with the links; a failed read keeps the last one, none clears it', async () => {

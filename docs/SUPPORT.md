@@ -19,7 +19,7 @@ Also applies to a cloud-managed AOS-CX or Junos switch with an IP and a linked d
 | Network Map neighbors | ✅ LLDP | ✅ LLDP | ✅ LLDP | 🟡 | ✅ LLDP + CDP | 🟡 |
 | VLAN overlay | ✅ | — (✅ through Central) | — (🟡 through Mist) | — | ✅ | 🟡 |
 | VXLAN overlay | ✅ static tunnels (🟡 EVPN) | — | — | — | — | — |
-| Network Map way out (default route) | ✅ | — | — (✅ through Mist) | — | — | — |
+| Network Map way out (default route) | ✅ | — | — (✅ through Mist) | — | ✅ static route | 🟡 |
 | Port Identity (MAC/ARP tables) | ✅ | ✅ | ✅ | ✅ | ✅ | 🟡 |
 | PoE per port | ✅ | ✅ | ✅ | ✅ | ✅ | 🟡 |
 | DHCP snooping addresses | — | 🟡 | 🟡 | 🟡 | ✅ | 🟡 |

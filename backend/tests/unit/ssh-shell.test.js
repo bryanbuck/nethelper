@@ -375,6 +375,7 @@ describe('Cisco IOS on real hardware (3560E, IOS 15.0(1)SE2)', () => {
     expect(run.mock.calls[0][2].map((c) => c.command)).toEqual([
       'show cdp neighbors detail', 'show lldp neighbors detail', 'show lldp neighbors',
       'show interfaces status', 'show interfaces trunk', 'show vlan brief', 'show ip interface brief',
+      'show ip route 0.0.0.0', 'show ip cef 0.0.0.0/0', 'show ip default-gateway',
     ]);
     expect(neighbors).toEqual([expect.objectContaining({ localPort: 'Te0/1', sysName: 'sw-core1' })]);
   });
@@ -399,6 +400,18 @@ describe('Cisco IOS on real hardware (3560E, IOS 15.0(1)SE2)', () => {
     expect(failed.neighbors).toHaveLength(1);
     expect(failed.vlans).toBeNull();
     expect(failed.vlanError).toMatch(/did not answer/);
+    expect(failed.wanError).toMatch(/did not answer/);
+  });
+
+  test('neighbors: the default route comes from the same session', async () => {
+    jest.spyOn(service, 'runCommands').mockResolvedValue({
+      n0: '', n1: live('show-lldp-neighbors-detail.txt'), w1: live('show-lldp-neighbors.txt'),
+      'route-route': live('show-ip-route-default.txt'), 'route-cef': live('show-ip-cef-default.txt'), 'route-gateway': live('show-ip-default-gateway.txt'),
+    });
+    const { neighbors, wan, wanError } = await service.getNeighbors(device, creds);
+    expect(neighbors).toHaveLength(1);
+    expect(wan.routes).toEqual([{ vrf: 'default', nextHop: '10.0.0.1', interface: 'Vlan10' }]);
+    expect(wanError).toBeUndefined();
   });
 });
 
