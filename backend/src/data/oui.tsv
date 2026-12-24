@@ -2,8 +2,8 @@
 # public listings MA-L (oui.csv), MA-M (mam.csv) and MA-S (oui36.csv): https://standards-oui.ieee.org/
 # IEEE does not assert copyright in the public listing or restrict its distribution; it asks users to
 # obtain it from IEEE and update it regularly. Regenerate with `npm run oui:update` (scripts/update-oui.js).
-# downloaded: 2026-12-23
-# entries: 54230 (MA-L 40225, MA-M 6676, MA-S 7332)
+# downloaded: 2026-12-24
+# entries: 54242 (MA-L 40229, MA-M 6680, MA-S 7336)
 000000	Xerox
 000001	Xerox
 000002	Xerox
@@ -18365,6 +18365,7 @@
 2834FF	Apple
 28353A	Huawei
 283545	Shenzhen Chuangwei-RGB Electronics
+283602	Terasys
 2836130	Shandong SIASUN Industrial Software Research Institute
 2836131	Hi-p (Suzhou) Electronics
 2836132	Shenzhen HQVT TECHNOLOGY
@@ -19167,7 +19168,7 @@
 2C9EEC	Jabil Circuit Penang
 2C9EFC	Canon
 2C9FFB	WNC
-2CA02F	Veroguard Systems
+2CA02F	Keyek
 2CA042	Huawei
 2CA157	acromate
 2CA17D	Commscope
@@ -24244,6 +24245,7 @@
 50E9DF	Quectel Wireless Solutions
 50EAD6	Apple
 50EB1A	Brocade Communications Systems
+50EB40	AMD
 50EB71	Intel
 50EBF6	ASUSTek COMPUTER
 50EC50	Xiaomi
@@ -28237,6 +28239,7 @@
 709383	Intelligent Optical Network High Tech
 7093C1	eero
 7093F8	Space Monkey
+7095A7	Zhanwang
 709620	Hewlett Packard Enterprise
 709684	Apple
 709741	Arcadyan
@@ -35959,6 +35962,7 @@
 8C1F64007	Intown
 8C1F64009	Converging Systems
 8C1F6400A	TaskUnite Inc. (dba AMPAworks)
+8C1F6400B	Optaric
 8C1F6400C	Guan Show Technologe
 8C1F6400D	T4I Sp. z o.o
 8C1F6400E	Hamayan Technology
@@ -36219,6 +36223,7 @@
 8C1F6415C	Tron Future Tech
 8C1F6415D	Nhoa Energy
 8C1F6415E	Dynomotion
+8C1F6415F	COBB Tuning Products
 8C1F64162	Texas Space Communications
 8C1F64164	Revo - Tec
 8C1F64166	Hikari Alphax
@@ -37025,7 +37030,7 @@
 8C1F645A1	Breas Medical
 8C1F645A2	CMI
 8C1F645A4	Dave
-8C1F645A5	Condor Elektronik Scharco
+8C1F645A5	Scharco Elektronik
 8C1F645A6	Kinney Industries
 8C1F645A7	RCH
 8C1F645A8	Versabyte Data Systems PVT
@@ -37883,6 +37888,7 @@
 8C1F64A14	Uplusit
 8C1F64A15	See All AI
 8C1F64A17	Pneumax
+8C1F64A18	Sunrich Technology
 8C1F64A19	Power Electronics Espana, S.L
 8C1F64A1B	Zilica
 8C1F64A1C	manageon
@@ -38702,6 +38708,7 @@
 8C1F64E66	Enless Wireless
 8C1F64E68	LHA Systems (Pty)
 8C1F64E69	FullohmKD
+8C1F64E6A	Boutronic
 8C1F64E6B	Terratel Technology s.r.o
 8C1F64E6C	Fuse Energy
 8C1F64E6E	Human DGM
@@ -39879,7 +39886,7 @@
 90ADF7	vivo Mobile Communication
 90ADFC	Telechips
 90AE1B	TP-Link
-90AF59	Choice IT Global
+90AF59	DataLight Optics
 90AFD1	netKTI
 90B021	Intel
 90B0ED	Apple
@@ -48529,6 +48536,7 @@ D0DAD7	Apple
 D0DB32	Nokia
 D0DBB7	Casa Systems
 D0DC2C	Cisco
+D0DC38	Nintendo
 D0DD49	Juniper Networks
 D0DD7C	ZTE
 D0DF9A	Liteon Technology
@@ -49699,10 +49707,14 @@ DC39182	Chamsys
 DC39183	astTECS Communications Private
 DC39184	Debix Technology
 DC39185	Tikmany Telesystems PVT
+DC39186	MicroView OPTO-Electronic
 DC39187	CoolPoint
+DC39188	SoulWorks
 DC39189	Hexing Electrical
 DC3918A	Versa Controls Measurement Technologies Private
+DC3918B	Shenzhen Chuangwei Electronic Appliance Tech
 DC3918C	Yancheng Ruisuan Electronic Technology
+DC3918D	Ioss
 DC396F	AVM Audiovisuelles Marketing und Computersysteme
 DC3979	Cisco
 DC39FD	Extreme Networks

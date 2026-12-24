@@ -4,6 +4,10 @@ All notable changes to NetHelper. Versions follow [Semantic Versioning](https://
 
 ## [Unreleased]
 
+## [0.9.3-beta.4] — 2026-12-24
+
+The fourth beta of 0.9.3: a panel that says what an event or alert means and what to do next, the Internet and other clouds on the Network Map, a Problems report, acknowledging offline devices, and fixes from a review of the whole release.
+
 ### Added
 - **What an event means and what to do next.** Click a row in Activity, on the dashboard or on the Alerts page and a panel opens beside the list: what the event means, what to check, buttons for the next step, and what NetHelper already knows around it. That includes whether it is still going on and how often it happened, the switch port involved, where the device is plugged in, which other devices went down at the same moment, the last config change, open alerts and what else happened around that time. Acknowledge and resolve alerts from it, step through the list, or copy a link to it. Every NetHelper alert and every Marvis alarm has its own advice; alarms NetHelper has none for get advice for their kind. Opening the panel reads stored data only and contacts no device.
 - **Marvis alarms name their device, site and VLAN.** NetHelper now reads them from where Mist puts them, so these alarms link to the device. Alarms recorded earlier are completed when Mist lists them again.
@@ -27,6 +31,9 @@ All notable changes to NetHelper. Versions follow [Semantic Versioning](https://
 - **A device listed in two accounts of one cloud no longer goes offline and back at every sync**, with a false "offline in the cloud" alert each time. It is now taken from the account that sees it online.
 - **An automation run cut off by a crash is no longer started again from the beginning**, which could send its notifications or web requests twice. It is marked failed as interrupted within about a minute, instead of reading as running for up to a day.
 - **A service check whose device was deleted can be paused and changed in bulk** when it was the one deciding that device's status. So can one whose watched device became network gear, and that device's status follows at once.
+
+### Upgrading
+- One database migration (clouds on the Network Map), applied automatically when the backend starts.
 
 ## [0.9.3-beta.3] — 2026-12-23
 
