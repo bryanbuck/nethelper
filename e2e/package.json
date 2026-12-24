@@ -9,6 +9,6 @@
   },
   "devDependencies": {
     "@playwright/test": "1.66.1",
-    "ssh2": "1.17.0"
+    "ssh2": "2.0.0"
   }
 }
