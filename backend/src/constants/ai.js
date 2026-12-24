@@ -50,7 +50,11 @@ const AI_PROVIDERS = ['anthropic', 'openai-compatible'];
 // Claude models NetHelper knows the request options of: `effort` is sent
 // only where the model takes it, server-side refusal fallbacks only where the
 // model has them. Any other model id is called without either.
+// Claude Opus 5.6 needs 30-day data retention at Anthropic, so an organization
+// under zero data retention gets an error from it (Settings → AI says so).
 const ANTHROPIC_MODELS = [
+  { id: 'claude-opus-5-6', label: 'Claude Opus 5.6', effort: true, fallbacks: true },
+  { id: 'claude-sonnet-5-6', label: 'Claude Sonnet 5.6', effort: true, fallbacks: true },
   { id: 'claude-opus-5-5', label: 'Claude Opus 5.5', effort: true, fallbacks: true },
   { id: 'claude-sonnet-5-5', label: 'Claude Sonnet 5.5', effort: true, fallbacks: true },
   { id: 'claude-haiku-5-5', label: 'Claude Haiku 5.5', effort: true, fallbacks: false },
@@ -60,12 +64,13 @@ const AI_EFFORTS = ['low', 'medium', 'high', 'xhigh', 'max'];
 
 const AI_DEFAULTS = {
   provider: 'anthropic',
-  model: 'claude-opus-5-5',
-  fastModel: 'claude-sonnet-5-5',
+  model: 'claude-opus-5-6',
+  fastModel: 'claude-sonnet-5-6',
   effort: 'medium',
-  maxOutputTokens: 8000,
+  // The model's thinking counts toward the output and the time.
+  maxOutputTokens: 16000,
   maxContextChars: 60000,
-  timeoutSeconds: 120,
+  timeoutSeconds: 300,
   concurrency: 1,
   callsPerHour: 30,
   // Off only when an admin picks "no limit" (null).
@@ -84,7 +89,7 @@ const AI_BUDGET_WARN_AT = 0.8;
 
 // [min, max] of each number setting.
 const AI_LIMITS = {
-  maxOutputTokens: [256, 16000],
+  maxOutputTokens: [256, 32000],
   maxContextChars: [2000, 400000],
   timeoutSeconds: [10, 600],
   concurrency: [1, 4],

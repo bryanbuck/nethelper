@@ -16,8 +16,10 @@
  * was given; running them, and deciding when to stop, is the caller's.
  *
  * Failures are LlmError with a code (AUTH, RATE_LIMITED, TIMEOUT,
- * UNAVAILABLE, BAD_REQUEST, REFUSED, TRUNCATED, BAD_ANSWER, CANCELLED) and a
- * message fit for run history: never the key, never the prompt.
+ * UNAVAILABLE, BAD_REQUEST, REFUSED, TRUNCATED, BAD_ANSWER, SCHEMA, CANCELLED)
+ * and a message fit for run history: never the key, never the prompt. SCHEMA
+ * is Claude giving up on the answer's format: asking again can work, so the
+ * callers do, once, as a further call under the limits.
  */
 
 const axios = require('axios');
@@ -157,6 +159,8 @@ async function anthropicCall(config, body, { signal, timeoutMs, outputConfig = {
     throw new LlmError('REFUSED', `The model declined to answer${category ? ` (${category})` : ''}`, { usage });
   }
   if (response.stop_reason === 'max_tokens') throw new LlmError('TRUNCATED', TRUNCATED_MESSAGE, { usage });
+  // Its content is unusable: empty, cut short, or a tool call not to be run.
+  if (response.stop_reason === 'schema_enforcement_failed') throw new LlmError('SCHEMA', 'The model could not put its answer in the requested format', { usage });
   return { response, usage, model: response.model || body.model };
 }
 
@@ -237,7 +241,9 @@ async function completeOpenAi({ config, model, system, user, schema, maxTokens, 
  *   convo.answer([{ id, content, isError }]) one result per call, in order
  *   const final = await convo.finish({ schema, instruction, ...options })
  *     → { data, usage, model } the closing answer in the schema, with tools
- *     still defined (the history holds tool calls) but no call allowed
+ *     still defined (the history holds tool calls) but no call allowed.
+ *     After a SCHEMA failure it can be called again: the instruction, already
+ *     in the history, isn't repeated
  *
  * options: { signal, timeoutMs }. tools: [{ name, description, inputSchema }].
  * The provider's own message shapes are kept as returned (thinking blocks
@@ -264,13 +270,19 @@ function anthropicConversation({ config, model, system, tools, maxTokens }) {
       last.content.push({ type: 'text', text });
     } else messages.push({ role: 'user', content: text });
   };
+  let closing = false;
   return {
     say: sayText,
     async next({ signal, timeoutMs } = {}) {
       // tool_choice auto: forcing a tool is refused by current Claude models.
       const { response, usage, model: answered } = await anthropicCall(config, base('auto'), { signal, timeoutMs });
+      const requested = (response.content || []).filter((b) => b.type === 'tool_use');
+      // Only a turn that stopped to use tools holds complete calls.
+      if (requested.length && response.stop_reason !== 'tool_use') {
+        throw new LlmError('BAD_ANSWER', `The model stopped in the middle of a tool call (${clip(response.stop_reason)})`, { usage });
+      }
       messages.push({ role: 'assistant', content: response.content });
-      const calls = (response.content || []).filter((b) => b.type === 'tool_use')
+      const calls = requested
         .map((b) => ({ id: b.id, name: b.name, input: b.input && typeof b.input === 'object' ? b.input : null }));
       return { calls, text: anthropicText(response), usage, model: answered };
     },
@@ -283,7 +295,8 @@ function anthropicConversation({ config, model, system, tools, maxTokens }) {
       });
     },
     async finish({ schema, instruction, signal, timeoutMs } = {}) {
-      sayText(instruction);
+      if (!closing) sayText(instruction);
+      closing = true;
       const { response, usage, model: answered } = await anthropicCall(config, base('none'), {
         signal, timeoutMs, outputConfig: { format: { type: 'json_schema', schema } },
       });

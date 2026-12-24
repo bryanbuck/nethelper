@@ -262,7 +262,7 @@ class AiConfigService {
         system: 'You check that an API connection works.',
         user: 'Reply with {"ok": true}.',
         schema: { type: 'object', properties: { ok: { type: 'boolean' } }, required: ['ok'], additionalProperties: false },
-        maxTokens: 1024,
+        maxTokens: 4096, // thinking counts, and the card may ask for a high effort
         timeoutMs: Math.min(config.timeoutSeconds, 60) * 1000,
       });
       await usage.record({ model: answer.model, usage: answer.usage, ok: true, who });

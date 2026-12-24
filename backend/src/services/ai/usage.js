@@ -268,6 +268,23 @@ async function gate(config, fn, { who, model, signal, abort } = {}) {
   }
 }
 
+/**
+ * `ask()`, and once more when the model missed the answer's format (LlmError
+ * SCHEMA), if the limits as they are now still allow a call.
+ * @param {() => Promise} ask  one model call that records what it spent
+ * @param {{ source, id }} who
+ * @param {() => Promise} [allowed]  the caller's own check before a further call
+ */
+async function askTwice(ask, who, allowed) {
+  try {
+    return await ask();
+  } catch (error) {
+    if (error.code !== 'SCHEMA') throw error;
+    await (allowed ? allowed() : admit(await require('./ai-config.service').current(), who));
+    return ask();
+  }
+}
+
 /** Add to the ledger row of today, `model` and `who`. Never throws. */
 async function addToLedger(model, who, counts) {
   const key = { day: dayOf(), model: model || 'unknown', source: who?.source || 'other', sourceId: String(who?.id ?? '') };
@@ -429,6 +446,7 @@ function reset() {
 module.exports = {
   gate,
   admit,
+  askTwice,
   record,
   totals,
   questionsLeft,

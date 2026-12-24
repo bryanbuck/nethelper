@@ -133,6 +133,19 @@ describe('llm-client: Anthropic', () => {
     expect(mockBetaCreate).not.toHaveBeenCalled();
   });
 
+  test('the current models take effort and server-side fallbacks', async () => {
+    mockBetaCreate.mockResolvedValue(answerMessage({ ok: true }));
+    for (const model of ['claude-opus-5-6', 'claude-sonnet-5-6']) await complete({ config: providerConfig(), model, system: 's', user: 'u', schema });
+    expect(mockBetaCreate.mock.calls.map(([b]) => [b.model, b.output_config.effort, b.fallbacks])).toEqual([
+      ['claude-opus-5-6', 'medium', 'default'], ['claude-sonnet-5-6', 'medium', 'default'],
+    ]);
+  });
+
+  test('an answer that missed the schema is SCHEMA with its tokens, even when it parses', async () => {
+    mockBetaCreate.mockResolvedValueOnce(answerMessage({ ok: true }, { stop_reason: 'schema_enforcement_failed' }));
+    await expect(complete({ config: providerConfig(), system: 's', user: 'u', schema })).rejects.toMatchObject({ code: 'SCHEMA', usage: { inputTokens: 1050, outputTokens: 200 } });
+  });
+
   test('a refusal and a cut-off answer fail with their codes and keep the tokens spent', async () => {
     mockBetaCreate.mockResolvedValueOnce(answerMessage({}, { stop_reason: 'refusal', stop_details: { category: 'cyber' }, content: [] }));
     await expect(complete({ config: providerConfig(), system: 's', user: 'u', schema }))
@@ -534,6 +547,39 @@ describe('engine: AI Analyze, step outputs and held steps', () => {
     expect(mockAlerts.raise).not.toHaveBeenCalled();
   });
 
+  describe('the model misses the answer format', () => {
+    const missed = () => answerMessage({}, { stop_reason: 'schema_enforcement_failed', content: [{ type: 'text', text: '{"summary": "The upl' }] });
+
+    test('it is asked once more; both calls are counted', async () => {
+      mockBetaCreate.mockResolvedValueOnce(missed());
+      const { status, results } = await run(automation, { device, executionId: 'e1' });
+      expect(status).toBe('success');
+      expect(results.find((r) => r.nodeId === 'ai').result).toMatchObject({
+        summary: 'The uplink to core1 went down first.',
+        ai: { calls: 2, inputTokens: 2100, outputTokens: 400 },
+      });
+      expect(mockBetaCreate).toHaveBeenCalledTimes(2);
+      expect(mockPrisma.aiUsage.upsert).toHaveBeenCalledTimes(3); // the started step, then its 2 calls
+    });
+
+    test('a second miss fails the step, which then cools down', async () => {
+      mockBetaCreate.mockResolvedValueOnce(missed()).mockResolvedValueOnce(missed());
+      const { results } = await run(automation, { device, executionId: 'e1' });
+      expect(results.find((r) => r.nodeId === 'ai')).toMatchObject({ status: 'failed', error: expect.stringContaining('requested format') });
+      expect(mockBetaCreate).toHaveBeenCalledTimes(2);
+      const again = await run(automation, { device, executionId: 'e2' });
+      expect(again.results.find((r) => r.nodeId === 'ai').status).toBe('held');
+    });
+
+    test('not asked again past a limit', async () => {
+      aiConfig.current.mockResolvedValue(providerConfig({ callsPerHour: 1 }));
+      mockBetaCreate.mockResolvedValueOnce(missed());
+      const { results } = await run(automation, { device, executionId: 'e1' });
+      expect(results.find((r) => r.nodeId === 'ai').error).toContain('call cap');
+      expect(mockBetaCreate).toHaveBeenCalledTimes(1);
+    });
+  });
+
   test('a step that failed after spending tokens is held the next time; the failed answer is counted', async () => {
     mockBetaCreate.mockResolvedValueOnce(answerMessage({ summary: ' ' }));
     const failed = await run(automation, { device, executionId: 'e1' });
@@ -614,7 +660,7 @@ describe('Settings → AI', () => {
   test('checks: key before enabling Anthropic, number ranges, budgets, classes, URL', async () => {
     await expect(aiConfig.fromFields({ provider: 'anthropic', enabled: true })).rejects.toThrow('Enter an Anthropic API key');
     const ok = await aiConfig.fromFields({ provider: 'anthropic', enabled: true, apiKey: 'sk-x' });
-    expect(ok).toMatchObject({ model: 'claude-opus-5-5', effort: 'medium', maxOutputTokens: 8000, dataClasses: ['inventory', 'network'], deviceScope: null });
+    expect(ok).toMatchObject({ model: 'claude-opus-5-6', effort: 'medium', maxOutputTokens: 16000, timeoutSeconds: 300, dataClasses: ['inventory', 'network'], deviceScope: null });
     // Budgets are on unless "no limit" was picked.
     expect(ok).toMatchObject({ dailyTokenBudget: 500000, monthlyTokenBudget: 5000000 });
     expect(await aiConfig.fromFields({ dailyTokenBudget: null, monthlyTokenBudget: null })).toMatchObject({ dailyTokenBudget: null, monthlyTokenBudget: null });

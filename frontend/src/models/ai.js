@@ -8,10 +8,19 @@ export const AI_PROVIDERS = [
 
 // Claude models NetHelper knows the request options of (backend ANTHROPIC_MODELS)
 export const ANTHROPIC_MODELS = [
+  { id: 'claude-opus-5-6', label: 'Claude Opus 5.6' },
+  { id: 'claude-sonnet-5-6', label: 'Claude Sonnet 5.6' },
   { id: 'claude-opus-5-5', label: 'Claude Opus 5.5' },
   { id: 'claude-sonnet-5-5', label: 'Claude Sonnet 5.5' },
   { id: 'claude-haiku-5-5', label: 'Claude Haiku 5.5' }
 ]
+
+// Shown under the models in Settings → AI while one of them is picked
+const RETENTION_MODELS = ['claude-opus-5-6']
+export function retentionNote(models) {
+  if (!models.some((m) => RETENTION_MODELS.includes(m))) return ''
+  return 'Claude Opus 5.6 needs your Anthropic organization to allow 30-day data retention. If yours keeps no data (zero data retention), pick Claude Opus 5.5.'
+}
 
 export const AI_EFFORTS = [
   { value: 'low', title: 'Low' },
@@ -23,7 +32,7 @@ export const AI_EFFORTS = [
 
 // [min, max] of each number setting (backend AI_LIMITS)
 export const AI_LIMITS = {
-  maxOutputTokens: [256, 16000],
+  maxOutputTokens: [256, 32000],
   maxContextChars: [2000, 400000],
   timeoutSeconds: [10, 600],
   concurrency: [1, 4],

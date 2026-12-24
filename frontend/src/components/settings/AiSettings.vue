@@ -98,6 +98,7 @@
               class="ai-narrow"
             />
           </div>
+          <v-alert v-if="modelNote" type="info" variant="tonal" density="compact" class="mt-2">{{ modelNote }}</v-alert>
 
           <v-divider class="my-4" />
 
@@ -325,7 +326,7 @@ import { useNotificationsStore } from '@/stores/notifications'
 import { useGroupsStore } from '@/stores/groups'
 import { timeAgo } from '@/models/activity'
 import { DATA_CLASSES } from '@/models/api-tokens'
-import { AI_PROVIDERS, ANTHROPIC_MODELS, AI_EFFORTS, AI_LIMITS, AI_ASK_ROLES, budgetText, spenderText } from '@/models/ai'
+import { AI_PROVIDERS, ANTHROPIC_MODELS, AI_EFFORTS, AI_LIMITS, AI_ASK_ROLES, budgetText, retentionNote, spenderText } from '@/models/ai'
 
 const notifications = useNotificationsStore()
 const groupsStore = useGroupsStore()
@@ -377,6 +378,8 @@ const rules = {
 }
 
 const modelItems = computed(() => (form.value.provider === 'anthropic' ? ANTHROPIC_MODELS.map((m) => m.id) : []))
+
+const modelNote = computed(() => (form.value.provider === 'anthropic' ? retentionNote([form.value.model, form.value.fastModel]) : ''))
 
 const stateChip = computed(() => {
   if (!config.value) return { label: 'Not set up', color: 'grey' }

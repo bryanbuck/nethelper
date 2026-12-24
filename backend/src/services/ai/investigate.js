@@ -200,6 +200,7 @@ function newInvestigation({ provider, model, limits, stop, who }) {
     model,
     limits,
     stop,
+    who,
     started,
     deadline,
     softDeadline: started + limits.timeoutMinutes * 60 * 1000 * LIMITS.SOFT_LIMIT,
@@ -344,7 +345,8 @@ async function runLoop(inv, live, { access, user, via, system, brief, schema, in
   }
 
   await inv.nextAllowed();
-  const final = await inv.callModel((options) => convo.finish({ ...options, schema, instruction: instruction(inv.stoppedBy) }));
+  const close = () => inv.callModel((options) => convo.finish({ ...options, schema, instruction: instruction(inv.stoppedBy) }));
+  const final = await require('./usage').askTwice(close, inv.who, inv.nextAllowed);
   return pseudo ? { ...final, data: pseudo.restoreDeep(final.data) } : final;
 }
 

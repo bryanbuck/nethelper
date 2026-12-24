@@ -1,6 +1,6 @@
 /**
  * The AI Analyze automation step (`action:ai-analyze`, ROADMAP item 25
- * phase 2): one model call.
+ * phase 2): one model call (a second when the first missed the format).
  *
  * 1. Gather the step's context sections through the tool registry
  *    (services/ai/tools/), with the access Settings → AI grants (data
@@ -329,8 +329,12 @@ async function run(ctx, config, { nodeId }) {
   const watch = cancelWatch(ctx);
   const who = { source: 'automation', id: ctx.automation.id };
   let sent = [];
-  let spent = 0;
-  const spend = (u) => { spent += (u?.inputTokens || 0) + (u?.outputTokens || 0); };
+  const spent = { inputTokens: 0, outputTokens: 0, calls: 0 };
+  const spend = (u) => {
+    spent.calls += 1;
+    spent.inputTokens += u?.inputTokens || 0;
+    spent.outputTokens += u?.outputTokens || 0;
+  };
   try {
     return await usage.gate(provider, async (live) => {
       const pseudo = pseudonymizerFor(live);
@@ -344,16 +348,18 @@ async function run(ctx, config, { nodeId }) {
       } : visible;
       const message = buildUserMessage(promptCtx, promptConfig, sections, live.maxContextChars);
       sent = message.sent;
-      let answer;
-      try {
-        answer = await complete({
-          config: live, model, system: systemPrompt(SYSTEM_PROMPT, pseudo), user: message.user, schema: answerSchema(config), signal: watch.signal,
-        });
-      } catch (error) {
-        spend(error.usage);
-        await usage.record({ model, usage: error.usage, ok: false, error, who });
-        throw error;
-      }
+      const ask = async () => {
+        try {
+          return await complete({
+            config: live, model, system: systemPrompt(SYSTEM_PROMPT, pseudo), user: message.user, schema: answerSchema(config), signal: watch.signal,
+          });
+        } catch (error) {
+          spend(error.usage);
+          await usage.record({ model, usage: error.usage, ok: false, error, who });
+          throw error;
+        }
+      };
+      const answer = await usage.askTwice(ask, who);
       // Counted before the answer is checked: an unusable one was paid for too.
       spend(answer.usage);
       await usage.record({ model: answer.model, usage: answer.usage, ok: true, who });
@@ -363,8 +369,9 @@ async function run(ctx, config, { nodeId }) {
       const ai = {
         provider: live.provider,
         model: answer.model,
-        inputTokens: answer.usage.inputTokens,
-        outputTokens: answer.usage.outputTokens,
+        inputTokens: spent.inputTokens,
+        outputTokens: spent.outputTokens,
+        ...(spent.calls > 1 ? { calls: spent.calls } : {}),
         ms: Date.now() - started,
         sections: sent,
         ...(message.truncated ? { truncated: true } : {}),
@@ -381,7 +388,7 @@ async function run(ctx, config, { nodeId }) {
     }, { who, model, signal: watch.signal, abort: watch.abort });
   } catch (error) {
     if (error instanceof StepHeld) throw error;
-    usage.cooldownAfterFailure(key, cooldownOf(config), error, spent);
+    usage.cooldownAfterFailure(key, cooldownOf(config), error, spent.inputTokens + spent.outputTokens);
     await audit.record({
       action: 'ai.llm-call',
       entity: 'Automation',

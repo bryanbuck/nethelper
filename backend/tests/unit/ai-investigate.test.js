@@ -409,6 +409,27 @@ describe('engine: AI Investigate', () => {
     expect(sent[1].messages[2].content[0].content.length).toBeLessThan(2100);
   });
 
+  test('a report that misses the format is asked for once more, with the same history', async () => {
+    script(
+      toolTurn([['tu1', 'get_device', { device: 'd1' }]]),
+      doneTurn(),
+      { ...finalTurn({}), stop_reason: 'schema_enforcement_failed', content: [] },
+      finalTurn(VERDICT),
+    );
+    const { status, results } = await run(automationWith(), { device });
+    expect(status).toBe('success');
+    expect(results.find((r) => r.nodeId === 'ai').result).toMatchObject({ report: VERDICT.report, ai: { calls: 4, turns: 2, stoppedBy: 'done' } });
+    expect(sent[3].messages).toEqual(sent[2].messages);
+  });
+
+  test('a turn that stopped in the middle of a tool call runs nothing', async () => {
+    script(toolTurn([['tu1', 'get_device', { device: 'd1' }]], { stop_reason: 'model_context_window_exceeded' }), finalTurn(VERDICT));
+    const { status, results } = await run(automationWith(), { device });
+    expect(status).toBe('failed');
+    expect(results.find((r) => r.nodeId === 'ai').error).toContain('middle of a tool call');
+    expect(mockCallTool).not.toHaveBeenCalled();
+  });
+
   test('AI turned off between rounds: the step fails and makes no further call', async () => {
     const current = jest.spyOn(aiConfig, 'current');
     current.mockResolvedValueOnce(providerConfig()).mockResolvedValue(providerConfig({ enabled: false }));
