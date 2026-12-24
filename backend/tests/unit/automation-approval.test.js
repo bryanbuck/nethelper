@@ -22,7 +22,8 @@ const mockSend = jest.fn(async () => ({ name: 'ops', type: 'webhook' }));
 jest.mock('../../src/services/notification-channel.service', () => ({ sendMessage: (...a) => mockSend(...a) }));
 
 const mockQueue = { add: jest.fn(async () => ({})) };
-jest.mock('../../src/config/bull', () => ({ getQueue: () => mockQueue }));
+const mockGetQueue = jest.fn(() => mockQueue);
+jest.mock('../../src/config/bull', () => ({ getQueue: (...a) => mockGetQueue(...a) }));
 
 // --- a small in-memory Prisma -------------------------------------------
 const mockDb = { approvals: [], executions: [], automations: [] };
@@ -49,6 +50,7 @@ const mockPrisma = {
       ? mockDb.approvals.find((r) => r.id === where.id)
       : mockDb.approvals.find((r) => r.executionId === where.executionId_nodeId.executionId && r.nodeId === where.executionId_nodeId.nodeId)), select)),
     findMany: jest.fn(async ({ where = {}, select } = {}) => mockDb.approvals.filter((r) => matches(r, where)).map((r) => mockSelect(pick(r), select))),
+    findFirst: jest.fn(async ({ where, select }) => mockSelect(mockDb.approvals.find((r) => matches(r, where)), select) || null),
     create: jest.fn(async ({ data }) => {
       mockSeq += 1;
       const row = { id: `ap${mockSeq}`, status: 'pending', minRole: 'operator', requestedAt: new Date(), decidedAt: null, decidedById: null, note: null, ...data };
@@ -174,12 +176,25 @@ describe('approvals service', () => {
     await expect(approvals.decide('nope', { decision: 'rejected', user: { id: 'u2', role: 'admin' } })).rejects.toMatchObject({ status: 404 });
   });
 
+  test('a run goes on in the queue for AI runs only while it has AI steps left', async () => {
+    const ai = { id: 'ai', type: 'action', data: { actionType: 'ai-analyze', config: {} } };
+    const results = (status) => [{ nodeId: 'ai', status }];
+    for (const [id, status, expected] of [['ap1', 'ok', 'automation'], ['ap2', 'skipped', 'automationAi']]) {
+      mockGetQueue.mockClear();
+      mockDb.approvals = [pending({ id, state: { steps: {}, taken: [], results: results(status), elements: [ai] } })];
+      await approvals.decide(id, { decision: 'approved', user: { id: 'u1', role: 'operator' } });
+      await new Promise((r) => setImmediate(r));
+      expect(mockGetQueue).toHaveBeenCalledWith(expected);
+    }
+  });
+
   test('expire only an undecided approval past its time; the sweep catches lost jobs', async () => {
     mockDb.approvals.push(pending({ expiresAt: new Date(Date.now() + 3600e3) }));
     expect(await approvals.expire('ap1')).toBe(false); // not due yet
     mockDb.approvals[0].expiresAt = new Date(Date.now() - 3600e3);
     expect(await approvals.expireOverdue()).toBe(1);
     expect(mockDb.approvals[0].status).toBe('expired');
+    await new Promise((r) => setImmediate(r));
     expect(mockQueue.add).toHaveBeenCalledWith('resume', { executionId: 'e1' }, expect.any(Object));
     expect(await approvals.expire('ap1')).toBe(false); // already decided
   });

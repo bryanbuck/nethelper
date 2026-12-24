@@ -206,7 +206,7 @@ class AutomationScheduleService {
       });
       return { queued: 0 };
     }
-    const executions = await queueRuns({ automationId: schedule.automationId, devices, trigger: 'schedule' });
+    const executions = await queueRuns({ automationId: schedule.automationId, elements: schedule.automation.elements, devices, trigger: 'schedule' });
     return { queued: executions.length };
   }
 }

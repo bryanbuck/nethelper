@@ -13,7 +13,8 @@ const mockQueue = { add: jest.fn(async () => ({})) };
 const mockAlertService = new EventEmitter();
 const mockBackupEvents = new EventEmitter();
 jest.mock('../../src/config/database', () => ({ getPrisma: () => mockPrisma }));
-jest.mock('../../src/config/bull', () => ({ getQueue: () => mockQueue }));
+const mockGetQueue = jest.fn(() => mockQueue);
+jest.mock('../../src/config/bull', () => ({ getQueue: (...a) => mockGetQueue(...a) }));
 jest.mock('../../src/services/alert.service', () => mockAlertService);
 jest.mock('../../src/services/config-backup.service', () => ({ events: mockBackupEvents }));
 
@@ -48,6 +49,14 @@ test('queues a run per matching automation, with a dedup job id', async () => {
   expect(mockQueue.add).toHaveBeenCalledWith('run',
     { automationId: 'a1', deviceId: 'd1', alertId: 'x1', trigger: 'alert:opened' },
     expect.objectContaining({ jobId: 'alert:a1:x1:opened', attempts: 1 }));
+});
+
+test('a workflow with an AI step runs from the queue for AI runs', async () => {
+  const ai = (enabled) => ({ id: 'n', type: 'action', data: { actionType: 'ai-investigate', enabled, config: {} } });
+  const withStep = (id, step) => { const row = automationRow(id, { event: 'opened' }); row.elements.push(step); return row; };
+  mockRows.push(automationRow('plain', { event: 'opened' }), withStep('ai', ai(true)), withStep('aiOff', ai(false)));
+  await triggers.handle('opened', offline);
+  expect(mockGetQueue.mock.calls.map(([name]) => name)).toEqual(['automation', 'automationAi', 'automation']);
 });
 
 test('listens to the alert service once started, and ignores automation-raised alerts', async () => {

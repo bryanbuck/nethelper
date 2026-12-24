@@ -63,6 +63,8 @@ async function initializeQueues() {
   // Bull starts a job again when the process running it died. An automation's
   // steps can't be repeated safely (runs.js), so its job fails instead.
   queues.automation = createQueue('automation', { maxStalledCount: 0 });
+  // Runs that call a model, apart so they can't hold up the others (runs.js).
+  queues.automationAi = createQueue('automation-ai', { maxStalledCount: 0 });
   queues.deviceSync = createQueue('device-sync');
   queues.notification = createQueue('notification');
   queues.cleanup = createQueue('cleanup');
@@ -76,6 +78,7 @@ async function initializeQueues() {
 
   // Import and initialize job processors
   require('../jobs/automation.job')(queues.automation);
+  require('../jobs/automation.job').processRuns(queues.automationAi);
   require('../jobs/device-sync.job')(queues.deviceSync);
   require('../jobs/ping-monitor.job')(queues.pingMonitor);
   require('../jobs/discovery.job')(queues.discovery);

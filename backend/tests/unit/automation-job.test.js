@@ -51,7 +51,7 @@ beforeEach(() => {
 const flush = () => new Promise((resolve) => { setImmediate(resolve); });
 
 test('a stalled job marks its run failed and tells open pages', async () => {
-  mockExecutions.push({ id: 'e1', status: 'running' });
+  mockExecutions.push({ id: 'e1', status: 'running', automationId: 'a1' });
   queue.emit('failed', { name: 'run', data: { automationId: 'a1', executionId: 'e1', trigger: 'schedule' } }, stalled);
   await flush();
   expect(mockExecutions[0]).toMatchObject({ status: 'failed', error: INTERRUPTED, completedAt: expect.any(Date) });
@@ -94,7 +94,21 @@ test('an alert-triggered run writes its id on the job, so an interrupted one can
   expect(mockExecutions[0].status).toBe('completed');
 });
 
-test('only the automation queue refuses to repeat a stalled job', async () => {
+test('a resumed run cut off by a crash is marked failed too, in the queue for AI runs as well', async () => {
+  mockExecutions.push({ id: 'e1', status: 'running', automationId: 'a1', deviceId: 'd1', trigger: 'schedule' }, { id: 'e2', status: 'waiting' });
+  const ai = new EventEmitter();
+  ai.process = jest.fn();
+  automationJob.processRuns(ai);
+  expect(ai.process.mock.calls.map(([name, n]) => [name, n])).toEqual([['run', 2], ['resume', 2]]);
+  ai.emit('failed', { name: 'resume', data: { executionId: 'e1' } }, stalled);
+  ai.emit('failed', { name: 'resume', data: { executionId: 'e2' } }, stalled); // not claimed yet: the approvals sweep resumes it
+  await flush();
+  expect(mockExecutions.map((e) => e.status)).toEqual(['failed', 'waiting']);
+  expect(mockEmit).toHaveBeenCalledTimes(1);
+  expect(mockEmit).toHaveBeenCalledWith('automation:completed', expect.objectContaining({ executionId: 'e1', automationId: 'a1', deviceId: 'd1', status: 'failed' }));
+});
+
+test('only the automation queues refuse to repeat a stalled job', async () => {
   const made = {};
   jest.resetModules();
   jest.doMock('bull', () => function Queue(name, options) {
@@ -102,9 +116,10 @@ test('only the automation queue refuses to repeat a stalled job', async () => {
     return { on: jest.fn(), name };
   });
   for (const file of ['automation', 'device-sync', 'ping-monitor', 'discovery', 'config-backup', 'topology', 'port-clients', 'notification', 'app-backup', 'checks']) {
-    jest.doMock(`../../src/jobs/${file}.job`, () => jest.fn());
+    jest.doMock(`../../src/jobs/${file}.job`, () => Object.assign(jest.fn(), { processRuns: jest.fn() }));
   }
   await require('../../src/config/bull').initializeQueues();
   expect(made.automation.settings).toEqual({ maxStalledCount: 0 });
-  expect(Object.keys(made).filter((name) => made[name].settings)).toEqual(['automation']);
+  expect(made['automation-ai'].settings).toEqual({ maxStalledCount: 0 });
+  expect(Object.keys(made).filter((name) => made[name].settings)).toEqual(['automation', 'automation-ai']);
 });

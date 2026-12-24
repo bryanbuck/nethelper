@@ -25,12 +25,15 @@ const { getPrisma } = require('../../config/database');
 const audit = require('../audit.service');
 const logger = require('../../utils/logger');
 const { ROLE_RANK } = require('../../constants/ai');
+const { queueFor } = require('./runs');
 const { mayReadConfig, readConfig, HIDDEN_QUESTION } = require('./run-privacy');
 
 const RESUME_JOB_OPTIONS = { attempts: 1, removeOnComplete: 100, removeOnFail: 100 };
 const SWEEP_MS = 5 * 60 * 1000;
 const INTERRUPTED = 'Interrupted: NetHelper stopped while this run was being paused for approval';
 const DECIDED = ['approved', 'rejected', 'expired'];
+// Steps a resumed run doesn't look at again (as engine.js).
+const FINISHED = new Set(['ok', 'failed', 'held', 'disabled']);
 
 const PUBLIC_SELECT = {
   id: true,
@@ -62,7 +65,7 @@ function emit(event, payload) {
   }
 }
 
-const queue = () => require('../../config/bull').getQueue('automation');
+const queue = (name = 'automation') => require('../../config/bull').getQueue(name);
 
 /** Where the run is shown in NetHelper, or '' when the app URL isn't known. */
 function runLink(executionId) {
@@ -75,13 +78,21 @@ function runLink(executionId) {
  * Queue a job without holding up the caller: what it does is already saved,
  * and with Redis down add() can fail or not return. sweep() makes up for it.
  */
-function enqueue(name, data, options) {
+function enqueue(name, data, options, queueName = async () => 'automation') {
   Promise.resolve()
-    .then(() => queue().add(name, data, options))
+    .then(queueName)
+    .then((on) => queue(on).add(name, data, options))
     .catch((error) => logger.warn('Approval job not queued; the next sweep picks it up', { job: name, ...data, error: error.message }));
 }
 
-const queueResume = (executionId) => enqueue('resume', { executionId }, RESUME_JOB_OPTIONS);
+/** The queue a paused run goes on in: the AI one only while it has AI steps left. */
+async function resumeQueue(executionId) {
+  const row = await getPrisma().automationApproval.findFirst({ where: { executionId }, select: { state: true } });
+  const finished = (row?.state?.results || []).filter((r) => FINISHED.has(r.status)).map((r) => r.nodeId);
+  return queueFor(row?.state?.elements, new Set(finished));
+}
+
+const queueResume = (executionId) => enqueue('resume', { executionId }, RESUME_JOB_OPTIONS, () => resumeQueue(executionId));
 
 /** Tell the step's channel, best effort: a failed notice never fails the run. */
 async function notify(row, request, automation, device) {

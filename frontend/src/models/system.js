@@ -68,6 +68,7 @@ export function share(used, total) {
 
 export const QUEUE_LABELS = {
   automation: 'Automations',
+  'automation-ai': 'Automations with AI steps',
   'device-sync': 'Cloud sync',
   notification: 'Notifications',
   cleanup: 'Cleanup',

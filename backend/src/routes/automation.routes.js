@@ -378,7 +378,7 @@ router.post('/:id/execute', authorize('admin', 'operator'), async (req, res) => 
       });
     }
 
-    const executions = await queueRuns({ automationId: id, devices, trigger: 'manual', userId: req.user.id });
+    const executions = await queueRuns({ automationId: id, elements: automation.elements, devices, trigger: 'manual', userId: req.user.id });
 
     logger.info('Automation execution queued', {
       automationId: id,

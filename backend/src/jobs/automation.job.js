@@ -1,6 +1,7 @@
 /**
  * Runs one automation for one device (or none) through the graph engine
- * (services/automation/engine.js).
+ * (services/automation/engine.js), from two queues: `automation`, and
+ * `automation-ai` for runs that call a model (services/automation/runs.js).
  *
  * Job 'run': { automationId, executionId?, deviceId?, alertId?, configChange?, trigger }.
  * Run Now and schedules create the Execution row up front (executionId);
@@ -43,7 +44,7 @@ function emit(event, payload) {
  * never repeats one), and its row would otherwise read as running until
  * housekeeping. No-op for a row that finished or was cancelled.
  */
-async function interrupted({ automationId, executionId, deviceId = null, trigger }) {
+async function interrupted({ executionId }) {
   if (!executionId || active.has(executionId)) return;
   const prisma = getPrisma();
   const completedAt = new Date();
@@ -52,7 +53,11 @@ async function interrupted({ automationId, executionId, deviceId = null, trigger
     data: { status: 'failed', error: INTERRUPTED, completedAt },
   });
   if (!count) return;
-  const automation = await prisma.automation.findUnique({ where: { id: automationId }, select: { id: true, name: true } });
+  // A 'resume' job names only the run.
+  const { automationId, deviceId = null, trigger } = await prisma.execution.findUnique({
+    where: { id: executionId }, select: { automationId: true, deviceId: true, trigger: true },
+  }) || {};
+  const automation = automationId ? await prisma.automation.findUnique({ where: { id: automationId }, select: { id: true, name: true } }) : null;
   emit('automation:completed', {
     executionId, automationId, automation, deviceId, status: 'failed', output: null, error: INTERRUPTED, duration: null, trigger,
   });
@@ -82,7 +87,7 @@ async function runAutomation({ automationId, executionId, deviceId, alertId, con
     if (!pending || pending.status === 'cancelled') return { executionId, status: 'cancelled' };
     if (pending.status === 'running') {
       // Started before, by a process that died: its steps may have run already.
-      await interrupted({ automationId, executionId, deviceId, trigger });
+      await interrupted({ executionId });
       return { executionId, status: 'failed' };
     }
   }
@@ -216,17 +221,27 @@ async function resumeAutomation({ executionId }) {
   });
 }
 
-module.exports = (queue) => {
+/**
+ * Process runs from `queue`. Bull adds up the numbers and any of the workers
+ * takes any job, so this makes 4 for the queue, for started and resumed runs
+ * alike.
+ */
+function processRuns(queue) {
   queue.process('run', 2, (job) => runAutomation(job.data, (executionId) => job.update({ ...job.data, executionId })));
   queue.on('failed', (job) => {
-    if (job?.name !== 'run') return;
+    if (!['run', 'resume'].includes(job?.name)) return;
     interrupted(job.data).catch((err) => logger.warn(`Interrupted run ${job.data.executionId} not marked: ${err.message}`));
   });
   queue.process('resume', 2, (job) => resumeAutomation(job.data));
+}
+
+module.exports = (queue) => {
+  processRuns(queue);
   queue.process('approval-expire', (job) => approvals.expire(job.data.approvalId));
   // Ticks are timed so a schedule that stops firing raises job.stalled.
   queue.process('scheduled', (job) => runStats.track(scheduleService.runStatsJob(job.data.scheduleId), {}, () => scheduleService.fire(job.data.scheduleId)));
 };
+module.exports.processRuns = processRuns;
 module.exports.runAutomation = runAutomation;
 module.exports.interrupted = interrupted;
 module.exports.resumeAutomation = resumeAutomation;

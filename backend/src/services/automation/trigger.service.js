@@ -17,7 +17,7 @@ const alertService = require('../alert.service');
 const logger = require('../../utils/logger');
 const { parseGraph, subtypeOf, isEnabled } = require('./graph');
 const { alertTriggerMatches, configChangeTriggerMatches, deviceInGroup } = require('./nodes');
-const { RUN_JOB_OPTIONS } = require('./runs');
+const { RUN_JOB_OPTIONS, queueFor } = require('./runs');
 
 const EVENT_TRIGGERS = ['alert', 'config-change'];
 
@@ -48,7 +48,7 @@ class AutomationTriggerService {
     this.cache = null;
   }
 
-  /** Active, enabled automations with an enabled event trigger of this type: [{ id, config }]. */
+  /** Active, enabled automations with an enabled event trigger of this type: [{ id, config, queueName }]. */
   async automationsFor(type) {
     if (!this.cache) {
       const rows = await getPrisma().automation.findMany({
@@ -58,23 +58,24 @@ class AutomationTriggerService {
       this.cache = rows.flatMap((row) => {
         const { trigger } = parseGraph(row.elements);
         if (!trigger || !isEnabled(trigger) || !EVENT_TRIGGERS.includes(subtypeOf(trigger))) return [];
-        return [{ id: row.id, type: subtypeOf(trigger), config: trigger.data.config || {} }];
+        return [{ id: row.id, type: subtypeOf(trigger), config: trigger.data.config || {}, queueName: queueFor(row.elements) }];
       });
     }
     return this.cache.filter((a) => a.type === type);
   }
 
-  async queue(automationId, data, jobId) {
+  async queue({ id: automationId, queueName }, data, jobId) {
     const { getQueue } = require('../../config/bull');
-    await getQueue('automation').add('run', { automationId, ...data }, { ...RUN_JOB_OPTIONS, jobId });
+    await getQueue(queueName).add('run', { automationId, ...data }, { ...RUN_JOB_OPTIONS, jobId });
   }
 
   async handle(event, alert) {
     try {
-      for (const { id, config } of await this.automationsFor('alert')) {
+      for (const automation of await this.automationsFor('alert')) {
+        const { id, config } = automation;
         if (!alertTriggerMatches(config, event, alert)) continue;
         if (config.deviceGroupId && !(await deviceInGroup(alert.deviceId, config.deviceGroupId))) continue;
-        await this.queue(id, {
+        await this.queue(automation, {
           deviceId: alert.deviceId || null,
           alertId: alert.id,
           trigger: `alert:${event}`,
@@ -88,10 +89,11 @@ class AutomationTriggerService {
 
   async handleConfigChange({ device, backupId, previousBackupId, changedKinds }) {
     try {
-      for (const { id, config } of await this.automationsFor('config-change')) {
+      for (const automation of await this.automationsFor('config-change')) {
+        const { id, config } = automation;
         if (!configChangeTriggerMatches(config, { changedKinds })) continue;
         if (config.deviceGroupId && !(await deviceInGroup(device.id, config.deviceGroupId))) continue;
-        await this.queue(id, {
+        await this.queue(automation, {
           deviceId: device.id,
           configChange: { backupId, previousBackupId, changedKinds },
           trigger: 'config-change',

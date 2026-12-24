@@ -136,6 +136,8 @@ Every model call passes, in order (an AI Investigate step checks again before ea
 4. calls per hour,
 5. AI steps at once (the rest wait their turn; an investigation holds its place until it finishes). The switch and the budgets are checked again when a waiting step's turn comes.
 
+Runs with an AI step have a queue of their own, four at a time, so a long investigation or a run over many devices never holds up your other automations. After an approval, a run with no AI step left goes on in the ordinary queue.
+
 For the Ask panel, the budgets and calls per hour end earlier, at the part not kept for automations. So a busy day of questions can't stop the automations, while automations may use everything. Days are UTC. The daily limits count started steps and questions, failed ones too.
 
 Turning AI off also stops what is running or waiting: the step or question fails with the reason.
