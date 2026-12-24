@@ -1,7 +1,7 @@
 {
   "name": "nethelper-frontend",
   "private": true,
-  "version": "0.9.3-beta.3",
+  "version": "0.9.3-beta.4",
   "type": "module",
   "scripts": {
     "dev": "vite --host",
@@ -21,7 +21,7 @@
     "@vue-flow/minimap": "^1.5.4",
     "axios": "^1.22.0",
     "chart.js": "^4.6.3",
-    "cron-parser": "^5.10.7",
+    "cron-parser": "^5.11.0",
     "dagre": "^0.8.5",
     "date-fns": "^4.4.0",
     "lodash-es": "^4.17.21",
@@ -29,14 +29,14 @@
     "socket.io-client": "^4.8.4",
     "three": "^0.187.0",
     "vee-validate": "^4.15.1",
-    "vue": "^3.5.47",
+    "vue": "^3.5.48",
     "vue-chartjs": "^5.3.7",
-    "vue-router": "^5.7.1",
+    "vue-router": "^5.7.6",
     "vuetify": "^3.13.7",
     "yup": "^1.7.1"
   },
   "devDependencies": {
-    "@vitejs/plugin-vue": "^6.1.1",
+    "@vitejs/plugin-vue": "^6.1.2",
     "@vue/eslint-config-standard": "^9.0.1",
     "@vue/test-utils": "^2.6.0",
     "eslint": "^9.39.5",
