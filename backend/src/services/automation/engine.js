@@ -229,6 +229,12 @@ async function run(automation, context = {}, { resume, decisions = {} } = {}) {
         waiting.push({ nodeId: node.id, label: base.label, ...error.request, message });
         continue;
       }
+      // Cancelling a run aborts an AI step's call: cut off, not failed.
+      cancelled = Boolean(await ctx.shouldStop?.().catch(() => false));
+      if (cancelled) {
+        results.push({ ...base, status: 'cancelled', reason: error.message });
+        continue;
+      }
       results.push({ ...base, status: 'failed', error: error.message });
       if (config.continueOnError) out.forEach((e) => taken.add(e));
     }

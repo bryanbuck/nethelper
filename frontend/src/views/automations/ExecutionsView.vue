@@ -190,7 +190,7 @@
                   rows="1"
                   auto-grow
                   counter="1000"
-                  hide-details="auto"
+                  persistent-counter
                   class="mb-2"
                 />
                 <div class="d-flex flex-wrap ga-2">

@@ -3,7 +3,7 @@
     v-model="store.open"
     location="right"
     temporary
-    :width="xs ? undefined : 440"
+    :width="Math.min(440, width)"
     class="ask-panel"
   >
     <div class="d-flex flex-column fill-height">
@@ -123,7 +123,7 @@ const store = useAskStore()
 const devicesStore = useDevicesStore()
 const notifications = useNotificationsStore()
 const route = useRoute()
-const { xs } = useDisplay()
+const { width } = useDisplay()
 
 const question = ref('')
 const sending = ref(false)

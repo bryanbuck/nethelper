@@ -144,6 +144,23 @@ test('templates fill known fields and blank unknown ones', () => {
   })).toBe('sw1 / critical / Escalate / ');
 });
 
+test('a step cut off by cancelling the run is cancelled, not failed', async () => {
+  const elements = [
+    node('t', 'trigger', 'manual'),
+    node('a', 'action', 'raise-alert', { key: 'a', title: 't', continueOnError: true }),
+    node('b', 'action', 'raise-alert', { key: 'b', title: 't' }),
+    edge('t', 'a'), edge('a', 'b'),
+  ];
+  mockAlertService.raise.mockRejectedValueOnce(new Error('aborted')).mockRejectedValueOnce(new Error('broken'));
+  const shouldStop = jest.fn().mockResolvedValueOnce(false).mockResolvedValue(true);
+  const cut = await run(automation(elements), { shouldStop });
+  expect(cut.status).toBe('cancelled');
+  expect(cut.results.map((r) => r.status)).toEqual(['ok', 'cancelled', 'skipped']);
+  // Not cancelled, or not known: a failure stays one.
+  const failed = await run(automation(elements), { shouldStop: jest.fn().mockResolvedValueOnce(false).mockRejectedValueOnce(new Error('db')).mockResolvedValue(false) });
+  expect(failed.results[1]).toMatchObject({ status: 'failed', error: 'broken' });
+});
+
 test('a cancelled run stops before its next step', async () => {
   const elements = [
     node('t', 'trigger', 'manual'),

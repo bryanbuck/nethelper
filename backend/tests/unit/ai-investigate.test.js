@@ -476,8 +476,9 @@ describe('engine: AI Investigate', () => {
       await jest.advanceTimersByTimeAsync(0);
       expect(mockBetaCreate).toHaveBeenCalledTimes(1);
       await jest.advanceTimersByTimeAsync(5000);
-      const { results } = await pending;
-      expect(results.find((r) => r.nodeId === 'ai').error).toBe('The run was cancelled');
+      const { status, results } = await pending;
+      expect(status).toBe('cancelled');
+      expect(results.find((r) => r.nodeId === 'ai')).toMatchObject({ status: 'cancelled', reason: 'The run was cancelled' });
       expect(mockPrisma.aiUsage.upsert).toHaveBeenCalledTimes(2); // the started step, and the aborted call as a failure
     });
 
