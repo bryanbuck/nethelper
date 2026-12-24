@@ -3,7 +3,7 @@ const { VENDORS, PLATFORMS } = require('../constants/vendors');
 const { LIST_FILTER_KEYS } = require('../constants/device-view');
 const { filterValues, invalidValues } = require('../utils/device-filters');
 const { ALERT_RULES, SEVERITIES, MAX_SETTLE_SECONDS } = require('../constants/alert-rules');
-const { ACTIVITY_CATEGORIES } = require('../constants/activity');
+const { ACTIVITY_CATEGORIES, parseActivityId } = require('../constants/activity');
 const { CHECK_STATUSES, CHECK_TYPE_IDS } = require('../constants/checks');
 const { CLOUD_KINDS } = require('../services/topology/beyond');
 
@@ -582,6 +582,10 @@ const validateAlerts = {
 };
 
 const validateActivity = {
+  id: [
+    param('id').custom((value) => Boolean(parseActivityId(value))).withMessage('Invalid activity id'),
+    handleValidationErrors,
+  ],
   list: [
     query('categories').optional().custom((value) => String(value).split(',').every((c) => ACTIVITY_CATEGORIES.includes(c.trim())))
       .withMessage(`categories must be one or more of ${ACTIVITY_CATEGORIES.join(', ')}`),

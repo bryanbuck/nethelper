@@ -168,7 +168,10 @@ Not started. **Target 1.0.0 or later**; start when a concrete fleet-size need ap
 ✅ In `v0.9.0-beta.3`. ⏳ Persisted history (beyond an hour, across restarts); per-route latency; aggregation across instances (item 12).
 
 ### 14. Activity feed
-✅ In `v0.9.0-beta.4`. ⏳ Device-group and free-text filters; sync results and discovery imports as items; folding across page boundaries; per-port noise rules once ports carry a role.
+✅ In `v0.9.0-beta.4`. ✅ The detail panel (built 2026-12-24, architecture doc §8n): what an event or alert means, what to check, next steps and related data; also on the Alerts page and the dashboard.
+- ⏳ New cloud alarm types: `node scripts/event-guide-gaps.js` (from `backend/`) lists the ones this installation has seen that have no guide of their own; add them to `constants/event-guides.js`.
+- For future consideration: the user's own notes per alarm type ("here this is always the basement printer"), shown in the panel (asked for later, 2026-12-23).
+- ⏳ Device-group and free-text filters; sync results and discovery imports as items; folding across page boundaries; per-port noise rules once ports carry a role.
 
 ### 15. Saved filters and the remembered view
 ✅ In `v0.9.0-beta.8`. ⏳ Filters shared with the team; a default saved filter per user; saved views on other tables (backups, alerts, activity) and the Watched list.

@@ -63,7 +63,8 @@ What Aruba Central (New Central) and Juniper Mist actually returned, where it di
 ### Alarms (2026-10-22)
 
 - `alarms/search?duration=30d` returned nothing: the org's alarm template had `rules: {}`, so Mist generates nothing until rules are enabled.
-- `/const/alarm_defs` (248 types): only the marvis group's examples carry `status`, and marvis needs a VNA licence. The 157 infrastructure types are point events in pairs (`switch_down`/`switch_reconnected`, `*_down`/`*_up`), most of the clear types off by default.
+- `/const/alarm_defs` (248 types): only the marvis group's examples carry `status`, and marvis needs a VNA licence. The 157 infrastructure types are point events in pairs (`switch_down`/`switch_reconnected`, `*_down`/`*_up`), most of the clear types off by default. 252 types on 2026-12-23 (160 infrastructure, 36 marvis, 36 security, 20 certificate expiry): each has a name, group and severity, and no cause or fix. Neither the Central nor the Meraki API offers one either, which is why NetHelper keeps its own guides.
+- Live Marvis alarms (2026-12-23, 57 read) differ from the `alarm_defs` examples: no `suggestion` and no `details`. The subject is in `impacted_entities[]` (`entity_type`, `entity_mac`, `entity_name`, `port_id`, `missing_vlan_id`, `connected_switch_mac`, `connected_switch_name`), with `entity_macs`, `missing_vlan_ids` and `site_id` beside it. For an offline AP, `port_ids` is the port of the **switch it hangs off**, not of the AP.
 
 ### Spanning tree (2026-12-10)
 

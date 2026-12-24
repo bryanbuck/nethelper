@@ -5,7 +5,7 @@
         <div class="page-heading">
           <h1 class="page-title">Activity</h1>
           <p class="page-subtitle">
-            What happened to your devices lately, newest first. Repeated changes are folded together.
+            What happened to your devices lately, newest first. Click a row for details and next steps.
           </p>
         </div>
         <v-btn variant="text" prepend-icon="mdi-refresh" :loading="loading" @click="load">Refresh</v-btn>
@@ -81,7 +81,7 @@
           <template v-for="group in groups" :key="group.label">
             <v-list-subheader class="day-heading">{{ group.label }}</v-list-subheader>
             <template v-for="(item, index) in group.items" :key="item.id">
-              <ActivityItem :item="item" />
+              <ActivityItem :item="item" :active="item.id === openId" @open="open" />
               <v-divider v-if="index < group.items.length - 1" inset />
             </template>
           </template>
@@ -94,6 +94,14 @@
         </v-card-actions>
       </v-card>
     </v-container>
+
+    <EventDetailDrawer
+      :item-id="openId"
+      :ids="itemIds"
+      @open="open"
+      @step="(id) => open(id, { replace: true })"
+      @close="close"
+    />
   </div>
 </template>
 
@@ -106,6 +114,8 @@ import { ACTIVITY_CATEGORIES, DEFAULT_ACTIVITY_CATEGORIES, dayLabel } from '@/mo
 import { vendorOptions } from '@/models/vendors'
 import { WATCHED_CATEGORIES, categoryOptions } from '@/models/watched-devices'
 import ActivityItem from '@/components/activity/ActivityItem.vue'
+import EventDetailDrawer from '@/components/activity/EventDetailDrawer.vue'
+import { useEventDetail } from '@/composables/useEventDetail'
 
 const route = useRoute()
 const router = useRouter()
@@ -130,6 +140,10 @@ watch(categories, (value) => {
 }, { deep: true })
 
 const { items, nextBefore, loading, loadingMore, error, load, loadMore } = useActivityFeed({ categories, deviceId, vendor, watchedCategory })
+
+// The detail panel (?item=)
+const { openId, open, close } = useEventDetail()
+const itemIds = computed(() => items.value.map((i) => i.id))
 
 // Filters live in the URL, so a filtered feed can be linked and survives a reload.
 watch([categories, deviceId, vendor, watchedCategory], () => {

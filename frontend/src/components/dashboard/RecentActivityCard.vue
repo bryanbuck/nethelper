@@ -22,19 +22,29 @@
       </div>
       <v-list v-else lines="two" class="py-0">
         <template v-for="(item, index) in items" :key="item.id">
-          <ActivityItem :item="item" dense show-relative :now="now" />
+          <ActivityItem :item="item" dense show-relative :now="now" :active="item.id === openId" @open="open" />
           <v-divider v-if="index < items.length - 1" inset />
         </template>
       </v-list>
     </v-card-text>
+    <EventDetailDrawer
+      :beside-from="0"
+      :item-id="openId"
+      :ids="itemIds"
+      @open="open"
+      @step="(id) => open(id, { replace: true })"
+      @close="close"
+    />
   </v-card>
 </template>
 
 <script setup>
-import { ref, onMounted, onBeforeUnmount } from 'vue'
+import { ref, computed, onMounted, onBeforeUnmount } from 'vue'
 import { useActivityFeed } from '@/composables/useActivityFeed'
 import { DEFAULT_ACTIVITY_CATEGORIES } from '@/models/activity'
 import ActivityItem from '@/components/activity/ActivityItem.vue'
+import EventDetailDrawer from '@/components/activity/EventDetailDrawer.vue'
+import { useEventDetail } from '@/composables/useEventDetail'
 
 const props = defineProps({
   maxItems: { type: Number, default: 8 },
@@ -44,6 +54,9 @@ const { items, loading, error } = useActivityFeed({
   categories: ref([...DEFAULT_ACTIVITY_CATEGORIES]),
   limit: props.maxItems,
 })
+
+const { openId, open, close } = useEventDetail()
+const itemIds = computed(() => items.value.map((i) => i.id))
 
 // Relative times tick while the card is mounted.
 const now = ref(Date.now())

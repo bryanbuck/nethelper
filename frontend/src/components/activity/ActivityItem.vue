@@ -1,10 +1,11 @@
 <template>
-  <!-- Navigates on click rather than :to, so the device-name link isn't nested in another <a>. -->
+  <!-- Opens the detail panel; the device name still links to the device. -->
   <v-list-item
-    :link="!!info.link"
+    link
+    :active="active"
     class="activity-item"
     :class="{ 'activity-item--dense': dense }"
-    @click="info.link && router.push(info.link)"
+    @click="emit('open', item.id)"
   >
     <template #prepend>
       <v-avatar :color="info.color" variant="tonal" :size="dense ? 28 : 36">
@@ -18,6 +19,7 @@
         :to="`/devices/${item.device.id}`"
         class="activity-device"
         @click.stop
+        @keydown.enter.stop
       >
         {{ item.device.name }}
       </router-link>
@@ -39,7 +41,6 @@
 
 <script setup>
 import { computed } from 'vue'
-import { useRouter } from 'vue-router'
 import { activityInfo, timeAgo } from '@/models/activity'
 
 const props = defineProps({
@@ -48,9 +49,11 @@ const props = defineProps({
   // Relative time ("5 min ago") instead of the clock time under a day heading
   showRelative: { type: Boolean, default: false },
   now: { type: Number, default: () => Date.now() },
+  // The item the detail panel shows
+  active: { type: Boolean, default: false },
 })
+const emit = defineEmits(['open'])
 
-const router = useRouter()
 const info = computed(() => activityInfo(props.item))
 const clockTime = (value) => new Date(value).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
 </script>
@@ -66,11 +69,8 @@ const clockTime = (value) => new Date(value).toLocaleTimeString([], { hour: '2-d
 .activity-device {
   font-weight: 500;
   color: rgb(var(--v-theme-primary-text));
-  text-decoration: none;
-}
-
-.activity-device:hover {
   text-decoration: underline;
+  text-underline-offset: 2px;
 }
 
 .activity-site {

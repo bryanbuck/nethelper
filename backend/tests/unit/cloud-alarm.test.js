@@ -128,6 +128,22 @@ describe('pollProvider', () => {
 });
 
 describe('pollAll', () => {
+  test('a stored alarm gains the device, site and details it was stored without, once', async () => {
+    const seen = alarm('m1', {
+      type: 'ap_offline', macs: ['aa:bb:cc:00:00:01'], siteName: 'Branch', summary: 'VLAN 10 is missing', data: { siteId: 's1', connectedTo: { port: 'ge-0/0/4' } },
+    });
+    const stored = { ...seen, id: 'r1', integrationId: 'int-c', deviceId: null, siteName: null, summary: null, data: { siteId: 's1', ports: ['ge-0/0/4'] } };
+    mockPrisma.cloudAlarm.findMany.mockResolvedValue([stored]);
+    await service.pollProvider(provider({ alarms: [seen], activeIds: null }), NOW);
+    expect(mockPrisma.cloudAlarm.update).toHaveBeenCalledWith({
+      where: { id: 'r1' }, data: { deviceId: 'd-a', siteName: 'Branch', summary: 'VLAN 10 is missing', data: seen.data },
+    });
+    mockPrisma.cloudAlarm.update.mockClear();
+    mockPrisma.cloudAlarm.findMany.mockResolvedValue([{ ...stored, deviceId: 'd-a', siteName: 'Branch', summary: 'VLAN 10 is missing', data: seen.data }]);
+    await service.pollProvider(provider({ alarms: [seen], activeIds: null }), NOW);
+    expect(mockPrisma.cloudAlarm.update).not.toHaveBeenCalled();
+  });
+
   test('a failed read changes nothing and the other integrations still poll', async () => {
     const bad = provider(new Error('502 Bad Gateway'), 'int-bad');
     const good = provider({ alarms: [], activeIds: [] }, 'int-good');

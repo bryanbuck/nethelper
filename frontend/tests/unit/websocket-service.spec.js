@@ -133,7 +133,7 @@ describe('websocket service', () => {
     service.handleNewAlert({ alert: { id: 'a1', severity: 'critical', title: 'Switch down', message: 'core-1' } })
     expect(log.popup.title).toBe('Switch down')
     expect(log.current.title).toBe('Switch down')
-    expect(log.entries[0].actions).toEqual([{ label: 'View', to: '/alerts' }])
+    expect(log.entries[0].actions).toEqual([{ label: 'View', to: '/alerts?item=alert:a1' }])
 
     service.handleAlertUpdated({ alerts: [{ id: 'a1', status: 'open', occurrences: 2 }] }) // a bump
     expect(log.entries).toHaveLength(1)
@@ -149,7 +149,7 @@ describe('websocket service', () => {
     log.clearHistory()
     service.handleNewAlert({ alert: { id: 'a2', severity: 'warning', title: 'sw-1 is offline in the cloud', message: '' } })
     expect(log.current.title).toBe('sw-1 is offline in the cloud')
-    expect(log.current.actions).toEqual([{ label: 'View', to: '/alerts' }])
+    expect(log.current.actions).toEqual([{ label: 'View', to: '/alerts?item=alert:a2' }])
     expect(log.popup).toBeNull()
     service.handleNewAlert({ alert: { id: 'a3', severity: 'info', title: 'Note', message: '' } })
     expect(log.entries).toHaveLength(0)

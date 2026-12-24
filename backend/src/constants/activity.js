@@ -9,4 +9,15 @@
 const ACTIVITY_CATEGORIES = ['status', 'restart', 'config', 'alert', 'cloud-alarm', 'watched', 'check', 'port'];
 const DEFAULT_ACTIVITY_CATEGORIES = ['status', 'restart', 'config', 'alert', 'cloud-alarm'];
 
-module.exports = { ACTIVITY_CATEGORIES, DEFAULT_ACTIVITY_CATEGORIES };
+// A feed item's id: `event:<uuid>`, `backup:<uuid>`, `check:<uuid>`,
+// `alert:<uuid>[:opened|resolved]`, `cloud-alarm:<uuid>[:raised|cleared]`.
+const UUID = '[0-9a-fA-F]{8}(?:-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}';
+const ID = new RegExp(`^(?:(event|backup|check):(${UUID})|(alert):(${UUID})(?::(opened|resolved))?|(cloud-alarm):(${UUID})(?::(raised|cleared))?)$`);
+
+/** { kind, id, phase } of a feed item's id, or null when it isn't one. */
+function parseActivityId(value) {
+  const m = ID.exec(String(value || ''));
+  return m && { kind: m[1] || m[3] || m[6], id: m[2] || m[4] || m[7], phase: m[5] || m[8] || null };
+}
+
+module.exports = { ACTIVITY_CATEGORIES, DEFAULT_ACTIVITY_CATEGORIES, parseActivityId };

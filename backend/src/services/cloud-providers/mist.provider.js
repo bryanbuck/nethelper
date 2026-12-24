@@ -73,6 +73,27 @@ const ALARM_SKIP_TYPES = new Set([
 const ALARM_SEVERITY = { critical: 'critical', major: 'critical', warn: 'warning', warning: 'warning', minor: 'warning' };
 // GET /api/v1/const/alarm_defs per API host: display names, read once per process.
 const alarmDefsCache = new Map();
+// Site names for alarms, per org: { at, names }. Alarms carry only a site id,
+// and the poll runs every few minutes.
+const alarmSitesCache = new Map();
+const ALARM_SITES_TTL_MS = 60 * 60 * 1000;
+// Marvis alarms name their subject in impacted_entities, not in switches/aps/
+// gateways: these entity types are (or sit on) a device of the inventory.
+const DEVICE_ENTITIES = new Set(['ap', 'switch', 'gateway', 'switch_interface', 'gateway_interface']);
+
+/** What a Marvis alarm says about its subject, in words; null when it says nothing more. */
+function marvisSummary(a) {
+  const entities = Array.isArray(a.impacted_entities) ? a.impacted_entities : [];
+  const missing = entities.filter((e) => e?.missing_vlan_id);
+  if (missing.length) {
+    return missing.map((e) => `VLAN ${e.missing_vlan_id} is missing${e.port_id ? ` on port ${e.port_id}` : ''}`).join('; ');
+  }
+  // Mist-side subjects without a device: "impacted VLANs: 10", "dhcp_server: 10.0.0.5".
+  const others = entities
+    .filter((e) => e?.entity_type && !DEVICE_ENTITIES.has(e.entity_type) && !e.entity_mac)
+    .map((e) => [humanizeType(e.entity_type), e.entity_id || e.entity_ip || e.entity_name].filter(Boolean).join(': '));
+  return others.join('; ') || null;
+}
 const humanizeType = (type) => type.replace(/_/g, ' ').replace(/^./, (c) => c.toUpperCase());
 
 const fromEpoch = (seconds) => (seconds ? new Date(seconds * 1000) : null);
@@ -486,13 +507,30 @@ class MistProvider extends BaseCloudProvider {
         context: 'alarms',
       }),
     ]);
-    const alarms = rows
-      .filter((a) => ALARM_GROUPS.includes(a.group) && !ALARM_SKIP_TYPES.has(a.type))
-      .map((a) => this.normalizeAlarm(a, names));
-    return { alarms, activeIds: null };
+    const kept = rows.filter((a) => ALARM_GROUPS.includes(a.group) && !ALARM_SKIP_TYPES.has(a.type));
+    const sites = kept.some((a) => a.site_id) ? await this.alarmSiteNames() : new Map();
+    return { alarms: kept.map((a) => this.normalizeAlarm(a, names, sites)), activeIds: null };
   }
 
-  normalizeAlarm(a, names = new Map()) {
+  /** site id -> name, read at most hourly; a failed read leaves alarms without a site name. */
+  async alarmSiteNames() {
+    const cached = alarmSitesCache.get(this.orgId);
+    if (cached && Date.now() - cached.at < ALARM_SITES_TTL_MS) return cached.names;
+    try {
+      const names = new Map((await this.listSites()).map((site) => [site.id, site.name]));
+      alarmSitesCache.set(this.orgId, { at: Date.now(), names });
+      return names;
+    } catch (error) {
+      logger.debug(`Mist site names unavailable for alarms: ${error.message}`);
+      return cached?.names || new Map();
+    }
+  }
+
+  normalizeAlarm(a, names = new Map(), sites = new Map()) {
+    const entities = (Array.isArray(a.impacted_entities) ? a.impacted_entities : []).filter((e) => DEVICE_ENTITIES.has(e?.entity_type));
+    // An offline AP's port_ids is the port of the switch it hung off, not its own.
+    const hungOff = entities.length === 1 && entities[0].connected_switch_mac ? entities[0] : null;
+    const vlans = (a.missing_vlan_ids || []).map(String);
     const stateful = a.status === 'open' || a.status === 'resolved';
     const reasons = Array.isArray(a.reasons) ? a.reasons.filter(Boolean) : [];
     const resolved = a.status === 'resolved';
@@ -508,15 +546,20 @@ class MistProvider extends BaseCloudProvider {
       lastSeenAt: fromEpoch(a.last_seen) || fromEpoch(a.timestamp) || new Date(),
       clearedAt: resolved ? fromEpoch(a.resolved_time) || new Date() : null,
       clearedReason: null,
-      summary: reasons.join('; ') || null,
-      siteName: null,
+      summary: reasons.join('; ') || marvisSummary(a),
+      siteName: sites.get(a.site_id) || null,
       count: Number(a.count) || 1,
       serials: [],
-      macs: [...(a.switches || []), ...(a.aps || []), ...(a.gateways || [])].map(normalizeMac).filter(Boolean),
-      hostnames: (a.hostnames || []).filter(Boolean),
+      macs: [...new Set([...(a.switches || []), ...(a.aps || []), ...(a.gateways || []), ...entities.map((e) => e.entity_mac)]
+        .map(normalizeMac).filter(Boolean))],
+      hostnames: [...new Set([...(a.hostnames || []), ...entities.map((e) => e.entity_name)].filter(Boolean))],
       data: {
         ...(a.site_id && { siteId: a.site_id }),
-        ...(a.port_ids?.length && { ports: a.port_ids }),
+        ...(a.port_ids?.length && !hungOff && { ports: a.port_ids }),
+        ...(vlans.length && { vlans }),
+        ...(hungOff && {
+          connectedTo: { mac: normalizeMac(hungOff.connected_switch_mac), name: hungOff.connected_switch_name || null, port: hungOff.port_id || null },
+        }),
       },
     };
   }

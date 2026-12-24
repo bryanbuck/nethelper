@@ -1,4 +1,5 @@
 const activityService = require('../services/activity.service');
+const eventDetail = require('../services/event-detail.service');
 
 const toList = (value) => {
   if (value == null || value === '') return [];
@@ -21,6 +22,17 @@ class ActivityController {
       if (error instanceof activityService.ActivityError) {
         return res.status(400).json({ success: false, error: error.message });
       }
+      next(error);
+    }
+  }
+
+  /** One item or alert, with its guide and what NetHelper knows around it. */
+  async get(req, res, next) {
+    try {
+      const data = await eventDetail.detail(req.params.id);
+      if (!data) return res.status(404).json({ success: false, error: 'This event is no longer stored' });
+      res.json({ success: true, data });
+    } catch (error) {
       next(error);
     }
   }

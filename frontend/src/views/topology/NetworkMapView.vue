@@ -841,7 +841,7 @@
 </template>
 
 <script setup>
-import { ref, computed, watch, onMounted, onBeforeUnmount, defineAsyncComponent } from 'vue'
+import { ref, computed, watch, onMounted, onBeforeUnmount, nextTick, defineAsyncComponent } from 'vue'
 import { useDisplay } from 'vuetify'
 import { useTopologyStore } from '@/stores/topology'
 import topologyService from '@/services/topology.service'
@@ -1546,7 +1546,15 @@ watch(() => topologyStore.staleAt, async () => {
   if (panel.value === 'changes') topologyStore.fetchChanges({ sinceHours: changesWindow.value }).catch(() => {})
 })
 
-onMounted(load)
+onMounted(async () => {
+  await load()
+  // A link to one device (?device=<id>, from the event panel) selects it.
+  if (!route.query.device) return
+  const node = graph.value.nodes.find((n) => n.data?.deviceId === route.query.device)
+  if (!node) return
+  await nextTick()
+  focus(node.id)
+})
 </script>
 
 <style scoped>

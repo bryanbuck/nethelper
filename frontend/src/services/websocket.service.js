@@ -516,7 +516,7 @@ class WebSocketService {
         popup: critical,
         history: critical,
         timeout: critical ? 8000 : 6000,
-        actions: [{ label: 'View', to: '/alerts' }]
+        actions: [{ label: 'View', to: `/alerts?item=alert:${alert.id}` }]
       })
 
       // Critical alerts also raise a browser notification when permitted

@@ -274,6 +274,15 @@ A `Device` row is either network gear or a watched device (`type: endpoint`: pri
 - **Print** (`components/reports/ReportPrint.vue`): the browser prints or saves the PDF; nothing is rendered on the server. A second, plain layout of the same result is placed beside the app and swapped in by `@media print`, always in the light theme, without a paper size so the print dialog decides. It is built only when printing starts (the button, or `beforeprint` for Ctrl+P).
 - **Cost**, measured 2026-12-22 on a throwaway database with 2,000 devices × 396 days (792,000 rows, about 190 MB with indexes): 7 to 90 days under 1 s, 12 months 4 s, a recorder pass under 0.1 s, a write of all 2,000 rows 0.2 s, the first read after a restart 4 s. The per-device query raises `work_mem` to 32 MB for itself; at the default it sorts a year on disk (7 s).
 
+## 8n. Event guides and the detail panel
+
+No vendor publishes a dictionary of what its alarms mean and how to fix them that software can read (checked 2026-12-23: Mist `alarm_defs` and Meraki's alert taxonomy list names and severities, Central's meanings exist only as web pages). So the advice is NetHelper's own, in `constants/event-guides.js`, and grows with the alarms seen.
+
+- **Lookup** (`guideFor`): the exact type (`alert:<rule>`, `event:<type>`, `<provider>:<alarm type>`), else for cloud alarms the first **family** whose pattern fits (offline, flap, routing, hardware...), else general advice for the kind. A new alarm is never without advice, and `scripts/event-guide-gaps.js` lists the types seen without a guide of their own.
+- **A guide is data**: title, meaning, checks, and the ids of the blocks (related data) and actions (next steps) that help. The ids are resolved once, blocks in `services/event-detail.service.js`, actions in the frontend's `models/event-detail.js` (parity-tested). A test holds every alert rule and every Marvis type to having its own guide.
+- **`GET /activity/:id`** takes a feed item's id, or `alert:<id>` from the Alerts page. It reads the database only, never a device or a cloud, and a block that fails is left out rather than failing the panel.
+- **It never states a cause it did not observe.** Other devices lost at the same moment are listed as a fact, not as the reason, and nothing is presumed from the state of the upstream switch.
+
 ## 9. Risks and open questions
 
 1. **First contact changes shapes.** Spec-built code met surprises on every platform's first real device. Not yet run on real equipment: IOS-XE, the Junos SSH fallback for config/test/polls, EVPN VXLAN, Meraki beyond one small organization (no MX, stack or template). `SUPPORT.md` has the per-feature record.
@@ -299,3 +308,4 @@ A `Device` row is either network gear or a watched device (`type: endpoint`: pri
 | `frontend/src/models/vendors.js` | The frontend mirror |
 | `backend/src/services/ai/` | §8i: the tool registry, the MCP server, prompts |
 | `backend/src/services/metrics/` | §8l: `/metrics`, `/metrics/inventory`, `/metrics/check` for monitoring tools; the Settings → Monitoring opt-in |
+| `backend/src/constants/event-guides.js`, `services/event-detail.service.js` | §8n: what an event or alert means and what to do next |

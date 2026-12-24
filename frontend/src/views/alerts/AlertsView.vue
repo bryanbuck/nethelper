@@ -6,7 +6,7 @@
         <div class="page-heading">
           <h1 class="page-title">Alerts</h1>
           <p class="page-subtitle">
-            Conditions raised by the built-in rules. They resolve on their own when the condition clears.
+            Conditions raised by the built-in rules. They resolve on their own when the condition clears. Click one for details and next steps.
           </p>
         </div>
         <v-chip
@@ -130,6 +130,10 @@
           :show-select="canEdit"
           :item-selectable="(item) => item.status !== 'resolved'"
           item-value="id"
+          hover
+          class="alerts-table"
+          :row-props="({ item }) => ({ class: alertItemId(item.id) === openId ? 'alert-row alert-row--open' : 'alert-row' })"
+          @click:row="onRowClick"
           @update:options="onTableOptions"
         >
           <template #[`item.severity`]="{ item }">
@@ -139,7 +143,8 @@
           </template>
 
           <template #[`item.title`]="{ item }">
-            <div class="font-weight-medium">{{ item.title }}</div>
+            <!-- The row opens the panel too; a button makes it reachable by keyboard. -->
+            <button type="button" class="alert-title font-weight-medium" @click.stop="open(alertItemId(item.id))">{{ item.title }}</button>
             <div class="text-caption text-medium-emphasis alert-message" :title="item.message">{{ item.message }}</div>
             <div class="text-caption text-medium-emphasis">
               {{ ruleLabel(item.rule) }}
@@ -214,6 +219,17 @@
         </v-data-table-server>
       </v-card>
     </v-container>
+
+    <!-- Over the table until there is room for both: beside it, the last columns would be cut off. -->
+    <EventDetailDrawer
+      :beside-from="1720"
+      :item-id="openId"
+      :ids="itemIds"
+      @open="open"
+      @step="(id) => open(id, { replace: true })"
+      @close="close"
+      @changed="reload()"
+    />
   </div>
 </template>
 
@@ -230,6 +246,9 @@ import {
   statusMeta,
   alertLink
 } from '@/models/alerts'
+import { alertItemId } from '@/models/event-detail'
+import { useEventDetail } from '@/composables/useEventDetail'
+import EventDetailDrawer from '@/components/activity/EventDetailDrawer.vue'
 
 const route = useRoute()
 const router = useRouter()
@@ -238,6 +257,15 @@ const authStore = useAuthStore()
 const notifications = useNotificationsStore()
 
 const canEdit = computed(() => ['admin', 'operator'].includes(authStore.userRole))
+
+// The detail panel (?item=alert:<id>)
+const { openId, open, close } = useEventDetail()
+const itemIds = computed(() => alertsStore.items.map((a) => alertItemId(a.id)))
+// Links, buttons and checkboxes in a row keep their own click.
+function onRowClick(event, { item }) {
+  if (event.target.closest('a, button, input, .v-selection-control')) return
+  open(alertItemId(item.id))
+}
 
 const statusTab = ref(['active', 'open', 'acknowledged', 'resolved', 'all'].includes(route.query.status) ? route.query.status : 'active')
 const severityFilter = ref([])
@@ -375,6 +403,23 @@ function timeAgo(value) {
     max-width: none;
     white-space: normal;
   }
+}
+
+.alerts-table :deep(.alert-row) {
+  cursor: pointer;
+}
+
+.alerts-table :deep(.alert-row--open) {
+  background: rgba(var(--v-theme-primary), 0.08);
+}
+
+.alert-title {
+  text-align: left;
+  color: inherit;
+  background: none;
+  border: 0;
+  padding: 0;
+  cursor: pointer;
 }
 
 .subject-link {
