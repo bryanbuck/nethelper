@@ -71,11 +71,15 @@ class HousekeepingService {
   /** Mark work that never finished as failed. */
   async failInterrupted(now = new Date()) {
     const prisma = getPrisma();
-    const stale = { status: { in: ['pending', 'running'] }, createdAt: { lt: new Date(now.getTime() - STALE_RUN_MS) } };
+    const unfinished = { status: { in: ['pending', 'running'] } };
+    const before = { lt: new Date(now.getTime() - STALE_RUN_MS) };
+    const stale = { ...unfinished, createdAt: before };
+    // A run can go on days after it was created, once it is approved.
+    const staleRun = { ...unfinished, updatedAt: before };
     const [backups, scopes, runs, scans] = await Promise.all([
       prisma.configBackup.updateMany({ where: stale, data: { status: 'failed', error: INTERRUPTED } }),
       prisma.scopeBackup.updateMany({ where: stale, data: { status: 'failed', error: INTERRUPTED } }),
-      prisma.execution.updateMany({ where: stale, data: { status: 'failed', error: INTERRUPTED, completedAt: now } }),
+      prisma.execution.updateMany({ where: staleRun, data: { status: 'failed', error: INTERRUPTED, completedAt: now } }),
       prisma.discoveryScan.updateMany({ where: stale, data: { status: 'failed', error: INTERRUPTED, completedAt: now } }),
     ]);
     return { backups: backups.count, scopes: scopes.count, runs: runs.count, scans: scans.count };

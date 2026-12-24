@@ -18,7 +18,9 @@
  *
  * Run history stores the answer, the model, tokens and which sections were
  * sent (names, sizes, notes), never the gathered data itself: run history is
- * readable by viewers, and the data may hold what only operators may read.
+ * readable by viewers, and the data may hold what only operators may read. An
+ * answer that drew on config data is marked `ai.readConfig` and hidden from
+ * viewers (services/automation/run-privacy.js).
  */
 
 const { SEVERITIES } = require('../../constants/alert-rules');
@@ -152,6 +154,7 @@ function sectionCalls(section, ctx, config) {
     case 'history': return { calls: [['device_history', { device, range: config.historyRange || '24h' }]] };
     case 'activity': return { calls: [['activity', { ...(device ? { device } : {}), limit: 50 }]] };
     case 'fleet': return { calls: [['fleet_summary', {}], ['list_alerts', { status: 'active', limit: 50 }]] };
+    case 'checks': return { calls: [['list_checks', { ...(device ? { device } : {}), history: true, limit: 50 }]] };
     case 'neighbors': return { calls: [['device_neighbors', { device }]] };
     case 'config-diff': return {
       calls: [['config_diff', {
@@ -374,6 +377,7 @@ async function run(ctx, config, { nodeId }) {
         ...(spent.calls > 1 ? { calls: spent.calls } : {}),
         ms: Date.now() - started,
         sections: sent,
+        ...(sent.some((s) => s.chars && AI_CONTEXT_SECTIONS[s.name].dataClass === 'config') ? { readConfig: true } : {}),
         ...(message.truncated ? { truncated: true } : {}),
         ...(pseudo ? { pseudonymized: pseudo.summary() } : {}),
       };

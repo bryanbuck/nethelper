@@ -42,7 +42,9 @@ test('work still pending or running a day after it began is marked failed', asyn
   const stale = { status: { in: ['pending', 'running'] }, createdAt: { lt: new Date(NOW.getTime() - STALE_RUN_MS) } };
   expect(mockPrisma.configBackup.updateMany).toHaveBeenCalledWith({ where: stale, data: { status: 'failed', error: INTERRUPTED } });
   expect(mockPrisma.scopeBackup.updateMany).toHaveBeenCalledWith({ where: stale, data: { status: 'failed', error: INTERRUPTED } });
-  expect(mockPrisma.execution.updateMany).toHaveBeenCalledWith({ where: stale, data: { status: 'failed', error: INTERRUPTED, completedAt: NOW } });
+  // By its last update: a run approved days after it was created is still going.
+  const staleRun = { status: stale.status, updatedAt: stale.createdAt };
+  expect(mockPrisma.execution.updateMany).toHaveBeenCalledWith({ where: staleRun, data: { status: 'failed', error: INTERRUPTED, completedAt: NOW } });
   expect(mockPrisma.discoveryScan.updateMany).toHaveBeenCalledWith({ where: stale, data: { status: 'failed', error: INTERRUPTED, completedAt: NOW } });
 });
 

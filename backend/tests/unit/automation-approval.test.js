@@ -225,6 +225,45 @@ describe('automation job: pause and resume', () => {
     expect((await resumeAutomation({ executionId: 'e1' })).status).toBe('success');
   });
 
+  test('the duration is working time: the passes added up, not the wait', async () => {
+    jest.useFakeTimers({ doNotFake: ['setImmediate', 'nextTick'] });
+    try {
+      // Each alert this run raises takes a second.
+      mockAlerts.raise.mockImplementation(async () => { jest.setSystemTime(Date.now() + 1000); return { id: 'al1', occurrences: 1 }; });
+      await runAutomation({ automationId: 'a1', executionId: 'e1', deviceId: 'd1', trigger: 'manual' });
+      expect(mockDb.executions[0].duration).toBe(2000); // "before" and "side"
+      jest.setSystemTime(Date.now() + 50 * 60 * 1000);
+      await approvals.decide('ap1', { decision: 'approved', user: { id: 'u1', role: 'operator' } });
+      await resumeAutomation({ executionId: 'e1' });
+      expect(mockDb.executions[0]).toMatchObject({ status: 'success', duration: 3000 });
+    } finally {
+      jest.useRealTimers();
+      mockAlerts.raise.mockImplementation(async (rule, payload) => ({ id: 'al1', occurrences: 1, rule, ...payload }));
+    }
+  });
+
+  test('a question that draws on config data: events and viewers don\'t get its text', async () => {
+    const emit = jest.fn();
+    jest.spyOn(require('../../src/websocket/socket.handler'), 'getIO').mockReturnValue({ emit });
+    const results = [{ nodeId: 'ai', status: 'ok', result: { summary: 's', ai: { readConfig: true } } }];
+    await approvals.request({
+      execution: { id: 'e1' },
+      automation: { id: 'a1', name: 'Fix it', elements },
+      result: { results, waiting: [{ nodeId: 'approve', label: 'approve', message: 'The community changed. OK?', minRole: 'operator', timeoutMinutes: 60 }], state: { steps: {}, taken: [], results } },
+    });
+    const [viewer] = await approvals.list({}, { role: 'viewer' });
+    expect(viewer.message).toContain('Only operators and admins');
+    expect(viewer).not.toHaveProperty('state');
+    const [operator] = await approvals.list({}, { role: 'operator' });
+    expect(operator.message).toBe('The community changed. OK?');
+    expect(operator).not.toHaveProperty('state');
+    const decided = await approvals.decide('ap1', { decision: 'approved', user: { id: 'u1', role: 'operator' }, note: 'community ok' });
+    expect(decided).toMatchObject({ message: 'The community changed. OK?', note: 'community ok' });
+    expect(emit).toHaveBeenCalledTimes(2);
+    expect(JSON.stringify(emit.mock.calls)).not.toMatch(/community/i);
+    expect(JSON.stringify(emit.mock.calls)).not.toContain('"state"');
+  });
+
   test('disabled while it waited: the resumed run fails with the reason', async () => {
     await runAutomation({ automationId: 'a1', executionId: 'e1', deviceId: 'd1', trigger: 'manual' });
     mockDb.automations[0].enabled = false;

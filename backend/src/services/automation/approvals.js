@@ -25,6 +25,7 @@ const { getPrisma } = require('../../config/database');
 const audit = require('../audit.service');
 const logger = require('../../utils/logger');
 const { ROLE_RANK } = require('../../constants/ai');
+const { mayReadConfig, readConfig, HIDDEN_QUESTION } = require('./run-privacy');
 
 const RESUME_JOB_OPTIONS = { attempts: 1, removeOnComplete: 100, removeOnFail: 100 };
 const SWEEP_MS = 5 * 60 * 1000;
@@ -153,7 +154,7 @@ async function request({ execution, automation, device, alertId, configChange, r
       delay: Math.max(0, expiresAt - Date.now()), jobId: `approval-expire:${row.id}`, attempts: 1, removeOnComplete: true, removeOnFail: 100,
     });
     await notify(row, step, automation, device);
-    emit('automation:approval', { event: 'requested', approval: await getPublic(row.id) });
+    emit('automation:approval', { event: 'requested', approval: await getForEveryone(row.id) });
   }
   if (alreadyDecided) queueResume(execution.id);
 }
@@ -162,9 +163,20 @@ async function getPublic(id) {
   return getPrisma().automationApproval.findUnique({ where: { id }, select: PUBLIC_SELECT });
 }
 
-/** Approvals for the UI, newest first. */
-async function list({ status, executionId, automationId, limit = 50 } = {}) {
-  return getPrisma().automationApproval.findMany({
+/** A question that draws on config data, without its text (run-privacy.js). Takes and drops `state`. */
+function withoutConfig({ state, ...row }) {
+  return readConfig(state?.results) ? { ...row, message: HIDDEN_QUESTION, note: null } : row;
+}
+
+/** The approval as every signed-in user may see it (the socket events). */
+async function getForEveryone(id) {
+  return withoutConfig(await getPrisma().automationApproval.findUnique({ where: { id }, select: { ...PUBLIC_SELECT, state: true } }));
+}
+
+/** Approvals for the UI as `user` may see them, newest first. */
+async function list({ status, executionId, automationId, limit = 50 } = {}, user = null) {
+  const full = mayReadConfig(user?.role);
+  const rows = await getPrisma().automationApproval.findMany({
     where: {
       ...(status ? { status } : {}),
       ...(executionId ? { executionId } : {}),
@@ -172,8 +184,9 @@ async function list({ status, executionId, automationId, limit = 50 } = {}) {
     },
     orderBy: { requestedAt: 'desc' },
     take: Math.min(Math.max(Number(limit) || 50, 1), 200),
-    select: PUBLIC_SELECT,
+    select: full ? PUBLIC_SELECT : { ...PUBLIC_SELECT, state: true },
   });
+  return full ? rows : rows.map(withoutConfig);
 }
 
 /** Whether `user` may decide an approval that needs `minRole`. */
@@ -202,10 +215,9 @@ async function decide(id, { decision, user, note }) {
     userId: user.id,
     changes: { decision, executionId: row.executionId, automationId: row.automationId, nodeId: row.nodeId, note: cleanNote },
   });
-  const approval = await getPublic(id);
-  emit('automation:approval', { event: 'decided', approval });
+  emit('automation:approval', { event: 'decided', approval: await getForEveryone(id) });
   queueResume(row.executionId);
-  return approval;
+  return getPublic(id);
 }
 
 /** The wait ran out (the expiry job). An approval decided meanwhile is left alone. */
@@ -216,7 +228,7 @@ async function expire(approvalId) {
     data: { status: 'expired', decidedAt: new Date() },
   });
   if (!count) return false;
-  const approval = await getPublic(approvalId);
+  const approval = await getForEveryone(approvalId);
   emit('automation:approval', { event: 'decided', approval });
   queueResume(approval.executionId);
   return true;

@@ -57,7 +57,7 @@ jest.mock('../../src/services/ai/ai-config.service', () => mockAiConfig);
 
 const actions = require('../../src/services/ai/actions');
 const analyze = require('../../src/services/ai/analyze');
-const { validate } = require('../../src/services/automation/engine');
+const { validate, run } = require('../../src/services/automation/engine');
 
 const ctx = (extra = {}) => ({ automation: { id: 'a1', name: 'Fix it' }, device: { id: 'd1', name: 'core-sw' }, executionId: 'e1', ...extra });
 
@@ -153,6 +153,37 @@ describe('the approval gate (engine validate)', () => {
     const disabled = { ...approve(), data: { ...approve().data, enabled: false } };
     const errors = validate([node('t', 'trigger', 'manual'), ai, disabled, carry, edge('t', 'ai'), edge('ai', 'ok'), edge('ok', 'do', 'true')]).errors;
     expect(errors.some((e) => e.includes('must come after the approved output'))).toBe(true);
+  });
+});
+
+describe('the approver\'s question', () => {
+  const backup = { action: 'backup', deviceId: 'd1', targetName: 'core-sw', reason: 'it changed' };
+  const ack = { action: 'acknowledge-alert', alertId: 'al1', targetName: 'core-sw offline', reason: 'known' };
+  const BACKUP_LINE = 'Back up the configuration of core-sw now: it changed';
+
+  test('lists what approving carries out, unless it already does', () => {
+    expect(actions.withProposals('Go on?', [backup, ack, backup])).toBe(`Go on?\n\nApproving carries out:\n- ${BACKUP_LINE}\n- Acknowledge the alert "core-sw offline": known`);
+    const already = `Do this?\n- ${BACKUP_LINE}`;
+    expect(actions.withProposals(already, [backup])).toBe(already);
+    expect(actions.withProposals('Go on?', [])).toBe('Go on?\n\nThe AI step proposed no actions.');
+  });
+
+  test('the engine adds them for a Carry Out Proposals step after the approval, only the actions it runs', async () => {
+    const node = (id, type, subtype, config = {}) => ({ id, type, data: { label: id, [`${type}Type`]: subtype, config } });
+    const edge = (source, target, sourceHandle) => ({ id: `${source}-${target}`, source, target, sourceHandle });
+    const graph = (carry) => [
+      node('t', 'trigger', 'manual'), node('ai', 'action', 'ai-analyze', { outputKey: 'triage', prompt: 'p', context: ['device'], proposals: ['backup', 'acknowledge-alert'] }),
+      node('ok', 'condition', 'user-approval', { message: 'Go on?' }), carry,
+      edge('t', 'ai'), edge('ai', 'ok'), edge('ok', 'do', 'true'),
+    ];
+    jest.spyOn(analyze, 'run').mockResolvedValue({ summary: 's', proposals: [backup, ack], ai: {} });
+    const ask = async (carry) => (await run({ id: 'a1', name: 'x', elements: graph(carry) }, { device: { id: 'd1', name: 'core-sw' } }));
+    const limited = await ask(node('do', 'action', 'ai-carry-out', { step: 'triage', actions: ['backup'] }));
+    expect(limited.waiting[0].message).toBe(`Go on?\n\nApproving carries out:\n- ${BACKUP_LINE}`);
+    expect(limited.results.find((r) => r.nodeId === 'ok').reason).toBe(limited.waiting[0].message);
+    const other = await ask(node('do', 'action', 'raise-alert', { key: 'x', title: 'x' }));
+    expect(other.waiting[0].message).toBe('Go on?');
+    analyze.run.mockRestore();
   });
 });
 

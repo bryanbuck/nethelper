@@ -21,6 +21,9 @@
 
 const DATA_CLASSES = ['inventory', 'metrics', 'network', 'identity', 'config'];
 
+// What Settings → AI may allow a model: `metrics` opens no tool.
+const AI_DATA_CLASSES = DATA_CLASSES.filter((c) => c !== 'metrics');
+
 // What a user may pick for their own token; config is added by an admin.
 const SELF_SERVICE_DATA_CLASSES = ['inventory', 'metrics', 'network', 'identity'];
 
@@ -110,6 +113,7 @@ const AI_CONTEXT_SECTIONS = {
   history: { dataClass: 'inventory', needsDevice: true },
   activity: { dataClass: 'inventory' },
   fleet: { dataClass: 'inventory' },
+  checks: { dataClass: 'inventory' },
   neighbors: { dataClass: 'network', needsDevice: true },
   'config-diff': { dataClass: 'config', needsDevice: true },
 };
@@ -192,6 +196,7 @@ const AI_ASK = {
 
 module.exports = {
   DATA_CLASSES,
+  AI_DATA_CLASSES,
   SELF_SERVICE_DATA_CLASSES,
   CONFIG_ROLES,
   ROLE_RANK,

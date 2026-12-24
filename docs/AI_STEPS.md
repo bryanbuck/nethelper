@@ -26,7 +26,7 @@ This is separate from [MCP](MCP.md). There, an assistant you run brings its own 
 | **API key** | Stored encrypted and shown as `***`. It is reused only for the same provider and endpoint: if you change either, type the key again. |
 | **Main model / Fast model** | A step picks one of the two. Default: `claude-opus-5-6`, with `claude-sonnet-5-6` as the fast model. Claude Opus 5.6 needs your Anthropic organization to allow 30-day data retention; under zero data retention pick `claude-opus-5-5`. |
 | **Effort** | Claude only: how hard the model thinks. Higher costs more tokens. Default `medium`. |
-| **What the model may read** | The same data classes and device-group scope as an API token. A step's section that needs a class not allowed here is left out, and the run says so. `config` (config diffs, secrets removed) also needs the automation's owner to be an operator or admin. |
+| **What the model may read** | The same data classes and device-group scope as an API token, without `metrics`, which no AI tool uses. A step's section that needs a class not allowed here is left out, and the run says so. `config` (config diffs, secrets removed) also needs the automation's owner to be an operator or admin. |
 | **Hide addresses and usernames from the model** | On by default. MAC and IP addresses anywhere in what is sent, and usernames, client hostnames and port owners, go to the model as tokens (`MAC#1`, `IP#2`, `USER#1`, `HOST#1`; the same value is the same token throughout a run). A tool argument the model writes with a token is given the real value, and the answer gets the real values back before anything stores or shows it. The run line says how many were hidden. Not hidden: device names (watched devices and LLDP neighbors too), port labels, and names typed into free text (a port note, an alarm summary, your question). And in free text a version number shaped like an IPv4 address becomes a token too. Recommended for a cloud model; with a model on your own network you can turn it off. |
 | **Limits** | Output tokens per call (16,000 to start with; Claude's thinking counts toward it), context per call (characters; data past it is cut), call timeout (300 seconds), calls at once, calls per hour, and daily and monthly token budgets (500,000 a day and 5,000,000 a month to start with; **No limit** turns one off). |
 | **Fair shares** | Questions a day per person (20), AI steps a day per automation (50; a run over 30 devices is 30 steps), and the percentage of the budgets and hourly calls kept for automations (30), which the Ask panel can't use. |
@@ -39,7 +39,7 @@ In the automation builder, add an **Action**, choose **AI Analyze**, and fill in
 
 - **Answer name**: how later steps refer to the answer, e.g. `triage`.
 - **What should the model work out?**: your instructions.
-- **Data to send**: the device, the alert that started the run, the device's history (24 hours, 7 days or 30 days), recent activity, the fleet summary with open alerts, LLDP/CDP neighbors, and the config change. A section the run can't provide is noted in the run, not guessed at (e.g. the alert on a scheduled run).
+- **Data to send**: the device, the alert that started the run, the device's history (24 hours, 7 days or 30 days), recent activity, the fleet summary with open alerts, service checks (the device's, or all of them on a run without a device) with their recent status changes, LLDP/CDP neighbors, and the config change. A section the run can't provide is noted in the run, not guessed at (e.g. the alert on a scheduled run).
 - **Labels** (optional): words the model must pick one of, such as `hardware, upstream, config, unknown`.
 - **Highest severity it may give**: the model's severity is capped here (default `warning`).
 - **Model**: main or fast.
@@ -83,7 +83,7 @@ To branch on the answer, add a **Condition**, choose **Step Output**, and pick t
 
 An AI answer should not be the only thing between an alert and an action. Put a **User Approval** step in between. Add a **Condition** and choose **User Approval**:
 
-- **What to ask**: the question, with placeholders. For example, `Restart the uplink on {{device.name}}? {{steps.probe.summary}}`.
+- **What to ask**: the question, with placeholders. When a Carry Out Proposals step follows, the actions it would run are listed under the question by themselves. For example, `Restart the uplink on {{device.name}}? {{steps.probe.summary}}`.
 - **Who may decide**: an operator or admin, or an admin only.
 - **Wait up to**: 15 minutes to 7 days, 1 day by default.
 - **Tell a channel** (optional): a Notification Channel gets the question with a link to the run.
@@ -104,7 +104,7 @@ The model proposes at most three, each with a target and a reason. A target outs
 
 To act on them:
 
-1. After the AI step, add a **User Approval** whose question includes `{{steps.<name>.proposals}}`, so the approver sees each proposed action.
+1. After the AI step, add a **User Approval**. Its question always lists the actions approving would carry out; `{{steps.<name>.proposals}}` puts them where you want them in the text.
 2. On its green (approved) output, add an Action and choose **Carry Out Proposals (AI)**, naming the AI step. You can limit it to some of the actions.
 
 NetHelper refuses to save a workflow where Carry Out Proposals can be reached any other way: on the red output, by a path around the approval, behind an approval before the AI step, or behind a disabled one. When it runs, it checks again that the automation's owner is still an operator or admin and that each target is still allowed. Each action is in the audit log with who approved it. To skip the approval when the model proposes nothing, branch on Step Output **Number of proposed actions** at least 1 first.
@@ -148,7 +148,7 @@ These limits live in NetHelper. For Claude, also set a spend limit in the Claude
 
 ## What is kept, and where
 
-- **Run history** keeps the answer, the model, the token counts and which sections were sent (names and sizes, or why one was left out), never the data itself. For AI Investigate, it keeps the report and the tools called with the size of each result, never the tool arguments or results. Viewers can read run history; the data can include what only operators may see.
+- **Run history** keeps the answer, the model, the token counts and which sections were sent (names and sizes, or why one was left out), never the data itself. For AI Investigate, it keeps the report and the tools called with the size of each result, never the tool arguments or results. The data can include what only operators may see, and viewers can read run history. An answer that drew on config data (the config change section, or a `config_diff` call) is hidden from viewers, along with everything the steps after it say: the question of an approval, a message subject, an error. They see each step's name, status and branch. What the workflow sends on, such as an alert it raises or a message, is not hidden: an alert is shown to viewers too, so mind what you put in one.
 - **The audit log** has a row for every read the step made (`ai.tool-call`, `via: automation`) every model call (`ai.llm-call`, with the run, the model and the tokens), and every action a Carry Out Proposals step took (`ai.action`, with who approved it).
 - With **Anthropic**, the data a step sends goes to Anthropic's API under your account's terms. With a **local endpoint**, it stays on your network.
 

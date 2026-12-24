@@ -9,6 +9,7 @@ describe('models/ai mirrors backend constants/ai.js', () => {
   test('providers, models, efforts, limits', () => {
     expect(model.AI_PROVIDERS.map((p) => p.value)).toEqual(backend.AI_PROVIDERS)
     expect(model.ANTHROPIC_MODELS.map((m) => m.id)).toEqual(backend.ANTHROPIC_MODELS.map((m) => m.id))
+    expect(model.AI_DATA_CLASSES.map((c) => c.value)).toEqual(backend.AI_DATA_CLASSES)
     expect(model.retentionNote(['claude-opus-5-6', null])).toContain('30-day')
     expect(model.retentionNote(['claude-opus-5-5', 'claude-sonnet-5-6'])).toBe('')
     expect(model.AI_EFFORTS.map((e) => e.value)).toEqual(backend.AI_EFFORTS)

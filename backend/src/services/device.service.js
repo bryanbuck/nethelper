@@ -12,6 +12,7 @@ const alertService = require('./alert.service');
 const deviceEvents = require('./device-events.service');
 const watchedDevices = require('./watched-device.service');
 const deviceHistory = require('./device-history.service');
+const { withoutConfig } = require('./automation/run-privacy');
 const { debugLog, Services } = require('../utils/debug-logger');
 
 // Create service-specific logger
@@ -340,6 +341,7 @@ class DeviceService {
       });
 
       if (!device) return null;
+      device.executions = device.executions?.map(withoutConfig);
       // Same status mapping as getDevices(), so a fetched row matches a listed one.
       // systemPoll tells the device page whether polling the device can work,
       // imagePoll whether a poll can read its boot images.

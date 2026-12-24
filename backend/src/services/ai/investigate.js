@@ -207,6 +207,7 @@ function newInvestigation({ provider, model, limits, stop, who }) {
     spent: { inputTokens: 0, outputTokens: 0, calls: 0 },
     trail: [],
     turns: 0,
+    readConfig: false,
     stoppedBy: null,
   };
 
@@ -253,6 +254,7 @@ function newInvestigation({ provider, model, limits, stop, who }) {
     ms: Date.now() - started,
     stoppedBy: inv.stoppedBy,
     tools: inv.trail,
+    ...(inv.readConfig ? { readConfig: true } : {}),
     ...(inv.pseudo ? { pseudonymized: inv.pseudo.summary() } : {}),
   });
   return inv;
@@ -325,6 +327,7 @@ async function runLoop(inv, live, { access, user, via, system, brief, schema, in
         const out = await callTool(call.name, input, { user, access, via });
         const { text, cut } = resultText(pseudo ? pseudo.json(out) : out, room);
         room -= text.length;
+        if (tools.find((t) => t.name === call.name)?.dataClass === 'config') inv.readConfig = true;
         results.push({ id: call.id, content: text });
         note({ turn: inv.turns, tool: call.name, chars: text.length, ...(cut ? { cut: true } : {}) });
       } catch (error) {

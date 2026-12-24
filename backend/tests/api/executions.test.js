@@ -51,6 +51,27 @@ test('GET /:id returns the run', async () => {
   expect(res.body.data).toMatchObject({ id: ID, trigger: 'schedule' });
 });
 
+test('an answer that drew on config data: hidden from a viewer in the list and the detail', async () => {
+  const viewer = await mockPrisma.user.create({ data: { email: 'v@example.com', name: 'Viewer', role: 'viewer', password: 'x' } });
+  const asViewer = (r) => r.set('Authorization', `Bearer ${jwt.sign({ userId: viewer.id }, process.env.JWT_SECRET)}`);
+  mockRows.get(ID).output = { results: [{ nodeId: 'ai', label: 'AI', type: 'action:ai-analyze', status: 'ok', result: { summary: 'community changed', ai: { readConfig: true } } }] };
+  const urls = ['/api/v1/executions', `/api/v1/executions/${ID}`];
+  for (const url of urls) {
+    expect(JSON.stringify((await auth(request(app).get(url))).body)).toContain('community changed');
+    const seen = await asViewer(request(app).get(url));
+    expect(seen.status).toBe(200);
+    expect(JSON.stringify(seen.body)).not.toContain('community changed');
+    expect(JSON.stringify(seen.body)).toContain('"hidden":true');
+  }
+});
+
+test('cancelling a run that waits for approval keeps the time it worked', async () => {
+  mockPrisma.automationApproval = { updateMany: jest.fn(async () => ({ count: 1 })) };
+  Object.assign(mockRows.get(ID), { status: 'waiting', startedAt: new Date(Date.now() - 3600e3), duration: 4200 });
+  await auth(request(app).patch(`/api/v1/executions/${ID}/cancel`));
+  expect(mockRows.get(ID)).toMatchObject({ status: 'cancelled', duration: 4200 });
+});
+
 test('cancelling a pending run tells clients; a finished run can\'t be cancelled', async () => {
   const res = await auth(request(app).patch(`/api/v1/executions/${ID}/cancel`));
   expect(res.status).toBe(200);

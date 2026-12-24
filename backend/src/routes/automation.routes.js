@@ -8,6 +8,7 @@ const automationTriggers = require('../services/automation/trigger.service');
 const automationSchedules = require('../services/automation/schedule.service');
 const { resolveTargets } = require('../services/automation/targets');
 const { queueRuns } = require('../services/automation/runs');
+const { forRole } = require('../services/automation/run-privacy');
 const { protectElements, maskAutomation } = require('../services/automation/secrets');
 
 /** After an automation changes: alert triggers re-read, its cron schedule re-derived. */
@@ -111,6 +112,7 @@ router.get('/:id', async (req, res) => {
       });
     }
 
+    automation.executions = automation.executions?.map((run) => forRole(run, req.user.role));
     res.json({
       data: maskAutomation(automation),
     });

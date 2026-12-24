@@ -689,8 +689,8 @@
               <v-alert type="info" variant="tonal" density="compact" class="mb-4">
                 Runs the actions an earlier AI step proposed. It must sit on the approved (green) output
                 of a User Approval step that comes after that AI step, on every path; NetHelper refuses
-                to save it anywhere else. Put <code v-text="'{{steps.' + (nodeConfig.config.step || 'name') + '.proposals}}'" />
-                in the approval's question so the approver sees what will run.
+                to save it anywhere else. The approval's question lists what will run; to choose where, put
+                <code v-text="'{{steps.' + (nodeConfig.config.step || 'name') + '.proposals}}'" /> in it.
               </v-alert>
               <v-combobox
                 v-model="nodeConfig.config.step"

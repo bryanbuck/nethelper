@@ -219,7 +219,10 @@
                 {{ step.label }}
                 <span class="text-caption text-medium-emphasis">· {{ stepMeta(step.status).title }}</span>
               </v-list-item-title>
-              <v-list-item-subtitle v-if="step.error" class="text-error step-detail">{{ step.error }}</v-list-item-subtitle>
+              <v-list-item-subtitle v-if="step.hidden" class="step-detail">
+                {{ step.detail?.decision ? `${decisionText(step.detail)} · ` : '' }}Only operators and admins can see the rest: it draws on configuration data
+              </v-list-item-subtitle>
+              <v-list-item-subtitle v-else-if="step.error" class="text-error step-detail">{{ step.error }}</v-list-item-subtitle>
               <v-list-item-subtitle v-else-if="step.reason" class="step-detail">{{ step.reason }}</v-list-item-subtitle>
               <div v-else-if="step.result?.ai" class="ai-answer mt-1">
                 <p class="text-body-2 mb-1">{{ step.result.summary }}</p>

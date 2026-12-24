@@ -409,6 +409,20 @@ describe('engine: AI Investigate', () => {
     expect(sent[1].messages[2].content[0].content.length).toBeLessThan(2100);
   });
 
+  test('an investigation that read a config diff is marked; a refused one is not', async () => {
+    jest.spyOn(aiConfig, 'current').mockResolvedValue(providerConfig({ dataClasses: ['inventory', 'config'] }));
+    mockVisibleTools.mockReturnValue([{ name: 'config_diff', description: 'Diff', dataClass: 'config', inputSchema: { type: 'object', properties: {} } }]);
+    script(toolTurn([['tu1', 'config_diff', { device: 'd1' }]]), doneTurn(), finalTurn(VERDICT));
+    const read = await run(automationWith(), { device });
+    expect(read.results.find((r) => r.nodeId === 'ai').result.ai.readConfig).toBe(true);
+
+    mockCallTool.mockRejectedValueOnce(new ToolError('NOT_FOUND', 'no backup'));
+    script(toolTurn([['tu1', 'config_diff', { device: 'd9' }]]), doneTurn(), finalTurn(VERDICT));
+    const refused = await run(automationWith(), { device: { ...device, id: 'd9' } });
+    expect(refused.results.find((r) => r.nodeId === 'ai').result.ai).not.toHaveProperty('readConfig');
+    mockVisibleTools.mockImplementation((access) => FAKE_TOOLS.filter((t) => access.dataClasses.includes(t.dataClass)));
+  });
+
   test('a report that misses the format is asked for once more, with the same history', async () => {
     script(
       toolTurn([['tu1', 'get_device', { device: 'd1' }]]),

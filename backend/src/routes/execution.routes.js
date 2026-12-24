@@ -3,6 +3,7 @@ const { query, body, validationResult } = require('express-validator');
 const { getPrisma } = require('../config/database');
 const { authenticate, authorize } = require('../middleware/auth.middleware');
 const logger = require('../utils/logger');
+const { forRole } = require('../services/automation/run-privacy');
 
 const router = express.Router();
 
@@ -85,7 +86,7 @@ router.get('/', [
     res.json({
       success: true,
       data: {
-        executions,
+        executions: executions.map((run) => forRole(run, req.user.role)),
         pagination: {
           page,
           limit,
@@ -118,7 +119,7 @@ router.get('/approvals', [
   if (!errors.isEmpty()) return res.status(400).json({ success: false, errors: errors.array() });
   try {
     const approvals = require('../services/automation/approvals');
-    const rows = await approvals.list(req.query);
+    const rows = await approvals.list(req.query, req.user);
     res.json({ success: true, data: rows.map((row) => ({ ...row, canDecide: row.status === 'pending' && approvals.mayDecide(req.user, row.minRole) })) });
   } catch (error) {
     logger.error('List approvals error:', error);
@@ -189,7 +190,7 @@ router.get('/:id', async (req, res) => {
 
     res.json({
       success: true,
-      data: execution,
+      data: forRole(execution, req.user.role),
     });
   } catch (error) {
     logger.error('Get execution error:', error);
@@ -236,9 +237,10 @@ router.patch('/:id/cancel', authorize('admin', 'operator'), async (req, res) => 
       data: {
         status: 'cancelled',
         completedAt: new Date(),
-        duration: execution.startedAt 
-          ? Date.now() - execution.startedAt.getTime()
-          : null,
+        // While it waited for approval nothing ran: the time worked is saved.
+        duration: execution.status === 'waiting' || !execution.startedAt
+          ? execution.duration ?? null
+          : Date.now() - execution.startedAt.getTime(),
       },
       include: {
         automation: {
@@ -396,7 +398,7 @@ router.get('/automation/:automationId', [
     res.json({
       success: true,
       data: {
-        executions,
+        executions: executions.map((run) => forRole(run, req.user.role)),
         pagination: {
           page,
           limit,
@@ -471,7 +473,7 @@ router.get('/device/:deviceId', [
     res.json({
       success: true,
       data: {
-        executions,
+        executions: executions.map((run) => forRole(run, req.user.role)),
         pagination: {
           page,
           limit,

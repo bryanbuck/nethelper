@@ -17,7 +17,7 @@ const { getPrisma } = require('../../config/database');
 const encryption = require('../../utils/encryption');
 const { sameDestination } = require('../../utils/url-destination');
 const {
-  DATA_CLASSES, AI_PROVIDERS, ANTHROPIC_MODELS, AI_EFFORTS, AI_DEFAULTS, AI_LIMITS, AI_ASK_ROLES,
+  AI_DATA_CLASSES, AI_PROVIDERS, ANTHROPIC_MODELS, AI_EFFORTS, AI_DEFAULTS, AI_LIMITS, AI_ASK_ROLES,
 } = require('../../constants/ai');
 
 const SECRET_MASK = '***';
@@ -69,9 +69,9 @@ function baseUrlField(value) {
 function classesField(value) {
   if (value === undefined) return AI_DEFAULTS.dataClasses;
   if (!Array.isArray(value)) throw httpError(400, 'dataClasses must be a list');
-  const unknown = value.filter((c) => !DATA_CLASSES.includes(c));
+  const unknown = value.filter((c) => !AI_DATA_CLASSES.includes(c));
   if (unknown.length) throw httpError(400, `Unknown data class: ${unknown.join(', ')}`);
-  const classes = DATA_CLASSES.filter((c) => value.includes(c));
+  const classes = AI_DATA_CLASSES.filter((c) => value.includes(c));
   if (!classes.length) throw httpError(400, 'Pick at least one data class');
   return classes;
 }
@@ -139,7 +139,7 @@ class AiConfigService {
       askQuestionsPerDay: row.askQuestionsPerDay ?? null,
       automationRunsPerDay: row.automationRunsPerDay ?? null,
       automationShare: row.automationShare ?? AI_DEFAULTS.automationShare,
-      dataClasses: row.dataClasses || [],
+      dataClasses: (row.dataClasses || []).filter((c) => AI_DATA_CLASSES.includes(c)),
       deviceScope: row.deviceScope?.groupIds ? { groupIds: row.deviceScope.groupIds } : null,
       askMinRole: row.askMinRole || AI_DEFAULTS.askMinRole,
       pseudonymize: row.pseudonymize ?? AI_DEFAULTS.pseudonymize,

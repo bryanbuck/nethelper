@@ -39,6 +39,15 @@ describe('executions store', () => {
     expect(store.staleAt).toBeGreaterThan(0)
   })
 
+  test('a finished run whose event leaves something out is fetched again', async () => {
+    executionsService.list.mockResolvedValue({ executions: [{ id: 'e1', status: 'running' }], pagination: { total: 1 } })
+    const store = useExecutionsStore()
+    await store.fetch()
+    store.handleCompleted({ executionId: 'e1', status: 'success', error: null, duration: 10, restricted: true })
+    expect(store.items[0].status).toBe('success')
+    expect(store.staleAt).toBeGreaterThan(0)
+  })
+
   test('cancel patches the row', async () => {
     executionsService.list.mockResolvedValue({ executions: [{ id: 'e1', status: 'running' }], pagination: { total: 1 } })
     executionsService.cancel.mockResolvedValue({ id: 'e1', status: 'cancelled', completedAt: 'now', duration: 5 })

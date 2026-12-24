@@ -130,6 +130,19 @@ function validate(elements) {
   return { graph, errors, triggerType, needsDevice };
 }
 
+/**
+ * An approver always sees what they allow: the question of an approval that
+ * has Carry Out Proposals steps after it lists the actions those would run.
+ */
+function questionFor(graph, node, message, ctx) {
+  const ancestors = ancestorsOf(graph);
+  const behind = graph.nodes.filter((n) => isEnabled(n) && NODES[nodeKey(n)]?.gated && ancestors(n.id).has(node.id));
+  const answered = behind.filter((n) => ctx.steps[NODES[nodeKey(n)].gated(n.data.config || {})]);
+  if (!answered.length) return message;
+  const { selected, withProposals } = require('../ai/actions');
+  return withProposals(message, answered.flatMap((n) => selected(ctx.steps[NODES[nodeKey(n)].gated(n.data.config || {})], n.data.config || {})));
+}
+
 function outgoing(graph, node) {
   return graph.edges.filter((e) => e.source === node.id);
 }
@@ -211,8 +224,9 @@ async function run(automation, context = {}, { resume, decisions = {} } = {}) {
         continue;
       }
       if (error instanceof StepWaiting) {
-        results.push({ ...base, status: 'waiting', reason: error.request.message });
-        waiting.push({ nodeId: node.id, label: base.label, ...error.request });
+        const message = questionFor(graph, node, error.request.message, ctx);
+        results.push({ ...base, status: 'waiting', reason: message });
+        waiting.push({ nodeId: node.id, label: base.label, ...error.request, message });
         continue;
       }
       results.push({ ...base, status: 'failed', error: error.message });

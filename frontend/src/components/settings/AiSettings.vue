@@ -108,7 +108,7 @@
             a class not allowed here is left out, and the run says so. Every read is in the audit log.
           </p>
           <v-checkbox
-            v-for="dataClass in DATA_CLASSES"
+            v-for="dataClass in AI_DATA_CLASSES"
             :key="dataClass.value"
             v-model="form.dataClasses"
             :value="dataClass.value"
@@ -325,8 +325,7 @@ import aiSettingsService from '@/services/aiSettings.service'
 import { useNotificationsStore } from '@/stores/notifications'
 import { useGroupsStore } from '@/stores/groups'
 import { timeAgo } from '@/models/activity'
-import { DATA_CLASSES } from '@/models/api-tokens'
-import { AI_PROVIDERS, ANTHROPIC_MODELS, AI_EFFORTS, AI_LIMITS, AI_ASK_ROLES, budgetText, retentionNote, spenderText } from '@/models/ai'
+import { AI_DATA_CLASSES, AI_PROVIDERS, ANTHROPIC_MODELS, AI_EFFORTS, AI_LIMITS, AI_ASK_ROLES, budgetText, retentionNote, spenderText } from '@/models/ai'
 
 const notifications = useNotificationsStore()
 const groupsStore = useGroupsStore()

@@ -471,6 +471,8 @@ describe('AI Analyze step', () => {
     expect(analyze.sectionCalls('alert', { device: { id: 'd1' } }, stepConfig())).toEqual({ note: 'this run was not started by an alert' });
     expect(analyze.sectionCalls('config-diff', { device: { id: 'd1' }, configChange: { backupId: 'b2', previousBackupId: 'b1' } }, stepConfig()))
       .toEqual({ calls: [['config_diff', { device: 'd1', to: 'b2', from: 'b1' }]] });
+    expect(analyze.sectionCalls('checks', { device: { id: 'd1' } }, stepConfig())).toEqual({ calls: [['list_checks', { device: 'd1', history: true, limit: 50 }]] });
+    expect(analyze.sectionCalls('checks', {}, stepConfig())).toEqual({ calls: [['list_checks', { history: true, limit: 50 }]] });
   });
 
   test('access: the provider classes and scope, role capped at operator, viewer when the owner is one', () => {
@@ -545,6 +547,15 @@ describe('engine: AI Analyze, step outputs and held steps', () => {
     expect(again.results.find((r) => r.nodeId === 'check').status).toBe('skipped');
     expect(mockBetaCreate).not.toHaveBeenCalled();
     expect(mockAlerts.raise).not.toHaveBeenCalled();
+  });
+
+  test('an answer that was given config data is marked, for run history to hide it from viewers', async () => {
+    const plain = await run(automation, { device, executionId: 'e1' });
+    expect(plain.results.find((r) => r.nodeId === 'ai').result.ai).not.toHaveProperty('readConfig');
+    usage.reset();
+    mockCallTool.mockImplementation(async (name) => ({ tool: name }));
+    const given = await run(automation, { device, executionId: 'e2' });
+    expect(given.results.find((r) => r.nodeId === 'ai').result.ai.readConfig).toBe(true);
   });
 
   describe('the model misses the answer format', () => {
@@ -667,6 +678,7 @@ describe('Settings → AI', () => {
     await expect(aiConfig.fromFields({ maxOutputTokens: 99 })).rejects.toThrow('maxOutputTokens');
     await expect(aiConfig.fromFields({ dailyTokenBudget: 50000, monthlyTokenBudget: 10000 })).rejects.toThrow('daily budget is larger');
     await expect(aiConfig.fromFields({ dataClasses: ['secrets'] })).rejects.toThrow('Unknown data class');
+    await expect(aiConfig.fromFields({ dataClasses: ['inventory', 'metrics'] })).rejects.toThrow('Unknown data class: metrics');
     await expect(aiConfig.fromFields({ provider: 'openai-compatible', baseUrl: 'ftp://x', model: 'm' })).rejects.toThrow('http');
     await expect(aiConfig.fromFields({ provider: 'openai-compatible', baseUrl: 'http://u:p@x/v1', model: 'm' })).rejects.toThrow('not in the URL');
     expect((await aiConfig.fromFields({ deviceScope: { groupIds: ['g1', 'g1'] } })).deviceScope).toEqual({ groupIds: ['g1'] });

@@ -167,6 +167,25 @@ function exposed(result) {
   return { proposals: list.map(proposalText), proposalCount: list.length, actions: list };
 }
 
+/** The proposals of `answer` a Carry Out Proposals step with this config runs. */
+function selected(answer, config) {
+  const only = Array.isArray(config.actions) && config.actions.length ? config.actions : ACTION_KEYS;
+  return (answer?.actions || []).filter((p) => only.includes(p.action));
+}
+
+/**
+ * The approver's question, with what approving will carry out listed under it
+ * unless the question already does.
+ * @param {string} message
+ * @param {Object[]} proposals  every selected() proposal behind this approval
+ */
+function withProposals(message, proposals) {
+  const lines = [...new Set(proposals.map(proposalText))];
+  if (!lines.length) return `${message}\n\nThe AI step proposed no actions.`;
+  if (lines.every((l) => message.includes(l))) return message;
+  return `${message}\n\nApproving carries out:\n${lines.map((l) => `- ${l}`).join('\n')}`;
+}
+
 /** Config check for a Carry Out Proposals step. */
 function validateCarryOut(config) {
   const errors = [];
@@ -223,8 +242,7 @@ async function carryOut(ctx, config, { nodeId }) {
   if (!approval) throw new Error('No User Approval was given in this run');
   const answer = ctx.steps?.[config.step];
   if (!answer) throw new Error(`Step "${config.step}" has no answer in this run`);
-  const only = Array.isArray(config.actions) && config.actions.length ? config.actions : ACTION_KEYS;
-  const list = (answer.actions || []).filter((p) => only.includes(p.action));
+  const list = selected(answer, config);
   if (!list.length) return { done: [], note: 'nothing to carry out' };
 
   const owner = await ownerOf(ctx.automation.id);
@@ -281,6 +299,8 @@ module.exports = {
   resolve,
   proposalText,
   exposed,
+  selected,
+  withProposals,
   validateCarryOut,
   carryOut,
 };

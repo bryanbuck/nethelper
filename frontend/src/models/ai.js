@@ -1,6 +1,8 @@
 // Automation AI steps and Settings → AI (ROADMAP item 25 phases 2 and 3).
 // Mirrors backend/src/constants/ai.js (tests/unit/ai-model.spec.js checks it).
 
+import { DATA_CLASSES } from '@/models/api-tokens'
+
 export const AI_PROVIDERS = [
   { value: 'anthropic', title: 'Anthropic (Claude)' },
   { value: 'openai-compatible', title: 'OpenAI-compatible endpoint (Ollama, vLLM, …)' }
@@ -44,6 +46,9 @@ export const AI_LIMITS = {
   automationShare: [0, 90]
 }
 
+// What Settings → AI may allow the model (backend AI_DATA_CLASSES); metrics opens no tool
+export const AI_DATA_CLASSES = DATA_CLASSES.filter((c) => c.value !== 'metrics')
+
 // What an AI Analyze step can send (backend AI_CONTEXT_SECTIONS)
 export const AI_CONTEXT_SECTIONS = [
   { value: 'device', title: 'The device', hint: 'status, model, firmware, open alerts', dataClass: 'inventory' },
@@ -51,6 +56,7 @@ export const AI_CONTEXT_SECTIONS = [
   { value: 'history', title: 'The device\'s history', hint: 'ping and cloud status, restarts, backups', dataClass: 'inventory' },
   { value: 'activity', title: 'Recent activity', hint: 'the device\'s, or the fleet\'s when the run has no device', dataClass: 'inventory' },
   { value: 'fleet', title: 'Fleet summary and open alerts', hint: 'for a shift report', dataClass: 'inventory' },
+  { value: 'checks', title: 'Service checks', hint: 'the device\'s, or all of them when the run has no device', dataClass: 'inventory' },
   { value: 'neighbors', title: 'LLDP/CDP neighbors', hint: 'needs the network class', dataClass: 'network' },
   { value: 'config-diff', title: 'The config change', hint: 'scrubbed diff; needs the config class', dataClass: 'config' }
 ]

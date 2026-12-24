@@ -22,6 +22,7 @@ const engine = require('../services/automation/engine');
 const scheduleService = require('../services/automation/schedule.service');
 const approvals = require('../services/automation/approvals');
 const runStats = require('../services/run-stats');
+const { readConfig, withoutConfig } = require('../services/automation/run-privacy');
 const logger = require('../utils/logger');
 const { INTERRUPTED } = require('../services/housekeeping.service');
 
@@ -100,7 +101,7 @@ async function runAutomation({ automationId, executionId, deviceId, alertId, con
 
   return execute({
     automation,
-    execution: { id: executionRow.id, startedAt, trigger },
+    execution: { id: executionRow.id, trigger },
     device,
     alert,
     alertId,
@@ -114,8 +115,9 @@ async function runAutomation({ automationId, executionId, deviceId, alertId, con
 
 /**
  * Run the engine (a new pass, or a resumed one) and record the outcome: a
- * finished run gets its status, duration and output; a waiting one keeps
- * running time open and records its approvals.
+ * finished run gets its status, duration and output; a waiting one records
+ * its approvals. The duration is working time: a run that paused adds each
+ * pass, not the wait (`execution.worked`, saved with the row at each pause).
  */
 async function execute(pass) {
   active.add(pass.execution.id);
@@ -128,6 +130,8 @@ async function execute(pass) {
 
 async function runPass({ automation, execution, device, alert, alertId, configChange, check, resume }) {
   const prisma = getPrisma();
+  const passStartedAt = Date.now();
+  const worked = () => (execution.worked || 0) + (Date.now() - passStartedAt);
   const shouldStop = async () => {
     const row = await prisma.execution.findUnique({ where: { id: execution.id }, select: { status: true } });
     return row?.status === 'cancelled';
@@ -154,7 +158,7 @@ async function runPass({ automation, execution, device, alert, alertId, configCh
 
   if (status === 'waiting') {
     // Cancelled while this pass ran: the cancel route already closed the row.
-    const { count } = await prisma.execution.updateMany({ where: { id: execution.id, status: 'running' }, data: { status, output, error } });
+    const { count } = await prisma.execution.updateMany({ where: { id: execution.id, status: 'running' }, data: { status, output, error, duration: worked() } });
     if (!count) return { executionId: execution.id, status: 'cancelled' };
     await approvals.request({ execution, automation, device, alertId: alertId || alert?.id || null, configChange, result });
     emit('automation:waiting', { executionId: execution.id, automationId: automation.id, automation: summary, deviceId: device?.id || null, trigger });
@@ -163,13 +167,16 @@ async function runPass({ automation, execution, device, alert, alertId, configCh
   }
 
   const completedAt = new Date();
-  const duration = completedAt - execution.startedAt;
+  const duration = worked();
   await prisma.execution.update({
     where: { id: execution.id },
     data: { status, completedAt, duration, output, error },
   });
   await prisma.automation.update({ where: { id: automation.id }, data: { lastRun: completedAt } });
-  emit('automation:completed', { executionId: execution.id, automationId: automation.id, automation: summary, deviceId: device?.id || null, status, output, error, duration, trigger });
+  // Everyone signed in gets this, so an answer from config data stays out; a
+  // page that may show it reloads the run (`restricted`).
+  const seen = readConfig(output.results) ? { error: withoutConfig({ output, error }).error, restricted: true } : { output, error };
+  emit('automation:completed', { executionId: execution.id, automationId: automation.id, automation: summary, deviceId: device?.id || null, status, ...seen, duration, trigger });
   logger.info('Automation run finished', { automationId: automation.id, executionId: execution.id, status, trigger });
   return { executionId: execution.id, status };
 }
@@ -179,7 +186,7 @@ async function resumeAutomation({ executionId }) {
   const prisma = getPrisma();
   const row = await prisma.execution.findUnique({
     where: { id: executionId },
-    select: { id: true, status: true, startedAt: true, trigger: true, automationId: true, deviceId: true },
+    select: { id: true, status: true, duration: true, trigger: true, automationId: true, deviceId: true },
   });
   if (!row || row.status !== 'waiting') return { executionId, status: row?.status || 'missing' };
   const inputs = await approvals.resumeInputs(executionId);
@@ -197,7 +204,7 @@ async function resumeAutomation({ executionId }) {
   return execute({
     // The graph as it ran, not as it may have been edited since.
     automation: { id: row.automationId, name: automation?.name || 'Deleted automation', elements: inputs.elements },
-    execution: { id: executionId, startedAt: row.startedAt || new Date(), trigger: row.trigger },
+    execution: { id: executionId, worked: row.duration, trigger: row.trigger },
     device,
     alert,
     alertId: inputs.alertId,

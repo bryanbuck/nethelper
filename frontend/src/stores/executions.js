@@ -47,12 +47,13 @@ export const useExecutionsStore = defineStore('executions', () => {
     if (!patchRow(executionId, { status: 'running', startedAt: new Date().toISOString() })) staleAt.value = Date.now()
   }
 
-  function handleCompleted({ executionId, status, error, duration, output }) {
+  function handleCompleted({ executionId, status, error, duration, output, restricted }) {
     const patch = { status, completedAt: new Date().toISOString() }
     if (error !== undefined) patch.error = error
     if (duration !== undefined) patch.duration = duration
     if (output !== undefined) patch.output = output
-    if (!patchRow(executionId, patch)) staleAt.value = Date.now()
+    // restricted: the event left out what only some may read, so fetch the row
+    if (!patchRow(executionId, patch) || restricted) staleAt.value = Date.now()
   }
 
   // Paused at a User Approval step, or going on after the decision
