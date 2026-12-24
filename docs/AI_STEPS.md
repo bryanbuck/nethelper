@@ -12,7 +12,7 @@ There are two steps. **AI Analyze** makes one call over data you pick. **AI Inve
 
 The model **informs; the workflow decides.** Either step returns an answer and nothing else. The model can't choose an action, a recipient or a URL. Investigate's tools only read what NetHelper has stored. What happens next is up to the steps you placed after it.
 
-> **Status:** on the `feat/ai-analyze` branch, not in a release yet (ROADMAP item 25, phases 2 and 3). Tested with a stubbed model only.
+> **Status:** on the `feat/ai-analyze` branch, not in a release yet (ROADMAP item 25, phases 2 and 3). Checked in a browser with a stand-in model (2026-12-23), not with a real one yet.
 
 This is separate from [MCP](MCP.md). There, an assistant you run brings its own model and reads NetHelper through an API token. Here, NetHelper calls a model itself, with the key an admin sets in **Settings → AI**.
 
@@ -73,7 +73,7 @@ The model asks for tools, NetHelper runs them and hands back the results, and th
 
 The answer is AI Analyze's five fields plus **`report`**: what the model checked and found, in a few paragraphs (`{{steps.probe.report}}`). Run history shows the report, why the investigation stopped, and which tools it used.
 
-An investigation makes several model calls. Each one counts against the daily and monthly budgets and the calls per hour, which are checked again before every call. Turning AI steps off stops a running investigation before its next call. Cancelling the run stops it at once.
+An investigation makes several model calls. Each one counts against the daily and monthly budgets and the calls per hour, which are checked again before every call. Turning AI steps off stops a running investigation before its next call. Cancelling the run stops it within a few seconds, and the step reads Cancelled.
 
 ## Branch on the answer
 
@@ -90,7 +90,7 @@ An AI answer should not be the only thing between an alert and an action. Put a 
 
 The run stops at the step with the status **Waiting for approval**. Other branches of the workflow carry on. Operators and admins with NetHelper open see "Approval needed" in the status bar. In **Run History** the run shows the question with **Approve** and **Reject** buttons and an optional note. The green output is taken when someone approves, and the red one when they reject or nobody decides in time. The run goes on with the workflow as it was when it paused, even if someone edits it meanwhile. If the automation is disabled while it waits, the run fails instead. Cancelling a waiting run cancels its question. Each decision is in the audit log with who made it and their note. A decision made while Redis is down is kept, and the run goes on within about 10 minutes of Redis coming back.
 
-> **Status:** on `feat/ai-analyze` with the AI steps (ROADMAP item 25, phase 4a). Not tried in a browser yet.
+> **Status:** on `feat/ai-analyze` with the AI steps (ROADMAP item 25, phase 4a). Checked in a browser on desktop and phone: approve, reject, expiry, cancel and a restart while waiting (2026-12-23).
 
 ## Let the model propose actions
 
@@ -109,7 +109,7 @@ To act on them:
 
 NetHelper refuses to save a workflow where Carry Out Proposals can be reached any other way: on the red output, by a path around the approval, behind an approval before the AI step, or behind a disabled one. When it runs, it checks again that the automation's owner is still an operator or admin and that each target is still allowed. Each action is in the audit log with who approved it. To skip the approval when the model proposes nothing, branch on Step Output **Number of proposed actions** at least 1 first.
 
-> **Status:** on `feat/ai-analyze` (ROADMAP item 25, phase 4b). Not tried with a real model or in a browser yet.
+> **Status:** on `feat/ai-analyze` (ROADMAP item 25, phase 4b). Checked in a browser with a stand-in model and switch (2026-12-23), not with a real model yet.
 
 ## Ask about the network (the Ask panel)
 
@@ -124,7 +124,7 @@ Type a question, for example "Why did core-sw-1 go offline last night?" or "Wher
 - One question at a time per person. Each question counts against the same budgets, hourly cap and concurrency as the automation steps, minus the part kept for automations, and each person has a number of questions a day.
 - The audit log has every tool call as you (`ai.tool-call`, `via: ask`) and one `ai.llm-call` row per question with its tokens. The question's text is not stored, only its length.
 
-> **Status:** on `feat/ai-analyze` (ROADMAP item 25, phase 4c). Not tried with a real model or in a browser yet.
+> **Status:** on `feat/ai-analyze` (ROADMAP item 25, phase 4c). Checked in a browser with a stand-in model (2026-12-23), not with a real one yet.
 
 ## Spending and limits
 
