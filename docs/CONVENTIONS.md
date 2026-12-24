@@ -24,6 +24,7 @@ Rules the code depends on that aren't obvious from reading one file. Workflow is
 - **Automation schedules live in the graph.** Never write `Schedule` rows; a route that writes an automation calls the schedule service's `sync()`.
 - **Cron expressions go through `utils/cron.js` `parseCron()`** before they are saved and before they reach a Bull `repeat`: Bull times jobs with its own older `cron-parser`, which refuses some of what ours accepts (`H`, `@weekdays`) and has no size limit.
 - **A runnable automation node** is added to `services/automation/nodes.js` and `frontend/src/models/automation-nodes.js` together. An unknown node fails validation; never let one pretend to run.
+- **A new alert rule or device event needs a guide** in `constants/event-guides.js`: what it means and what to check, in plain words. Say only what was observed ("got no answer to ping"), never a cause NetHelper can't see, and link vendor documentation instead of copying it. A test fails for an alert rule without one.
 
 ## Data and secrets
 

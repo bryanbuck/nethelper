@@ -10,4 +10,9 @@ router.use(authenticate);
 // changes, device alerts; port changes on request). Read-only.
 router.get('/', validateActivity.list, activityController.list);
 
+// One item (or an alert, for the Alerts page) in detail: what it means, what to
+// check, whether it is still so, and related data. Stored data only: no device
+// or cloud is contacted.
+router.get('/:id', validateActivity.id, activityController.get);
+
 module.exports = router;

@@ -135,6 +135,10 @@ function changes(row, alarm, deviceId) {
   if (row.count !== alarm.count) patch.count = alarm.count;
   if (row.severity !== alarm.severity) patch.severity = alarm.severity;
   if (!row.deviceId && deviceId) patch.deviceId = deviceId;
+  // Details the row was stored without (an older NetHelper, a site list that couldn't be read).
+  if (!row.siteName && alarm.siteName) patch.siteName = alarm.siteName;
+  if (!row.summary && alarm.summary) patch.summary = alarm.summary;
+  if (alarm.data && row.data && Object.keys(alarm.data).sort().join() !== Object.keys(row.data).sort().join()) patch.data = alarm.data;
   return Object.keys(patch).length ? patch : null;
 }
 

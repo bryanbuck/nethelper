@@ -53,6 +53,47 @@ describe('MistProvider.listAlarms', () => {
     });
     request.mockRestore();
   });
+
+  // Field names and entity shapes as Mist sent them on 2026-12-23 (its own
+  // alarm_defs examples differ: they carry a suggestion the live alarms don't).
+  test('Marvis alarms name their device, site and VLAN from impacted_entities', async () => {
+    const marvis = (id, type, extra) => ({
+      id, type, group: 'marvis', severity: 'critical', status: 'open', timestamp: 1761130000, last_seen: 1761130000, count: 1, site_id: 's1', ...extra,
+    });
+    const request = jest.spyOn(provider, 'request').mockResolvedValue({
+      results: [
+        marvis('m1', 'switch_offline', { entity_macs: ['d420b02000fa'], impacted_entities: [{ entity_type: 'switch', entity_mac: 'd420b02000fa', entity_name: 'EX-1' }] }),
+        marvis('m2', 'ap_offline', {
+          port_ids: ['ge-0/0/4'],
+          connected_switch_macs: ['d420b02000fa'],
+          impacted_entities: [{
+            entity_type: 'ap', entity_mac: 'aabbcc000001', entity_name: 'AP-1', connected_switch_mac: 'd420b02000fa', connected_switch_name: 'EX-1', port_id: 'ge-0/0/4',
+          }],
+        }),
+        marvis('m3', 'missing_vlan', {
+          port_ids: ['ge-0/0/10'],
+          missing_vlan_ids: ['109'],
+          impacted_entities: [{ entity_type: 'switch_interface', entity_mac: 'd420b02000fa', port_id: 'ge-0/0/10', missing_vlan_id: '109' }],
+        }),
+        marvis('m4', 'minis_dhcp_failure', { entity_ids: ['20'], impacted_entities: [{ entity_type: 'impacted VLANs', entity_name: 'vlan', entity_id: '20' }] }),
+      ],
+    });
+    const sites = jest.spyOn(provider, 'listSites').mockResolvedValue([{ id: 's1', name: 'Branch' }]);
+
+    const { alarms } = await provider.listAlarms({ since });
+    expect(alarms.map((a) => a.siteName)).toEqual(['Branch', 'Branch', 'Branch', 'Branch']);
+    expect(alarms[0]).toMatchObject({ macs: ['d4:20:b0:20:00:fa'], hostnames: ['EX-1'] });
+    // The AP is the subject; its switch is where it was plugged in, and the port is the switch's.
+    expect(alarms[1]).toMatchObject({ macs: ['aa:bb:cc:00:00:01'], hostnames: ['AP-1'], summary: null });
+    expect(alarms[1].data).toEqual({ siteId: 's1', connectedTo: { mac: 'd4:20:b0:20:00:fa', name: 'EX-1', port: 'ge-0/0/4' } });
+    expect(alarms[2]).toMatchObject({ macs: ['d4:20:b0:20:00:fa'], summary: 'VLAN 109 is missing on port ge-0/0/10', data: { ports: ['ge-0/0/10'], vlans: ['109'] } });
+    expect(alarms[3]).toMatchObject({ macs: [], summary: 'Impacted VLANs: 20' });
+
+    await provider.listAlarms({ since });
+    expect(sites).toHaveBeenCalledTimes(1); // names are kept for an hour
+    request.mockRestore();
+    sites.mockRestore();
+  });
 });
 
 describe('ArubaCentralProvider.listAlarms', () => {

@@ -3023,6 +3023,30 @@
             }
           },
           "response": []
+        },
+        {
+          "name": "GET /activity/:id",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/activity/:id",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "activity",
+                ":id"
+              ],
+              "variable": [
+                {
+                  "key": "id",
+                  "value": ""
+                }
+              ]
+            }
+          },
+          "response": []
         }
       ]
     },

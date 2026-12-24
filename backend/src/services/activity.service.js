@@ -150,6 +150,110 @@ function parseOptions({
   };
 }
 
+// What the feed reads of each source, and how a row becomes an item. Shared
+// with the detail panel (event-detail.service.js), so both say the same.
+const SELECT = {
+  event: {
+    id: true, deviceId: true, type: true, port: true, data: true, source: true, occurredAt: true,
+    device: { select: { type: true } },
+  },
+  backup: { id: true, deviceId: true, deviceName: true, trigger: true, createdAt: true, warning: true },
+  alert: {
+    id: true, rule: true, severity: true, status: true, deviceId: true, port: true,
+    title: true, message: true, firstSeenAt: true, resolvedAt: true, resolvedBy: true,
+  },
+  check: {
+    id: true, checkId: true, deviceId: true, status: true, previous: true, message: true, occurredAt: true,
+    check: { select: { name: true, type: true } },
+  },
+  'cloud-alarm': {
+    id: true, provider: true, type: true, name: true, category: true, severity: true, stateful: true, status: true,
+    deviceId: true, siteName: true, summary: true, count: true, raisedAt: true, clearedAt: true, clearedReason: true, data: true,
+  },
+};
+
+const eventItem = (e) => ({
+  id: `event:${e.id}`,
+  kind: 'event',
+  category: categoryOf(e.type, e.device?.type),
+  type: e.type,
+  at: e.occurredAt,
+  deviceId: e.deviceId,
+  port: e.port,
+  source: e.source,
+  data: e.data || {},
+});
+
+const configItem = (b) => ({
+  id: `backup:${b.id}`,
+  kind: 'config',
+  category: 'config',
+  type: 'config.changed',
+  at: b.createdAt,
+  deviceId: b.deviceId,
+  deviceName: b.deviceName,
+  backupId: b.id,
+  trigger: b.trigger,
+  ...(b.warning && { warning: b.warning }),
+});
+
+/** @param {'opened'|'resolved'} phase */
+const alertItem = (a, phase) => ({
+  id: `alert:${a.id}:${phase}`,
+  kind: 'alert',
+  category: 'alert',
+  type: `alert.${phase}`,
+  at: phase === 'opened' ? a.firstSeenAt : a.resolvedAt,
+  deviceId: a.deviceId,
+  port: a.port,
+  alertId: a.id,
+  rule: a.rule,
+  severity: a.severity,
+  title: a.title,
+  message: a.message,
+  status: a.status,
+  ...(phase === 'resolved' && { resolvedBy: a.resolvedBy }),
+});
+
+const checkItem = (e) => ({
+  id: `check:${e.id}`,
+  kind: 'check',
+  category: 'check',
+  type: `check.${e.status}`,
+  at: e.occurredAt,
+  deviceId: e.deviceId,
+  checkId: e.checkId,
+  checkName: e.check?.name || null,
+  checkType: e.check?.type || null,
+  status: e.status,
+  previous: e.previous,
+  message: e.message,
+});
+
+/** @param {'raised'|'cleared'} phase */
+const cloudAlarmItem = (a, phase) => ({
+  id: `cloud-alarm:${a.id}:${phase}`,
+  kind: 'cloud-alarm',
+  category: 'cloud-alarm',
+  type: `cloud-alarm.${phase}`,
+  at: phase === 'raised' ? a.raisedAt : a.clearedAt,
+  deviceId: a.deviceId,
+  siteName: a.siteName,
+  alarmId: a.id,
+  provider: a.provider,
+  alarmType: a.type,
+  name: a.name,
+  alarmCategory: a.category,
+  severity: a.severity,
+  summary: a.summary,
+  stateful: a.stateful,
+  status: a.status,
+  // Incidents the cloud folded into this one alarm (Mist), not our folding.
+  incidents: a.count,
+  ...(a.data?.ports && { ports: a.data.ports }),
+  ...(phase === 'cleared' && { clearedReason: a.clearedReason }),
+});
+
 async function eventItems(prisma, opts, deviceWhere, timeWhere) {
   const kinds = opts.categories.filter((c) => EVENT_WHERE[c]);
   if (!kinds.length) return { rows: [], full: false };
@@ -161,24 +265,11 @@ async function eventItems(prisma, opts, deviceWhere, timeWhere) {
     },
     orderBy: { occurredAt: 'desc' },
     take: opts.limit,
-    select: {
-      id: true, deviceId: true, type: true, port: true, data: true, source: true, occurredAt: true,
-      device: { select: { type: true } },
-    },
+    select: SELECT.event,
   });
   return {
     full: rows.length === opts.limit,
-    rows: rows.map((e) => ({
-      id: `event:${e.id}`,
-      kind: 'event',
-      category: categoryOf(e.type, e.device?.type),
-      type: e.type,
-      at: e.occurredAt,
-      deviceId: e.deviceId,
-      port: e.port,
-      source: e.source,
-      data: e.data || {},
-    })),
+    rows: rows.map(eventItem),
   };
 }
 
@@ -193,7 +284,7 @@ async function configItems(prisma, opts, deviceWhere, timeWhere) {
     },
     orderBy: { createdAt: 'desc' },
     take: opts.limit,
-    select: { id: true, deviceId: true, deviceName: true, trigger: true, createdAt: true, warning: true },
+    select: SELECT.backup,
   });
   if (!rows.length) return { rows: [], full: false };
 
@@ -209,18 +300,7 @@ async function configItems(prisma, opts, deviceWhere, timeWhere) {
     full: rows.length === opts.limit,
     rows: rows
       .filter((b) => firstAt.get(b.deviceId) !== new Date(b.createdAt).getTime())
-      .map((b) => ({
-        id: `backup:${b.id}`,
-        kind: 'config',
-        category: 'config',
-        type: 'config.changed',
-        at: b.createdAt,
-        deviceId: b.deviceId,
-        deviceName: b.deviceName,
-        backupId: b.id,
-        trigger: b.trigger,
-        ...(b.warning && { warning: b.warning }),
-      })),
+      .map(configItem),
   };
 }
 
@@ -230,10 +310,7 @@ async function alertItems(prisma, opts, deviceWhere, timeWhere) {
     ...(deviceWhere.deviceId ? deviceWhere : { deviceId: { not: null } }),
     rule: { notIn: FEED_EXCLUDED_ALERT_RULES },
   };
-  const select = {
-    id: true, rule: true, severity: true, status: true, deviceId: true, port: true,
-    title: true, message: true, firstSeenAt: true, resolvedAt: true, resolvedBy: true,
-  };
+  const select = SELECT.alert;
   const [opened, resolved] = await Promise.all([
     prisma.alert.findMany({
       where: { ...base, ...(timeWhere && { firstSeenAt: timeWhere }) },
@@ -249,25 +326,9 @@ async function alertItems(prisma, opts, deviceWhere, timeWhere) {
       select,
     }),
   ]);
-  const item = (a, phase) => ({
-    id: `alert:${a.id}:${phase}`,
-    kind: 'alert',
-    category: 'alert',
-    type: `alert.${phase}`,
-    at: phase === 'opened' ? a.firstSeenAt : a.resolvedAt,
-    deviceId: a.deviceId,
-    port: a.port,
-    alertId: a.id,
-    rule: a.rule,
-    severity: a.severity,
-    title: a.title,
-    message: a.message,
-    status: a.status,
-    ...(phase === 'resolved' && { resolvedBy: a.resolvedBy }),
-  });
   return {
     full: opened.length === opts.limit || resolved.length === opts.limit,
-    rows: [...opened.map((a) => item(a, 'opened')), ...resolved.map((a) => item(a, 'resolved'))],
+    rows: [...opened.map((a) => alertItem(a, 'opened')), ...resolved.map((a) => alertItem(a, 'resolved'))],
   };
 }
 
@@ -283,36 +344,17 @@ async function checkItems(prisma, opts, deviceWhere, timeWhere) {
     },
     orderBy: { occurredAt: 'desc' },
     take: opts.limit,
-    select: {
-      id: true, checkId: true, deviceId: true, status: true, previous: true, message: true, occurredAt: true,
-      check: { select: { name: true, type: true } },
-    },
+    select: SELECT.check,
   });
   return {
     full: rows.length === opts.limit,
-    rows: rows.map((e) => ({
-      id: `check:${e.id}`,
-      kind: 'check',
-      category: 'check',
-      type: `check.${e.status}`,
-      at: e.occurredAt,
-      deviceId: e.deviceId,
-      checkId: e.checkId,
-      checkName: e.check?.name || null,
-      checkType: e.check?.type || null,
-      status: e.status,
-      previous: e.previous,
-      message: e.message,
-    })),
+    rows: rows.map(checkItem),
   };
 }
 
 async function cloudAlarmItems(prisma, opts, alarmWhere, timeWhere) {
   if (!opts.categories.includes('cloud-alarm')) return { rows: [], full: false };
-  const select = {
-    id: true, provider: true, name: true, category: true, severity: true, stateful: true, status: true,
-    deviceId: true, siteName: true, summary: true, count: true, raisedAt: true, clearedAt: true, clearedReason: true, data: true,
-  };
+  const select = SELECT['cloud-alarm'];
   const [raised, cleared] = await Promise.all([
     prisma.cloudAlarm.findMany({
       where: { ...alarmWhere, ...(timeWhere && { raisedAt: timeWhere }) },
@@ -327,30 +369,9 @@ async function cloudAlarmItems(prisma, opts, alarmWhere, timeWhere) {
       select,
     }),
   ]);
-  const item = (a, phase) => ({
-    id: `cloud-alarm:${a.id}:${phase}`,
-    kind: 'cloud-alarm',
-    category: 'cloud-alarm',
-    type: `cloud-alarm.${phase}`,
-    at: phase === 'raised' ? a.raisedAt : a.clearedAt,
-    deviceId: a.deviceId,
-    siteName: a.siteName,
-    alarmId: a.id,
-    provider: a.provider,
-    name: a.name,
-    alarmCategory: a.category,
-    severity: a.severity,
-    summary: a.summary,
-    stateful: a.stateful,
-    status: a.status,
-    // Incidents the cloud folded into this one alarm (Mist), not our folding.
-    incidents: a.count,
-    ...(a.data?.ports && { ports: a.data.ports }),
-    ...(phase === 'cleared' && { clearedReason: a.clearedReason }),
-  });
   return {
     full: raised.length === opts.limit || cleared.length === opts.limit,
-    rows: [...raised.map((a) => item(a, 'raised')), ...cleared.map((a) => item(a, 'cleared'))],
+    rows: [...raised.map((a) => cloudAlarmItem(a, 'raised')), ...cleared.map((a) => cloudAlarmItem(a, 'cleared'))],
   };
 }
 
@@ -435,5 +456,6 @@ async function list(options) {
 
 module.exports = {
   list, collapse, parseOptions, ActivityError,
+  SELECT, eventItem, configItem, alertItem, checkItem, cloudAlarmItem,
   CATEGORIES, DEFAULT_CATEGORIES, FEED_EXCLUDED_ALERT_RULES, FLAP_WINDOW_MS,
 };

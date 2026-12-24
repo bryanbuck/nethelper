@@ -19,6 +19,19 @@ class ActivityService {
       throw handleApiError(error, 'loading activity')
     }
   }
+
+  /**
+   * One item or alert in detail: its guide, whether it is still so, related data.
+   * @param {string} id - a feed item id, or `alert:<alert id>`
+   */
+  async get(id) {
+    try {
+      const response = await api.get(`/activity/${encodeURIComponent(id)}`)
+      return response.data.data
+    } catch (error) {
+      throw handleApiError(error, 'loading this event')
+    }
+  }
 }
 
 export default new ActivityService()
