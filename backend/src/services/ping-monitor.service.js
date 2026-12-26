@@ -10,6 +10,7 @@ const { createSweepPlan, GAP_MS } = require('./ping-sweep-plan');
 const sweepStats = require('./ping-sweep-stats');
 const runStats = require('./run-stats');
 const pingRollup = require('./ping-rollup.service');
+const ownNetwork = require('./own-network.service');
 
 // One subject for the monitor's own alerts (ping.sweep-overrun, ping.capacity).
 const MONITOR_SUBJECT = 'ping-monitor';
@@ -233,6 +234,14 @@ class PingMonitorService {
         timestamp: startedAt,
       };
 
+      // Without a network of its own NetHelper learns nothing about any device
+      // (own-network.service.js): nobody is pinged, counted or marked offline.
+      const paused = () => this.pauseSweep({ startedAt, manual, notPinged: devices.length });
+      if (await ownNetwork.check(toPing.map((d) => d.ipAddress))) {
+        paused();
+        return;
+      }
+
       // The rules for this sweep, tightened while it runs if the devices left
       // won't fit in the time left (ping-sweep-plan.js).
       const plan = createSweepPlan({ config: this.config, devices: toPing, priorMissRate: this.lastMissRate });
@@ -253,9 +262,10 @@ class PingMonitorService {
       // A pool, not batches: each worker takes the next device as soon as its
       // own finishes, so one that doesn't answer holds up one slot, not 20.
       let next = 0;
+      let lost = false;
       const workers = [];
       const worker = async () => {
-        while (next < queue.length) {
+        while (!lost && next < queue.length) {
           const device = queue[next];
           next += 1;
           try {
@@ -265,6 +275,11 @@ class PingMonitorService {
               onFirst: (alive) => plan.firstResult(device, alive),
             });
             plan.finished(device);
+            // The network went during the sweep: this silence isn't the device's.
+            if (!result.alive && (lost || await ownNetwork.recheck())) {
+              lost = true;
+              return;
+            }
             const status = await this.updateDeviceStatus(device.id, device.name, result.alive, result.time, device.consecutiveFailures, device.pingStatus, device);
             // The hourly history (ping-rollup.service.js): in memory, written every few minutes.
             pingRollup.record(device.id, { alive: result.alive, time: result.time, offline: status === 'offline' });
@@ -290,6 +305,10 @@ class PingMonitorService {
       staff();
       // The list grows while it is awaited; a worker never rejects.
       for (let i = 0; i < workers.length; i += 1) await workers[i];
+      if (lost) {
+        paused();
+        return;
+      }
       this.lastCheckStats.durationMs = Date.now() - startedAt.getTime();
 
       logger.debug(`Ping check completed: ${this.lastCheckStats.successful} successful, ${this.lastCheckStats.failed} failed out of ${this.lastCheckStats.total} devices in ${(this.lastCheckStats.durationMs / 1000).toFixed(1)}s`);
@@ -302,6 +321,21 @@ class PingMonitorService {
     } finally {
       this.running = null;
     }
+  }
+
+  /**
+   * A sweep not made, or given up, because the server has no network. It counts
+   * as a run (the schedule works, so no job.stalled) but not in the sweep
+   * history: it says nothing about capacity.
+   */
+  pauseSweep({ startedAt, manual, notPinged }) {
+    const startMs = startedAt.getTime();
+    this.lastCheckStats = {
+      ...this.lastCheckStats, notPinged, durationMs: Date.now() - startMs, noNetwork: true,
+    };
+    if (!manual) this.lastScheduledStart = startMs;
+    runStats.record(RUN_STATS_JOB, { startedAt: startMs, durationMs: this.lastCheckStats.durationMs, manual, items: 0 });
+    logger.debug('Ping sweep paused: NetHelper has no network');
   }
 
   /**

@@ -26,6 +26,7 @@ const { makeWanSnapshot } = require('./wan-snapshot');
 const { buildGraph, buildResolver, discoveredSummary } = require('./graph');
 const { stpByDeviceFrom } = require('./link-stp');
 const logger = require('../../utils/logger');
+const failureLog = require('../../utils/failure-log').createFailureLog('topology');
 const { mapPool } = require('../../utils/pool');
 const watchedDeviceService = require('../watched-device.service');
 const { normalizeMac } = require('../../utils/device-key');
@@ -309,7 +310,7 @@ class TopologyService {
       result = await this.collectNeighbors(device, run);
     } catch (error) {
       const status = error instanceof TopologySkip ? error.status : 'failed';
-      if (status === 'failed') logger.warn(`topology: collection failed for ${device.name}: ${error.message}`);
+      if (status === 'failed') failureLog.failed(device.id, `collecting ${device.name}`, error.message);
       await prisma.deviceTopologyState.upsert({
         where: { deviceId: device.id },
         create: { deviceId: device.id, status, reason: error.message, collectedAt: now },
@@ -317,6 +318,8 @@ class TopologyService {
       });
       return { deviceId: device.id, name: device.name, status, reason: error.message };
     }
+
+    failureLog.ok(device.id, `collecting ${device.name}`);
 
     const existing = await prisma.deviceLink.findMany({ where: { deviceId: device.id } });
     const { creates, updates, changes } = reconcileLinks(existing, result.neighbors, {

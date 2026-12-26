@@ -15,6 +15,8 @@ const mockPrisma = {
     create: jest.fn(async ({ data }) => ({ id: 'e1', occurredAt: new Date(), ...data })),
   },
 };
+// NetHelper's own network is up unless a test says otherwise.
+jest.mock('../../src/services/own-network.service', () => ({ check: jest.fn(async () => false), recheck: jest.fn(async () => false), isLost: jest.fn(() => false) }));
 jest.mock('../../src/config/database', () => ({ getPrisma: () => mockPrisma }));
 jest.mock('../../src/services/alert.service', () => ({ raise: jest.fn(), clear: jest.fn() }));
 jest.mock('../../src/websocket/socket.handler', () => ({ getIO: () => ({ emit: jest.fn() }) }));
@@ -301,5 +303,37 @@ describe('stats for System Status', () => {
     expect(result.standingOfflineMs).toBe(3000);
     expect(result.trend).toMatchObject({ added: 15, addedWatched: 12 });
     expect(result).toMatchObject({ enabled: true, last: null, running: null, overruns: 0, capacity: { ready: false } });
+  });
+});
+
+describe('when NetHelper itself has no network', () => {
+  const ownNetwork = require('../../src/services/own-network.service');
+  const runStats = require('../../src/services/run-stats');
+  const deviceUpdates = () => mockPrisma.device.update.mock.calls.length;
+
+  test('nobody is pinged, counted or marked, and the run still counts as made', async () => {
+    mockPrisma.device.findMany.mockResolvedValueOnce([dev(1), dev(2, { pingStatus: 'warning', consecutiveFailures: 2 })]);
+    ownNetwork.check.mockResolvedValueOnce(true);
+    const probe = jest.spyOn(pingMonitor, 'pingDevice');
+    const before = runStats.job('ping-sweep').lastFinishedAt;
+    await pingMonitor.checkAllDevices();
+    expect(ownNetwork.check).toHaveBeenCalledWith(['10.0.0.1', '10.0.0.2']);
+    expect(probe).not.toHaveBeenCalled();
+    expect(deviceUpdates()).toBe(0);
+    expect(alertService.raise).not.toHaveBeenCalled();
+    expect(pingMonitor.history.records).toHaveLength(0);
+    expect(runStats.job('ping-sweep').lastFinishedAt).not.toBe(before);
+    expect(pingMonitor.lastCheckStats).toMatchObject({ noNetwork: true, failed: 0, notPinged: 2 });
+  });
+
+  test('lost during a sweep: silence is not held against the devices, and the sweep stops', async () => {
+    mockPrisma.device.findMany.mockResolvedValueOnce(Array.from({ length: 60 }, (_, i) => dev(i + 1, { pingStatus: 'offline', consecutiveFailures: 9 })));
+    ownNetwork.recheck.mockResolvedValue(true);
+    const probe = jest.spyOn(pingMonitor, 'pingDevice').mockResolvedValue({ alive: false, time: null });
+    await pingMonitor.checkAllDevices();
+    ownNetwork.recheck.mockResolvedValue(false);
+    expect(probe.mock.calls.length).toBeLessThanOrEqual(pingMonitor.config.maxConcurrency);
+    expect(deviceUpdates()).toBe(0);
+    expect(pingMonitor.history.records).toHaveLength(0);
   });
 });

@@ -41,6 +41,7 @@ const aging = require('./client-aging');
 const stpAlerts = require('./stp-alerts');
 const expectedAlerts = require('./expected-alerts');
 const logger = require('../../utils/logger');
+const failureLog = require('../../utils/failure-log').createFailureLog('port-clients');
 
 /**
  * Put spanning-tree state on the port summary (mutates `summary`). The
@@ -306,6 +307,7 @@ class PortClientService {
       }
       try {
         const direct = await readDirect(device, credentials, source);
+        failureLog.ok(`${device.id}:${source}`, `${source} read of ${device.name}`);
         out.direct = direct;
         out.source = source;
         out.label = direct.label;
@@ -317,7 +319,7 @@ class PortClientService {
         }
         directFailed = true;
         out.errors[source] = error.message;
-        logger.warn(`port-clients: ${source} read failed for ${device.name}: ${error.message}`);
+        failureLog.failed(`${device.id}:${source}`, `${source} read of ${device.name}`, error.message);
       }
     }
 

@@ -27,6 +27,7 @@ Checks that need real equipment, a real host or a browser. Each names the item t
 - [ ] **Discovery's MAC sources on the lab** (item 4–5c, in `0.9.3-beta.2`; before 0.9.3): scan a routed VLAN and a subnet with a cloud AP matched by IP, and check each host's MAC source or the reason it has none; repeat in a bridged Docker install.
 - [ ] **Unknown and check-decided status on real devices** (items 26 and 3a, in `0.9.3-beta.2`): a direct device with ping turned off reading Unknown on the Devices page and in System Status's counts; a watched device whose check decides its status showing that status on the Network Map, in 2D and 3D.
 - [ ] **Reports on the real fleet** (item 28, in `0.9.3-beta.3`; before 0.9.3): after a few days, the Availability report against the dashboard and against what Central shows for the same devices; an outage you caused counted once with the right length; a device merge keeping its history. One report printed from your own browser (page numbers at the bottom right, not doubled by the browser's own footer). In the first days of January 2027, December among the summary's periods and in its "Month by month" table.
+- [ ] **NetHelper losing its own network** (items 2 and 22, for 0.9.3): disconnect the server for ten minutes; no device goes offline, **NetHelper has no network** opens and resolves, the Availability report shows the time as not measured, and one delayed digest arrives afterwards.
 - [ ] **The detail panel in daily use** (item 14, in `0.9.3-beta.4`): left open through a real outage and its recovery, it follows along without a reload; the next Marvis alarm links to its device.
 - [ ] **Meraki beyond the first organization**: what [`MERAKI.md`](MERAKI.md) "Still open" lists (MX, stacks, templates, `alerting`, a blocked STP port). Captures from testers arrive privately and are scrubbed against identifiers from the raw capture before any become fixtures.
 
@@ -70,6 +71,7 @@ Checks that need real equipment, a real host or a browser. Each names the item t
 
 ### 2. Alerts and notifications
 ✅ Stateful alerts in `v0.9.0-beta.1`; email and webhook channels in `v0.9.0-beta.4`; cloud alarms through the channels in `v0.9.0-beta.5`; the in-app email server in `v0.9.1-beta.3`; digests and direct delivery while Redis is down in `v0.9.1-beta.3` (item 23).
+- ✅ Built 2026-12-26 for 0.9.3, after the dev server lost its network for over two hours on 2026-12-24: notifications held while their destination can't be reached, and `system.network-lost` instead of every device offline (`own-network.service.js`). ⏳ Not detected in Docker's bridge network; the History tab's own availability still counts that time at the last status.
 - ⏳ Rule scoping (per device, group, site), custom thresholds.
 - ⏳ Port-flap detection from `port.link.*` events; transport failure alerts beyond backups.
 - ⏳ SMS/PagerDuty, per-user subscriptions, quiet hours.

@@ -31,6 +31,13 @@
  * attempts and backoff (deliverNow). A digest holding one goes the same way.
  * A restart mid-retry drops it.
  *
+ * When the mail server or webhook can't be reached at all (no network, no DNS,
+ * nothing listening), often the very outage the alerts are about, what fails its last
+ * attempt is held (hold()) for up to HOLD_MAX_MS and tried again every few
+ * minutes, then sent as one digest. Only when the connection never opened: a
+ * timeout or an error answer may mean it arrived, and repeating it for a day
+ * would not do. In memory too, but a clean shutdown hands it to the queue.
+ *
  * A failed delivery is recorded on the channel and logged, never raised as an
  * alert (that could loop). Webhook URLs and header values are secrets:
  * field-encrypted at rest, never returned, and a blank or masked value on
@@ -45,6 +52,7 @@ const notifier = require('./notification.service');
 const { formatAlert, formatCloudAlarm, formatDigest, ruleLabel } = require('./notification.service');
 const encryption = require('../utils/encryption');
 const { sameDestination } = require('../utils/url-destination');
+const { withTimeout } = require('../utils/with-timeout');
 const { ALERT_RULES, SEVERITIES, DIRECT_DELIVERY_RULES } = require('../constants/alert-rules');
 const logger = require('../utils/logger');
 
@@ -70,6 +78,12 @@ const BURST_LIMIT = 5;
 const BURST_WINDOW_MS = 60 * 1000;
 // A digest names this many of its alerts (the webhook's `alerts` array); the counts cover all.
 const DIGEST_MAX_ALERTS = 100;
+// Notifications whose destination can't be reached: how long they are kept,
+// the most per channel, and the waits between tries (the last one repeats).
+const HOLD_MAX_MS = 24 * 3600 * 1000;
+const HOLD_MAX_JOBS = 500;
+const HOLD_RETRY_MS = [1, 2, 5, 10].map((minutes) => minutes * 60 * 1000);
+const HOLD_SHUTDOWN_DELAY_MS = 60 * 1000;
 const ENDS = { resolved: 'opened', cleared: 'raised' };
 // Held notifications that must not wait for the queue (see deliverNow).
 const direct = (items) => items.some((item) => item.alert && DIRECT_DELIVERY_RULES.has(item.alert.rule));
@@ -133,6 +147,7 @@ function digestEntry({ event, alert, cloudAlarm }) {
       severity: cloudAlarm.severity,
       title: `${cloudAlarm.name}${where}`,
       device: cloudAlarm.device || null,
+      at: (event === 'cleared' && cloudAlarm.clearedAt) || cloudAlarm.raisedAt || null,
     };
   }
   return {
@@ -143,6 +158,7 @@ function digestEntry({ event, alert, cloudAlarm }) {
     severity: alert.severity,
     title: alert.title,
     device: alert.device || null,
+    at: (event === 'resolved' && alert.resolvedAt) || alert.firstSeenAt || null,
   };
 }
 
@@ -165,6 +181,30 @@ function buildDigest(items, from, to) {
   };
 }
 
+/**
+ * Several held jobs, digests among them, as the data of one job.
+ * @param {Array<{ at: number, job: Object }>} held - oldest first
+ */
+function combineHeld(held, now) {
+  if (held.length === 1) return held[0].job;
+  const digests = held.map(({ at, job }) => job.digest || buildDigest([job], at, at));
+  const counts = new Map();
+  for (const row of digests.flatMap((d) => d.counts)) {
+    const key = `${row.label}|${row.event}`;
+    counts.set(key, { ...row, count: (counts.get(key)?.count || 0) + row.count });
+  }
+  return {
+    digest: {
+      from: digests.map((d) => d.from).sort()[0],
+      to: new Date(now).toISOString(),
+      total: digests.reduce((sum, d) => sum + d.total, 0),
+      counts: [...counts.values()].sort((a, b) => b.count - a.count),
+      alerts: digests.flatMap((d) => d.alerts).slice(0, DIGEST_MAX_ALERTS),
+      delayed: true,
+    },
+  };
+}
+
 /** "https://hooks.slack.com/…": enough to recognise a webhook, without its secret path. */
 function urlHint(url) {
   const parsed = new URL(url);
@@ -178,6 +218,8 @@ class NotificationChannelService {
     this.bursts = new Map();
     // Retry timers of direct deliveries (deliverNow), cleared by stop().
     this.retries = new Set();
+    // channelId -> { items: [{ at, job }], tries, timer, sending } (see hold()).
+    this.outbox = new Map();
     this.now = () => Date.now();
     this.onOpened = (alert) => this.dispatch('opened', alert);
     this.onResolved = (alert) => this.dispatch('resolved', alert);
@@ -192,6 +234,7 @@ class NotificationChannelService {
     cloudAlarmService.events.on('cleared', this.onAlarmCleared);
   }
 
+  /** @returns {Promise<void>} once what was held is handed to the queue */
   stop() {
     alertService.off('opened', this.onOpened);
     alertService.off('resolved', this.onResolved);
@@ -201,6 +244,92 @@ class NotificationChannelService {
     this.bursts.clear();
     for (const timer of this.retries) clearTimeout(timer);
     this.retries.clear();
+    const outbox = [...this.outbox];
+    this.outbox.clear();
+    for (const [, entry] of outbox) clearTimeout(entry.timer);
+    return this.handOver(outbox);
+  }
+
+  /** Shutdown: Redis keeps what was held, and the next start tries it. Never throws. */
+  async handOver(outbox) {
+    for (const [channelId, { items }] of outbox) {
+      try {
+        const data = { channelId, ...combineHeld(items, this.now()), heldSince: items[0].at };
+        await withTimeout(Promise.resolve(this.queue().add('deliver', data, { ...JOB_OPTIONS, delay: HOLD_SHUTDOWN_DELAY_MS })), 2000, 'the queue');
+      } catch (error) {
+        logger.warn(`${items.length} held notification(s) dropped at shutdown: ${error.message}`);
+      }
+    }
+  }
+
+  /**
+   * Keep a job whose destination can't be reached. A later delivery through
+   * the channel that works sends it too, before the next try is due.
+   */
+  hold(channel, job, since = this.now()) {
+    let entry = this.outbox.get(channel.id);
+    if (!entry) {
+      entry = { items: [], tries: 0, timer: null, sending: false };
+      this.outbox.set(channel.id, entry);
+      logger.warn(`Notifications for channel "${channel.name}" are held until it can be reached (at most ${HOLD_MAX_MS / 3600000} hours)`);
+    }
+    entry.items.push({ at: since, job });
+    if (entry.items.length > HOLD_MAX_JOBS) entry.items.shift();
+    this.scheduleHeld(channel.id, entry);
+  }
+
+  scheduleHeld(channelId, entry) {
+    if (entry.timer || entry.sending) return;
+    const delay = HOLD_RETRY_MS[Math.min(entry.tries, HOLD_RETRY_MS.length - 1)];
+    entry.timer = setTimeout(() => {
+      entry.timer = null;
+      this.sendHeld(channelId);
+    }, delay);
+    entry.timer.unref?.();
+  }
+
+  /** Try what a channel holds, as one message. Never throws. */
+  async sendHeld(channelId) {
+    const entry = this.outbox.get(channelId);
+    if (!entry || entry.sending) return;
+    clearTimeout(entry.timer);
+    entry.timer = null;
+    entry.sending = true;
+    let batch = [];
+    let keep = false;
+    try {
+      const fresh = entry.items.filter((i) => this.now() - i.at < HOLD_MAX_MS);
+      if (fresh.length < entry.items.length) logger.warn(`${entry.items.length - fresh.length} notification(s) dropped: their destination could not be reached for ${HOLD_MAX_MS / 3600000} hours`);
+      entry.items = fresh;
+      batch = [...fresh];
+      const channel = batch.length ? await getPrisma().notificationChannel.findUnique({ where: { id: channelId } }) : null;
+      if (channel?.enabled) {
+        const { event, alert, cloudAlarm, digest } = combineHeld(batch, this.now());
+        try {
+          await this.send(channel, event, alert, cloudAlarm, digest);
+          await this.recordDelivery(channelId, 'success', null);
+          logger.info(`Notification channel "${channel.name}" can be reached again: ${batch.length} held notification(s) sent`);
+        } catch (error) {
+          keep = Boolean(error.unreachable);
+          if (!keep) {
+            logger.warn(`Notification channel "${channel.name}" failed, ${batch.length} held notification(s) dropped: ${error.message}`);
+            await this.recordDelivery(channelId, 'failed', error.message);
+          }
+        }
+      }
+    } catch (error) {
+      keep = true; // the channel couldn't be read
+      logger.debug(`Held notifications not tried: ${error.message}`);
+    } finally {
+      entry.sending = false;
+      entry.tries += 1;
+      if (!keep) entry.items = entry.items.filter((i) => !batch.includes(i));
+      // stop() may have taken the outbox meanwhile.
+      if (this.outbox.get(channelId) === entry) {
+        if (entry.items.length) this.scheduleHeld(channelId, entry);
+        else this.outbox.delete(channelId);
+      }
+    }
   }
 
   queue() {
@@ -365,15 +494,22 @@ class NotificationChannelService {
   /**
    * The notification job's work: deliver, then record the outcome on the
    * channel. A failure is recorded only on the last attempt (earlier ones are
-   * retried) and rethrown so Bull retries it.
+   * retried) and rethrown so Bull retries it. When the destination can't be
+   * reached, the last attempt holds the notification instead (hold()), and so
+   * does the first one while others are held already.
    */
-  async deliver({ channelId, event, alert, cloudAlarm, digest }, { finalAttempt = true } = {}) {
+  async deliver({ channelId, event, alert, cloudAlarm, digest, heldSince }, { finalAttempt = true } = {}) {
     const prisma = getPrisma();
     const channel = await prisma.notificationChannel.findUnique({ where: { id: channelId } });
     if (!channel || !channel.enabled) return { skipped: true };
     try {
       await this.send(channel, event, alert, cloudAlarm, digest);
     } catch (error) {
+      if (error.unreachable && (finalAttempt || this.outbox.has(channelId))) {
+        this.hold(channel, { event, alert, cloudAlarm, digest }, heldSince);
+        await this.recordDelivery(channelId, 'failed', `${error.message} Held and tried again for up to ${HOLD_MAX_MS / 3600000} hours.`);
+        return { held: true };
+      }
       if (finalAttempt) {
         logger.warn(`Notification channel "${channel.name}" failed: ${error.message}`);
         await this.recordDelivery(channelId, 'failed', error.message);
@@ -381,6 +517,7 @@ class NotificationChannelService {
       throw error;
     }
     await this.recordDelivery(channelId, 'success', null);
+    if (this.outbox.has(channelId)) this.sendHeld(channelId);
     return { delivered: true };
   }
 
@@ -606,6 +743,8 @@ class NotificationChannelService {
     await getPrisma().notificationChannel.delete({ where: { id } });
     clearTimeout(this.bursts.get(id)?.timer);
     this.bursts.delete(id);
+    clearTimeout(this.outbox.get(id)?.timer);
+    this.outbox.delete(id);
     this.invalidate();
   }
 }
@@ -619,3 +758,5 @@ module.exports.JOB_OPTIONS = JOB_OPTIONS;
 module.exports.BURST_LIMIT = BURST_LIMIT;
 module.exports.BURST_WINDOW_MS = BURST_WINDOW_MS;
 module.exports.DIGEST_MAX_ALERTS = DIGEST_MAX_ALERTS;
+module.exports.HOLD_MAX_MS = HOLD_MAX_MS;
+module.exports.HOLD_RETRY_MS = HOLD_RETRY_MS;

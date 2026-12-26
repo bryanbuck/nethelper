@@ -8,7 +8,9 @@
  * Nothing is derived from ping alone, so a report cannot disagree with the
  * dashboard; no device or cloud is contacted. Time NetHelper wasn't running,
  * couldn't read its database, or had not observed the device ('unknown') is
- * credited to nothing: reports show it as not measured.
+ * credited to nothing: reports show it as not measured. Nor is time in which
+ * the server itself had no network (own-network.service.js): the statuses stand
+ * still then.
  *
  * An outage is counted when a device is seen going offline, on that day. One
  * already offline when it is first observed adds offline time but no outage:
@@ -27,6 +29,7 @@ const { effectiveStatus, UNKNOWN } = require('../../utils/device-status');
 const { dayKeyOf, splitByDay, DAY_MS } = require('../../utils/zoned-days');
 const reportConfig = require('./report-config.service');
 const statusBackfill = require('./status-backfill');
+const ownNetwork = require('../own-network.service');
 
 const TICK_MS = 60 * 1000;
 const FLUSH_MS = 10 * 60 * 1000;
@@ -49,7 +52,7 @@ const retentionDays = () => {
 
 const DEVICE_SELECT = {
   id: true, name: true, type: true, vendor: true, model: true, location: true,
-  managementMode: true, pingStatus: true, cloudStatus: true, checkStatus: true,
+  managementMode: true, pingStatus: true, cloudStatus: true, checkStatus: true, ipAddress: true,
 };
 
 /** A day's row in memory: times in ms (the table holds whole seconds). */
@@ -132,6 +135,7 @@ class StatusRecorderService {
     const prisma = getPrisma();
     const timeZone = await reportConfig.timeZone();
     const devices = (await prisma.device.findMany({ select: DEVICE_SELECT })).filter((d) => !this.merged.has(d.id));
+    const blind = await ownNetwork.check(devices.map((d) => d.ipAddress));
     const fresh = devices.filter((d) => !this.devices.has(d.id)).map((d) => d.id);
     const stored = fresh.length ? await prisma.$queryRaw`
       SELECT DISTINCT ON ("deviceId") * FROM "DeviceDay"
@@ -155,7 +159,7 @@ class StatusRecorderService {
         for (const { day, ms } of parts) this.credit(this.rowFor(entry, device, day), entry, ms);
       }
       const row = this.rowFor(entry, device, today);
-      const status = effectiveStatus(device);
+      const status = blind ? UNKNOWN : effectiveStatus(device);
       if (status !== UNKNOWN) {
         if (status === 'offline' && row.lastStatus !== 'offline') {
           if (row.lastStatus) row.outages += 1;

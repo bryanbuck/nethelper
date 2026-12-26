@@ -6,6 +6,8 @@ jest.mock('../../src/utils/logger', () => ({ warn: jest.fn(), info: jest.fn(), d
 let mockZone = 'UTC';
 jest.mock('../../src/services/reports/report-config.service', () => ({ timeZone: jest.fn(async () => mockZone) }));
 const mockPrisma = { device: { findMany: jest.fn() }, $queryRaw: jest.fn(), $executeRaw: jest.fn() };
+// NetHelper's own network is up unless a test says otherwise.
+jest.mock('../../src/services/own-network.service', () => ({ check: jest.fn(async () => false), recheck: jest.fn(async () => false), isLost: jest.fn(() => false) }));
 jest.mock('../../src/config/database', () => ({ getPrisma: () => mockPrisma }));
 const mockBackfill = { run: jest.fn(async () => ({ days: 0 })) };
 jest.mock('../../src/services/reports/status-backfill', () => mockBackfill);
@@ -210,5 +212,24 @@ describe('STATUS_HISTORY_ENABLED=false', () => {
     expect(mockPrisma.device.findMany).not.toHaveBeenCalled();
     expect(mockBackfill.run).not.toHaveBeenCalled();
     expect(written).toEqual([]);
+  });
+});
+
+describe('while NetHelper itself has no network', () => {
+  const ownNetwork = require('../../src/services/own-network.service');
+
+  it('credits nothing, and going on afterwards starts no outage', async () => {
+    show(device({ ipAddress: '10.0.0.1' }), device({ id: 'd2', pingStatus: 'offline', ipAddress: '10.0.0.2' }));
+    await service.tick(T0);
+    ownNetwork.check.mockResolvedValue(true);
+    await service.tick(T0 + TICK_MS); // the minute before it was noticed
+    await service.tick(T0 + 2 * TICK_MS);
+    await service.tick(T0 + 3 * TICK_MS);
+    ownNetwork.check.mockResolvedValue(false);
+    await service.tick(T0 + 4 * TICK_MS);
+    await service.tick(T0 + 5 * TICK_MS);
+    expect(ownNetwork.check).toHaveBeenCalledWith(['10.0.0.1', '10.0.0.2']);
+    expect(rowOf()).toMatchObject({ online: 2 * TICK_MS, offline: 0, outages: 0 });
+    expect(rowOf('d2')).toMatchObject({ offline: 2 * TICK_MS, outages: 0 });
   });
 });

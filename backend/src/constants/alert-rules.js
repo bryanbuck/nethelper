@@ -77,6 +77,14 @@ const ALERT_RULES = {
     settleSeconds: 0,
     deliverDirect: true,
   },
+  'system.network-lost': {
+    label: 'NetHelper has no network',
+    description: 'The NetHelper server has no network route to any device (its adapter, cable, virtual switch or IP settings). Pings and service checks pause, devices keep their last status, and the time counts as not measured in reports. Clears when a route is back. Not detected when NetHelper runs in Docker\'s bridge network.',
+    severity: 'critical',
+    // About as long as a device takes to be marked offline.
+    settleSeconds: 120,
+    deliverDirect: true,
+  },
   'system.disk-low': {
     label: 'Low disk space',
     description: 'A volume NetHelper writes to (config backups, application backups, the Git mirror, logs) has under 10% free, or under 1 GB on a volume of 10 GB or more. Clears above 15% and 2 GB.',
