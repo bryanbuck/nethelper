@@ -23,6 +23,7 @@ export const ALERT_RULE_LABELS = {
   'ping.capacity': 'Ping monitor near capacity',
   'job.overrun': 'Scheduled work running long',
   'job.stalled': 'Scheduled work stopped',
+  'system.network-lost': 'NetHelper has no network',
   'system.disk-low': 'Low disk space',
   'system.event-loop': 'Responding slowly',
   'system.db-connections': 'Database connections',

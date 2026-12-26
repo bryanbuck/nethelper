@@ -651,6 +651,13 @@ const GUIDES = {
     blocks: [],
     actions: ['system'],
   },
+  'alert:system.network-lost': {
+    title: 'NetHelper has no network',
+    meaning: 'The server NetHelper runs on had no network route to any device. It could not tell how they were, so it paused pings and checks. Devices keep the status they had, and reports count the time as not measured.',
+    checks: ['Check the server\'s network adapter and cable, or the virtual machine\'s network connection.', 'Check that the server still has its IP address and default gateway.', 'If it is over, see what else happened then: a host or switch that restarted, or an address lease that ran out.'],
+    blocks: [],
+    actions: ['system'],
+  },
   'alert:system.db-connections': {
     title: 'Database near its connection limit',
     meaning: 'PostgreSQL has few connections left. When it runs out, NetHelper stops working.',

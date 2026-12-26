@@ -138,7 +138,7 @@ async function startServer() {
       deviceEvents.stopPruning();
       automationTriggers.stop();
       automationSchedules.stop();
-      notificationChannels.stop();
+      await notificationChannels.stop(); // hands held notifications to the queue
       alertService.stop();
       systemStatusService.stop();
       healthWatchService.stop();

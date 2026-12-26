@@ -530,7 +530,7 @@ describe("NetHelper's own conditions skip the queue", () => {
 
   test('the health-watch rules and an overdue app backup, not device rules', () => {
     expect([...DIRECT_DELIVERY_RULES].sort()).toEqual([
-      'app-backup.overdue', 'job.overrun', 'job.stalled', 'live.capacity', 'system.db-connections', 'system.disk-low', 'system.event-loop',
+      'app-backup.overdue', 'job.overrun', 'job.stalled', 'live.capacity', 'system.db-connections', 'system.disk-low', 'system.event-loop', 'system.network-lost',
     ]);
   });
 
@@ -569,5 +569,109 @@ describe("NetHelper's own conditions skip the queue", () => {
     await jest.advanceTimersByTimeAsync(BURST_WINDOW_MS);
     expect(mockQueue.add).not.toHaveBeenCalled();
     expect(axios.post).toHaveBeenCalledWith(expect.any(String), expect.objectContaining({ event: 'alert.digest', total: 2 }), expect.any(Object));
+  });
+});
+
+describe('a destination that cannot be reached', () => {
+  const { HOLD_MAX_MS, HOLD_RETRY_MS } = require('../../src/services/notification-channel.service');
+  const MINUTE = 60000;
+  // As axios reports a connection that never opened.
+  const noNetwork = () => Object.assign(new Error('connect ENETUNREACH 192.0.2.1:443'), { code: 'ENETUNREACH', cause: { syscall: 'connect' } });
+  const last = () => axios.post.mock.calls.at(-1)[1];
+  const outcome = () => mockPrisma.notificationChannel.update.mock.calls.at(-1)[0].data;
+
+  beforeEach(() => {
+    jest.useFakeTimers();
+    mockPrisma.notificationChannel.findUnique.mockResolvedValue(channel());
+    axios.post.mockReset();
+    axios.post.mockRejectedValue(noNetwork());
+  });
+  afterEach(async () => {
+    await channels.stop();
+    jest.useRealTimers();
+    axios.post.mockReset();
+  });
+
+  test('held after the last attempt, tried again, then sent as one digest that says when each happened', async () => {
+    await expect(channels.deliver({ channelId: 'c1', event: 'opened', alert: alert() }, { finalAttempt: false })).rejects.toThrow('ENETUNREACH');
+    await expect(channels.deliver({ channelId: 'c1', event: 'opened', alert: alert() })).resolves.toEqual({ held: true });
+    expect(outcome()).toMatchObject({ lastDeliveryStatus: 'failed', lastDeliveryError: expect.stringContaining('Held and tried again') });
+    // Others are held already: no need for its own three attempts.
+    const resolved = alert({ resolvedAt: new Date('2026-10-23T12:00:00Z') });
+    await expect(channels.deliver({ channelId: 'c1', event: 'resolved', alert: resolved }, { finalAttempt: false })).resolves.toEqual({ held: true });
+
+    await jest.advanceTimersByTimeAsync(HOLD_RETRY_MS[0]);
+    expect(last()).toMatchObject({ event: 'alert.digest', total: 2, delayed: true });
+    axios.post.mockResolvedValue({ status: 200 });
+    axios.post.mockClear();
+    await jest.advanceTimersByTimeAsync(HOLD_RETRY_MS[1]);
+    expect(axios.post).toHaveBeenCalledTimes(1);
+    expect(last().alerts.map((a) => [a.event, new Date(a.at).toISOString()])).toEqual([
+      ['opened', '2026-10-23T10:00:00.000Z'], ['resolved', '2026-10-23T12:00:00.000Z'],
+    ]);
+    expect(outcome()).toMatchObject({ lastDeliveryStatus: 'success', lastDeliveryError: null });
+    await jest.advanceTimersByTimeAsync(60 * MINUTE);
+    expect(axios.post).toHaveBeenCalledTimes(1);
+  });
+
+  test('a delivery that works sends what was held at once; digests are added up', async () => {
+    const digest = { from: '2026-10-23T09:00:00.000Z', to: '2026-10-23T09:01:00.000Z', total: 150, counts: [{ label: 'Device offline (ping)', event: 'opened', count: 150 }], alerts: [{ kind: 'alert', event: 'opened', id: 'x', title: 'sw9 is offline' }] };
+    await channels.deliver({ channelId: 'c1', digest });
+    await channels.deliver({ channelId: 'c1', event: 'opened', alert: alert() });
+    axios.post.mockResolvedValue({ status: 200 });
+    axios.post.mockClear();
+    await channels.deliver({ channelId: 'c1', event: 'opened', alert: alert({ id: 'a2' }) });
+    await jest.advanceTimersByTimeAsync(0);
+    expect(axios.post).toHaveBeenCalledTimes(2);
+    expect(last()).toMatchObject({ total: 151, from: digest.from, counts: [{ event: 'opened', count: 151 }] });
+  });
+
+  test('only what never connected is held: an error answer or a timeout may have arrived', async () => {
+    for (const error of [
+      Object.assign(new Error('503'), { response: { status: 503 } }),
+      Object.assign(new Error('timeout of 5000ms exceeded'), { code: 'ECONNABORTED' }),
+    ]) {
+      axios.post.mockRejectedValue(error);
+      await expect(channels.deliver({ channelId: 'c1', event: 'opened', alert: alert() })).rejects.toThrow();
+    }
+    axios.post.mockClear();
+    await jest.advanceTimersByTimeAsync(60 * MINUTE);
+    expect(axios.post).not.toHaveBeenCalled();
+  });
+
+  test('dropped after a day, or once the channel is switched off', async () => {
+    await channels.deliver({ channelId: 'c1', event: 'opened', alert: alert() });
+    await jest.advanceTimersByTimeAsync(HOLD_MAX_MS + 15 * MINUTE);
+    axios.post.mockClear();
+    await jest.advanceTimersByTimeAsync(60 * MINUTE);
+    expect(axios.post).not.toHaveBeenCalled();
+
+    await channels.deliver({ channelId: 'c1', event: 'opened', alert: alert() });
+    axios.post.mockClear();
+    mockPrisma.notificationChannel.findUnique.mockResolvedValue(channel({ enabled: false }));
+    await jest.advanceTimersByTimeAsync(60 * MINUTE);
+    expect(axios.post).not.toHaveBeenCalled();
+  });
+
+  test('a clean shutdown hands them to the queue, which keeps their age', async () => {
+    const heldAt = Date.now();
+    await channels.deliver({ channelId: 'c1', event: 'opened', alert: alert() });
+    await jest.advanceTimersByTimeAsync(10000);
+    await channels.stop();
+    expect(mockQueue.add).toHaveBeenCalledWith('deliver', expect.objectContaining({ channelId: 'c1', event: 'opened', heldSince: heldAt }), expect.objectContaining({ delay: 60000 }));
+  });
+
+  test('email: what counts as never connected', () => {
+    const { smtpError } = require('../../src/services/email-server.service');
+    const of = (message, fields) => smtpError(Object.assign(new Error(message), fields), { host: 'mail.example.com', port: 587 }).unreachable;
+    // As nodemailer reported them, with and without a network.
+    expect(of('getaddrinfo EAI_AGAIN mail.example.com', { code: 'EDNS', command: 'CONN' })).toBe(true);
+    expect(of('connect ENETUNREACH 192.0.2.1:587 - Local (0.0.0.0:0)', { code: 'ESOCKET', command: 'CONN' })).toBe(true);
+    expect(of('connect ECONNREFUSED 192.0.2.1:587', { code: 'ESOCKET', command: 'CONN' })).toBe(true);
+    expect(of('Connection timeout', { code: 'ETIMEDOUT', command: 'CONN' })).toBe(true);
+    expect(of('Greeting never received', { code: 'ETIMEDOUT', command: 'CONN' })).toBe(false);
+    expect(of('self-signed certificate', { code: 'ESOCKET', command: 'CONN' })).toBe(false);
+    expect(of('Invalid login', { code: 'EAUTH', command: 'AUTH PLAIN', responseCode: 535 })).toBe(false);
+    expect(of('Timeout', { code: 'ETIMEDOUT', command: 'DATA' })).toBe(false);
   });
 });

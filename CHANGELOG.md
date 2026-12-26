@@ -4,6 +4,13 @@ All notable changes to NetHelper. Versions follow [Semantic Versioning](https://
 
 ## [Unreleased]
 
+### Changed
+- **Alerts wait for the mail server or webhook to come back.** When it can't be reached at all (no internet, no DNS, nothing listening), NetHelper used to give up after half a minute, so an outage that took the connection with it was never reported. Now those notifications are held for up to 24 hours and sent as one message once the connection is back, each with the time it happened. Webhook digests have two new fields: `delayed`, and `at` on each alert.
+- **Quieter logs for unreachable switches.** Topology and Port Identity collection log a switch once when it starts failing and once when it works again, instead of on every run.
+
+### Fixed
+- **NetHelper losing its own network no longer looks like every device going offline.** When the server has no route to any device (its adapter, cable, virtual switch or IP settings), pings and service checks pause, devices keep their last status, and the time counts as not measured in the reports. One new alert says so: **NetHelper has no network**. It can't be detected when NetHelper runs in Docker's bridge network.
+
 ## [0.9.3-beta.4] — 2026-12-24
 
 The fourth beta of 0.9.3: a panel that says what an event or alert means and what to do next, the Internet and other clouds on the Network Map, a Problems report, acknowledging offline devices, and fixes from a review of the whole release.

@@ -31,6 +31,7 @@ const alertService = require('../alert.service');
 const { isNetworkGear } = require('../../utils/device-platform');
 const deviceStatus = require('./device-status');
 const checkRollup = require('./check-rollup.service');
+const ownNetwork = require('../own-network.service');
 const { runProbe, statusMatcher, oneLine } = require('./probes');
 const { protectParams, maskParams, revealParams, isStored } = require('./check-secrets');
 const {
@@ -525,6 +526,7 @@ class CheckService {
     if (!row) throw new CheckError('Check not found', 404);
     if (!row.enabled) throw new CheckError('The check is turned off', 409);
     if (this.running.has(id)) throw new CheckError('The check is already running', 409);
+    if (await ownNetwork.recheck()) throw new CheckError('The NetHelper server has no network connection, so it can\'t run checks now', 503);
     await this.runOne(row);
     return this.get(id);
   }
@@ -534,7 +536,9 @@ class CheckService {
   /** The sweep: start every due check that isn't running. Returns counts. */
   async sweep(now = Date.now()) {
     const rows = await getPrisma().serviceCheck.findMany({ where: { enabled: true }, include: INCLUDE, take: MAX_CHECKS });
-    const due = rows
+    // Without a network every check would fail, whatever its target does.
+    const paused = ownNetwork.isLost() && await ownNetwork.recheck();
+    const due = paused ? [] : rows
       .filter((r) => !this.running.has(r.id))
       .filter((r) => !r.lastCheckedAt || now - new Date(r.lastCheckedAt).getTime() >= r.intervalSeconds * 1000 - 2000)
       .sort((a, b) => (a.lastCheckedAt ? new Date(a.lastCheckedAt).getTime() : 0) - (b.lastCheckedAt ? new Date(b.lastCheckedAt).getTime() : 0));
@@ -565,6 +569,8 @@ class CheckService {
       const current = await getPrisma().serviceCheck.findUnique({ where: { id: row.id }, include: INCLUDE });
       if (!current || !current.enabled) return null;
       const result = await this.probe(current);
+      // Lost since the sweep: a failure now is NetHelper's, not the target's.
+      if (result.outcome === 'down' && await ownNetwork.recheck()) return null;
       return await this.apply(current, result);
     } finally {
       this.running.delete(row.id);

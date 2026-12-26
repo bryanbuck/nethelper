@@ -135,11 +135,23 @@ function explainSmtpError(error, config = {}) {
   return `Email could not be sent: ${(response || message).slice(0, 300)}`;
 }
 
+/**
+ * The connection never opened (no such name, nobody there, no network), so
+ * nothing can have been sent and trying again later is safe. A server that
+ * accepted the connection and then went quiet is not this.
+ */
+function neverConnected(error) {
+  if (error?.code === 'EDNS') return true;
+  if (error?.command !== 'CONN') return false;
+  return /^connect E|^getaddrinfo |ENOTFOUND|EAI_AGAIN/.test(error.message || '') || /^connection timeout/i.test(error.message || '');
+}
+
 /** Wrap an SMTP failure in an Error carrying the plain-language message. */
 function smtpError(error, config) {
   const wrapped = new Error(explainSmtpError(error, config));
   wrapped.code = error?.code;
   wrapped.responseCode = error?.responseCode;
+  wrapped.unreachable = neverConnected(error);
   return wrapped;
 }
 

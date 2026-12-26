@@ -16,6 +16,8 @@ const mockPrisma = {
   },
   checkEvent: { create: jest.fn(async () => ({})), findMany: jest.fn(async () => []) },
 };
+// NetHelper's own network is up unless a test says otherwise.
+jest.mock('../../src/services/own-network.service', () => ({ check: jest.fn(async () => false), recheck: jest.fn(async () => false), isLost: jest.fn(() => false) }));
 jest.mock('../../src/config/database', () => ({ getPrisma: () => mockPrisma }));
 
 const mockAlerts = { raise: jest.fn(async () => null), clear: jest.fn(async () => null) };
@@ -320,6 +322,41 @@ describe('sweep', () => {
     expect(await service.execute(check())).toBeNull();
     expect(mockProbe).not.toHaveBeenCalled();
     expect(service.running.has('c1')).toBe(false);
+  });
+
+  describe('while NetHelper itself has no network', () => {
+    const ownNetwork = require('../../src/services/own-network.service');
+    afterEach(() => {
+      ownNetwork.isLost.mockReturnValue(false);
+      ownNetwork.recheck.mockResolvedValue(false);
+    });
+
+    test('no check is started', async () => {
+      ownNetwork.isLost.mockReturnValue(true);
+      ownNetwork.recheck.mockResolvedValue(true);
+      mockPrisma.serviceCheck.findMany.mockResolvedValueOnce([check({ lastCheckedAt: null })]);
+      service.schedule = jest.fn();
+      expect(await service.sweep()).toEqual({ total: 1, started: 0 });
+      expect(service.schedule).not.toHaveBeenCalled();
+    });
+
+    test('a failure is not held against the target; a success still counts', async () => {
+      ownNetwork.recheck.mockResolvedValue(true);
+      const apply = jest.spyOn(service, 'apply').mockResolvedValue('applied');
+      mockPrisma.serviceCheck.findUnique.mockResolvedValue(check());
+      mockProbe.mockResolvedValueOnce({ outcome: 'down', message: 'No route', data: {} });
+      expect(await service.execute(check())).toBeNull();
+      expect(apply).not.toHaveBeenCalled();
+      mockProbe.mockResolvedValueOnce({ outcome: 'up', message: 'ok', data: {} });
+      expect(await service.execute(check())).toBe('applied');
+      apply.mockRestore();
+    });
+
+    test('running one by hand says why it cannot', async () => {
+      ownNetwork.recheck.mockResolvedValue(true);
+      mockPrisma.serviceCheck.findUnique.mockResolvedValue(check());
+      await expect(service.runNow('c1')).rejects.toMatchObject({ statusCode: 503, message: expect.stringMatching(/no network/) });
+    });
   });
 });
 

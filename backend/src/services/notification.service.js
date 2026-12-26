@@ -128,7 +128,9 @@ const DIGEST_STATE = { opened: 'opened', resolved: 'resolved', raised: 'raised b
  * `take()`), as one message.
  * @param {{ from: string, to: string, total: number,
  *           counts: Array<{ label: string, event: string, count: number }>,
- *           alerts: Array<{ kind: 'alert'|'cloud-alarm', event: string, id, label, severity, title, device }> }} digest
+ *           alerts: Array<{ kind: 'alert'|'cloud-alarm', event: string, id, label, severity, title, device, at }>,
+ *           delayed?: boolean }} digest
+ *   `delayed`: held because the mail server or webhook could not be reached, so each line says when it happened.
  *   `alerts` may hold fewer entries than `total` (the first ones).
  */
 function formatDigest(digest, baseUrl = appBaseUrl()) {
@@ -136,14 +138,18 @@ function formatDigest(digest, baseUrl = appBaseUrl()) {
   const byEvent = {};
   for (const row of digest.counts) byEvent[row.event] = (byEvent[row.event] || 0) + row.count;
   const parts = Object.keys(DIGEST_STATE).filter((event) => byEvent[event]).map((event) => `${byEvent[event]} ${DIGEST_STATE[event]}`);
-  const subject = `[Digest] ${digest.total} alert notifications: ${parts.join(', ')}`;
+  const subject = `[Digest] ${digest.delayed ? 'Delayed: ' : ''}${digest.total} alert notifications: ${parts.join(', ')}`;
   const shown = digest.alerts.slice(0, DIGEST_TITLES);
+  const why = digest.delayed
+    ? 'held until now because the mail server or webhook could not be reached'
+    : 'sent as one message because so many arrived together';
+  const when = (a) => (digest.delayed && a.at ? `${new Date(a.at).toISOString()} ` : '');
   const lines = [
-    `${digest.total} alert notifications between ${new Date(digest.from).toISOString()} and ${new Date(digest.to).toISOString()}, sent as one message because so many arrived together.`,
+    `${digest.total} alert notifications between ${new Date(digest.from).toISOString()} and ${new Date(digest.to).toISOString()}, ${why}.`,
     '',
     ...digest.counts.map((row) => `${row.count} × ${row.label}: ${DIGEST_STATE[row.event] || row.event}`),
     '',
-    ...shown.map((a) => `- ${a.event === 'resolved' || a.event === 'cleared' ? `${a.event[0].toUpperCase()}${a.event.slice(1)}: ` : ''}${a.title}`),
+    ...shown.map((a) => `- ${when(a)}${a.event === 'resolved' || a.event === 'cleared' ? `${a.event[0].toUpperCase()}${a.event.slice(1)}: ` : ''}${a.title}`),
     ...(digest.total > shown.length ? [`…and ${digest.total - shown.length} more`] : []),
     ...(url ? ['', url] : []),
   ];
@@ -153,6 +159,7 @@ function formatDigest(digest, baseUrl = appBaseUrl()) {
     total: digest.total,
     from: digest.from,
     to: digest.to,
+    delayed: Boolean(digest.delayed),
     counts: digest.counts,
     alerts: digest.alerts,
     url,
@@ -208,7 +215,11 @@ class NotificationService {
       });
     } catch (error) {
       const status = error.response?.status;
-      throw new Error(status ? `The webhook answered HTTP ${status}` : `The webhook could not be reached (${error.code || error.message})`);
+      const failure = new Error(status ? `The webhook answered HTTP ${status}` : `The webhook could not be reached (${error.code || error.message})`);
+      // The connection never opened, so nothing arrived and it is safe to send
+      // later. A timeout is not this: the message may have got there.
+      failure.unreachable = !status && ['connect', 'getaddrinfo'].includes(error.syscall || error.cause?.syscall);
+      throw failure;
     }
   }
 }
