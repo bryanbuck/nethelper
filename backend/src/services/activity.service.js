@@ -22,6 +22,11 @@
  * of one kind on one device/port, or one cloud alarm on one device/site,
  * within FLAP_WINDOW_MS of each other are folded into one item with a count.
  *
+ * Filters: device, vendor, watched category and device group narrow the
+ * devices (together: a device must match all of them). `q` matches the
+ * device's name or IP address and the item's own stored words (port, alert
+ * title and message, alarm name, summary and site, check name and result).
+ *
  * Paging: `before` (ISO) returns items strictly older; the response's
  * `nextBefore` continues it.
  */
@@ -124,7 +129,7 @@ function collapse(items, windowMs = FLAP_WINDOW_MS) {
 }
 
 function parseOptions({
-  categories, deviceId, vendor, watchedCategory, deviceIds, before, limit,
+  categories, deviceId, vendor, watchedCategory, groupId, q, deviceIds, before, limit,
 } = {}) {
   // A watched-device category only matches watched devices, whose changes
   // are the `watched` category: the default set gains it.
@@ -143,6 +148,8 @@ function parseOptions({
     deviceId: deviceId || null,
     vendor: vendor || null,
     watchedCategory: watchedCategory || null,
+    groupId: groupId || null,
+    q: String(q || '').trim() || null,
     // Only these devices (an AI caller's device scope); site-level cloud alarms are left out.
     deviceIds: Array.isArray(deviceIds) ? deviceIds : null,
     before: beforeDate,
@@ -254,6 +261,18 @@ const cloudAlarmItem = (a, phase) => ({
   ...(phase === 'cleared' && { clearedReason: a.clearedReason }),
 });
 
+// Prisma passes LIKE's wildcards through; `AP_1` means just that here.
+const contains = (text) => ({ contains: text.replace(/[\\%_]/g, '\\$&'), mode: 'insensitive' });
+
+/**
+ * The `q` condition for one source: about a device it names, or one of the
+ * source's own fields. Under AND, so it adds to a source's other conditions.
+ */
+function textWhere(opts, fields) {
+  if (!opts.q) return {};
+  return { AND: [{ OR: [{ deviceId: { in: opts.textDeviceIds } }, ...fields(contains(opts.q))] }] };
+}
+
 async function eventItems(prisma, opts, deviceWhere, timeWhere) {
   const kinds = opts.categories.filter((c) => EVENT_WHERE[c]);
   if (!kinds.length) return { rows: [], full: false };
@@ -262,6 +281,7 @@ async function eventItems(prisma, opts, deviceWhere, timeWhere) {
       ...deviceWhere,
       ...(timeWhere && { occurredAt: timeWhere }),
       OR: kinds.map((c) => EVENT_WHERE[c]),
+      ...textWhere(opts, (text) => [{ port: text }]),
     },
     orderBy: { occurredAt: 'desc' },
     take: opts.limit,
@@ -281,6 +301,7 @@ async function configItems(prisma, opts, deviceWhere, timeWhere) {
       status: 'success',
       hasChanges: true,
       ...(timeWhere && { createdAt: timeWhere }),
+      ...textWhere(opts, (text) => [{ deviceName: text }]),
     },
     orderBy: { createdAt: 'desc' },
     take: opts.limit,
@@ -309,6 +330,7 @@ async function alertItems(prisma, opts, deviceWhere, timeWhere) {
   const base = {
     ...(deviceWhere.deviceId ? deviceWhere : { deviceId: { not: null } }),
     rule: { notIn: FEED_EXCLUDED_ALERT_RULES },
+    ...textWhere(opts, (text) => [{ title: text }, { message: text }, { port: text }]),
   };
   const select = SELECT.alert;
   const [opened, resolved] = await Promise.all([
@@ -341,6 +363,7 @@ async function checkItems(prisma, opts, deviceWhere, timeWhere) {
       // First results and resets (an edit starts a check over) are not news.
       previous: { notIn: ['unknown'] },
       status: { not: 'unknown' },
+      ...textWhere(opts, (text) => [{ check: { name: text } }, { message: text }]),
     },
     orderBy: { occurredAt: 'desc' },
     take: opts.limit,
@@ -355,15 +378,16 @@ async function checkItems(prisma, opts, deviceWhere, timeWhere) {
 async function cloudAlarmItems(prisma, opts, alarmWhere, timeWhere) {
   if (!opts.categories.includes('cloud-alarm')) return { rows: [], full: false };
   const select = SELECT['cloud-alarm'];
+  const base = { ...alarmWhere, ...textWhere(opts, (text) => [{ name: text }, { summary: text }, { siteName: text }]) };
   const [raised, cleared] = await Promise.all([
     prisma.cloudAlarm.findMany({
-      where: { ...alarmWhere, ...(timeWhere && { raisedAt: timeWhere }) },
+      where: { ...base, ...(timeWhere && { raisedAt: timeWhere }) },
       orderBy: { raisedAt: 'desc' },
       take: opts.limit,
       select,
     }),
     prisma.cloudAlarm.findMany({
-      where: { ...alarmWhere, stateful: true, clearedAt: timeWhere || { not: null } },
+      where: { ...base, stateful: true, clearedAt: timeWhere || { not: null } },
       orderBy: { clearedAt: 'desc' },
       take: opts.limit,
       select,
@@ -377,7 +401,7 @@ async function cloudAlarmItems(prisma, opts, alarmWhere, timeWhere) {
 
 /**
  * One page of the feed.
- * @param {{categories?: string[], deviceId?: string, vendor?: string, watchedCategory?: string, before?: string, limit?: number}} options
+ * @param {{categories?: string[], deviceId?: string, vendor?: string, watchedCategory?: string, groupId?: string, q?: string, before?: string, limit?: number}} options
  * @returns {Promise<{items: object[], nextBefore: string|null, categories: string[]}>}
  */
 async function list(options) {
@@ -386,24 +410,27 @@ async function list(options) {
 
   let deviceWhere = {};
   let alarmWhere = {};
-  if (opts.deviceId) {
-    deviceWhere = { deviceId: opts.deviceId };
-    alarmWhere = deviceWhere;
-  } else if (opts.vendor || opts.watchedCategory) {
+  if (opts.vendor || opts.watchedCategory || opts.groupId) {
     const where = {
+      ...(opts.deviceId && { id: opts.deviceId }),
       ...(opts.vendor && { vendor: opts.vendor }),
       ...(opts.watchedCategory && { type: WATCHED_TYPE, category: opts.watchedCategory }),
+      ...(opts.groupId && { deviceGroups: { some: { id: opts.groupId } } }),
     };
     const ids = await prisma.device.findMany({ where, select: { id: true } });
     deviceWhere = { deviceId: { in: ids.map((d) => d.id) } };
-    if (opts.watchedCategory) {
-      // Watched devices have no cloud: no site-level alarm is theirs.
+    if (opts.deviceId || opts.watchedCategory || opts.groupId) {
+      // A site-level alarm is about no device, so it is in no group; watched
+      // devices have no cloud.
       alarmWhere = deviceWhere;
     } else {
       // A site-level alarm belongs to the vendor of the cloud that raised it.
       const providers = Object.values(CLOUD_PROVIDERS).filter((p) => p.vendor === opts.vendor).map((p) => p.id);
       alarmWhere = { OR: [deviceWhere, { deviceId: null, provider: { in: providers } }] };
     }
+  } else if (opts.deviceId) {
+    deviceWhere = { deviceId: opts.deviceId };
+    alarmWhere = deviceWhere;
   }
   if (opts.deviceIds) {
     const allowed = new Set(opts.deviceIds);
@@ -413,6 +440,11 @@ async function list(options) {
     else if (current?.in) ids = current.in.filter((id) => allowed.has(id));
     deviceWhere = { deviceId: { in: ids } };
     alarmWhere = deviceWhere;
+  }
+  if (opts.q) {
+    const text = contains(opts.q);
+    const named = await prisma.device.findMany({ where: { OR: [{ name: text }, { ipAddress: text }] }, select: { id: true } });
+    opts.textDeviceIds = named.map((d) => d.id);
   }
   const timeWhere = opts.before ? { lt: opts.before } : null;
 

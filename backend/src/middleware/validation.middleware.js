@@ -592,6 +592,8 @@ const validateActivity = {
     query('deviceId').optional().isUUID(),
     query('vendor').optional().isIn(VENDOR_IDS),
     query('watchedCategory').optional().isIn(WATCHED_CATEGORIES).withMessage('Invalid watched category'),
+    query('groupId').optional().isUUID(),
+    query('q').optional().isString().isLength({ max: 100 }),
     query('before').optional().isISO8601().withMessage('before must be an ISO timestamp'),
     query('limit').optional().isInt({ min: 1, max: 200 }).toInt(),
     handleValidationErrors,
