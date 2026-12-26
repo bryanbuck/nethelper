@@ -148,7 +148,8 @@ class CXSwitchAPI extends BaseDeviceAPI {
         csrfToken: !!this.csrfToken,
       };
     } catch (error) {
-      logger.error('CX switch login failed', {
+      // The caller reports it (and says when it is only the same switch again).
+      logger.debug('CX switch login failed', {
         device: this.device.name,
         error: error.message,
       });
