@@ -5,7 +5,7 @@
  * Scans from before 0.9.3-beta.2 carry neither: those rows show the MAC alone.
  */
 
-export const MAC_SOURCES = Object.freeze(['nmap', 'neighbor-table', 'port-identity', 'cloud'])
+export const MAC_SOURCES = Object.freeze(['nmap', 'neighbor-table', 'this-server', 'port-identity', 'cloud'])
 
 export const MAC_MISSING_REASONS = Object.freeze([
   'bridge-network', 'routed', 'collection-off', 'several-macs', 'no-arp-entry'
@@ -21,6 +21,11 @@ const SOURCE_INFO = {
     label: 'ARP table',
     icon: 'mdi-table',
     tooltip: "From the NetHelper server's ARP table after the sweep: the host is on one of the server's own segments."
+  },
+  'this-server': {
+    label: 'This server',
+    icon: 'mdi-server',
+    tooltip: 'This is the NetHelper server itself: the MAC of its own network interface.'
   },
   'port-identity': {
     label: 'Port Identity',

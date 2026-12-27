@@ -27,6 +27,7 @@ What Aruba Central (New Central) and Juniper Mist actually returned, where it di
 ### Alerts (2026-10-22)
 
 - `GET /network-notifications/v1/alerts` works with `filter=status eq 'Active'` and `status in ('Active','Deferred')`; cursor `next`, `limit` ≤ 100. One transient 502 seen.
+- An alert that clears gets a **new `id`**; its `key`, `name` and `createdAt` stay (11 of 11 cleared alerts whose cleared copy was seen, 2026-12-01 to 12-21). The same `key` with another `createdAt` is a new occurrence.
 - Item fields: `id` (a UUID; the docs' `"22071893000:…"` example is wrong), `key` (UUIDv3, distinct per subject, e.g. per OSPF peer), `name`, `category`, `deviceType`, `severity`, `priority`, `status`, `summary`, `createdAt`, `updatedAt` (`""` while active), `clearedReason`, `siteName`, `deferredUntil`, `notes`, `rootCause`.
 - **No serial, site id or MAC.** The device appears only in the `summary` text ("…stopped receiving data from gateway AVGW."), which is why NetHelper links an alarm to a device only on a unique name or serial match in the summary.
 - `alerts/classification?type=impacted_devices` returns counts per type only.

@@ -485,9 +485,17 @@ class DiscoveryService {
 
   /**
    * Fill in MAC addresses from the kernel ARP/neighbor table, which the
-   * sweep just populated. Avoids needing root for nmap ARP scans.
+   * sweep just populated. Avoids needing root for nmap ARP scans. The
+   * server's own addresses are never in it: those come from its interfaces.
    */
   async enrichFromNeighborTable(hosts) {
+    for (const addr of Object.values(os.networkInterfaces()).flat()) {
+      const host = !addr.internal && hosts.get(addr.address);
+      if (host && !host.macAddress && addr.mac && addr.mac !== '00:00:00:00:00:00') {
+        host.macAddress = addr.mac;
+        host.macSource = 'this-server';
+      }
+    }
     try {
       const { stdout } = await execFileAsync('ip', ['neigh', 'show'], { timeout: 10000 });
       for (const line of stdout.split('\n')) {

@@ -10,6 +10,9 @@ All notable changes to NetHelper. Versions follow [Semantic Versioning](https://
 
 ### Fixed
 - **NetHelper losing its own network no longer looks like every device going offline.** When the server has no route to any device (its adapter, cable, virtual switch or IP settings), pings and service checks pause, devices keep their last status, and the time counts as not measured in the reports. One new alert says so: **NetHelper has no network**. It can't be detected when NetHelper runs in Docker's bridge network.
+- **One Central alarm no longer shows up twice.** Aruba Central gives an alert a new id when it clears, so NetHelper stored it a second time and could notify about it again. Alarms already stored twice are merged on upgrade.
+- **Discovery knows its own server.** The NetHelper server's own address now shows its MAC, instead of suggesting that another scan would find it.
+- **Requests no longer fill the log.** Each signed-in request wrote two lines at the normal log level, one with the user's email address. They are debug lines now, without the email.
 
 ## [0.9.3-beta.4] — 2026-12-24
 

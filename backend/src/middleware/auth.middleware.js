@@ -57,7 +57,7 @@ async function authenticate(req, res, next) {
     // Verify token
     logger.debug('Verifying JWT token', {}, requestId);
     const decoded = jwt.verify(token, process.env.JWT_SECRET);
-    logger.success('Token verified successfully', {
+    logger.debug('Token verified', {
       userId: decoded.userId,
       iat: decoded.iat,
       exp: decoded.exp,
@@ -95,11 +95,8 @@ async function authenticate(req, res, next) {
       });
     }
 
-    logger.success('User found and authenticated', {
-      userId: user.id,
-      email: user.email,
-      role: user.role
-    }, requestId);
+    // Every request comes through here: debug, and the id only.
+    logger.debug('User authenticated', { userId: user.id, role: user.role }, requestId);
 
     // Attach user to request
     const { tokenVersion: _tokenVersion, ...publicUser } = user;
