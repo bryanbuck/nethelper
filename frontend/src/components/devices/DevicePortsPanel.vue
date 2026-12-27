@@ -29,6 +29,8 @@
 
     <v-card-subtitle class="pb-2 wrap-subtitle">{{ subtitle }}</v-card-subtitle>
 
+    <PortAccessBanner v-if="banner" :banner="banner" class="mx-4 mb-3" @action="onBannerAction" />
+
     <v-card-text class="pt-0 pb-2 d-flex flex-wrap align-center ga-2">
       <v-chip
         v-if="vlanFilter !== null"
@@ -211,6 +213,9 @@
     <WatchDeviceDialog v-model="watchOpen" :seed="watchSeed" @watched="load" />
     <CheckFormDialog v-model="checkOpen" :seed="checkSeed" @saved="(row) => notifications.showSuccess(`Added the check ${row.name}`)" />
 
+    <!-- Fix the linked credential in place; it is shared with every device that uses it -->
+    <ApiCredentialFormDialog v-model="credentialOpen" :credential="editedCredential" @saved="readAfterFix" />
+
     <PortNoteDialog
       v-model="noteOpen"
       :device-id="device.id"
@@ -228,12 +233,15 @@ import portsService from '@/services/ports.service'
 import deviceService from '@/services/device.service'
 import { useAuthStore } from '@/stores/auth'
 import { useNotificationsStore } from '@/stores/notifications'
+import { useSettingsStore } from '@/stores/settings'
 import { useWebSocket } from '@/composables/useWebSocket'
 import { usePhoneColumns } from '@/composables/usePhoneColumns'
 import { timeAgo } from '@/models/activity'
-import { PORT_KINDS, clientTitle, collectionOffText, poeChip, stpChip, cloudAlarmChips, freshnessText, portKey, readAvailability, READ_SOURCE_NAMES } from '@/models/port-clients'
+import { PORT_KINDS, clientTitle, collectionOffText, poeChip, stpChip, cloudAlarmChips, freshnessText, portKey, readAvailability, accessProblemBanner, READ_SOURCE_NAMES } from '@/models/port-clients'
 import { PlatformInfo } from '@/models/vendors'
 import ActionButton from '@/components/common/ActionButton.vue'
+import PortAccessBanner from '@/components/devices/PortAccessBanner.vue'
+import ApiCredentialFormDialog from '@/components/settings/ApiCredentialFormDialog.vue'
 import PortNoteDialog from '@/components/devices/PortNoteDialog.vue'
 import PortDetails from '@/components/devices/PortDetails.vue'
 import WatchDeviceDialog from '@/components/devices/WatchDeviceDialog.vue'
@@ -244,6 +252,8 @@ import ClientLine from '@/components/devices/PortClientLine.vue'
 const props = defineProps({
   device: { type: Object, required: true }
 })
+// edit-device: the page opens its Edit Device dialog
+const emit = defineEmits(['edit-device'])
 
 const route = useRoute()
 const router = useRouter()
@@ -327,6 +337,36 @@ const rows = computed(() => {
 
 const availability = computed(() => readAvailability(view.value?.sources, PlatformInfo[props.device.platform]?.label))
 
+// The switch's IP address or credential is missing or refused
+const banner = computed(() => accessProblemBanner(view.value?.accessProblem, { canEdit: canEdit.value }))
+const settingsStore = useSettingsStore()
+const credentialOpen = ref(false)
+const editedCredential = ref(null)
+let fixing = false // Edit Device was opened from the banner
+async function onBannerAction(action) {
+  if (action === 'edit-device') {
+    fixing = true
+    emit('edit-device')
+    return
+  }
+  const { id } = view.value.accessProblem.credential
+  const find = () => settingsStore.apiCredentials.find((c) => c.id === id)
+  try {
+    if (!find()) await settingsStore.fetchApiCredentials()
+    if (!find()) throw new Error('That credential no longer exists')
+    editedCredential.value = find()
+    credentialOpen.value = true
+  } catch (error) {
+    notifications.showError(error.userMessage || error.message || 'Failed to load the credential')
+  }
+}
+// Something the read depends on was just fixed: read now, so the banner clears or says what is still wrong.
+async function readAfterFix() {
+  fixing = false
+  await load()
+  if (canEdit.value && availability.value.canRead && !collectionOff.value) await readNow()
+}
+
 const collectionOff = computed(() => collectionOffText(view.value?.collection))
 const sshOptIn = computed(() => (view.value?.sources?.sshOptIn?.available ? view.value.sources.sshOptIn : null))
 const savingSsh = ref(false)
@@ -355,6 +395,12 @@ const noDataText = computed(() => {
 const readChip = computed(() => {
   const reads = view.value?.reads || []
   if (!reads.length) return null
+  // An earlier read of the switch itself may still look fine; it can't be read now.
+  if (banner.value) {
+    return view.value.accessProblem.cloudCovers
+      ? { label: 'Cloud only', color: banner.value.type }
+      : { label: 'Not read', color: 'error' }
+  }
   if (reads.some((r) => r.lastSuccessAt && !r.error)) return { label: 'Read', color: 'success' }
   if (reads.some((r) => r.lastSuccessAt)) return { label: 'Read with errors', color: 'warning' }
   return { label: 'Read failed', color: 'error' }
@@ -371,7 +417,8 @@ const subtitle = computed(() => {
   const parts = []
   const good = v.reads.filter((r) => r.lastSuccessAt).sort((a, b) => new Date(b.lastSuccessAt) - new Date(a.lastSuccessAt))[0]
   if (good) parts.push(`Read from ${READ_SOURCE_NAMES[good.source] || good.source} ${timeAgo(good.lastSuccessAt)}`)
-  for (const r of v.reads.filter((x) => x.error)) parts.push(`${READ_SOURCE_NAMES[r.source] || r.source}: ${r.error}`)
+  // The banner explains the switch's own error
+  for (const r of v.reads.filter((x) => x.error && !(banner.value && x.source !== 'cloud'))) parts.push(`${READ_SOURCE_NAMES[r.source] || r.source}: ${r.error}`)
   parts.push(...notes)
   const live = v.ports.reduce((n, p) => n + (p.uplink ? 0 : liveClients(p).length), 0)
   parts.push(`${live} connected device${live === 1 ? '' : 's'}`)
@@ -445,7 +492,8 @@ const onCollected = async () => {
   reading.value = false
   await load()
   const own = view.value?.reads?.find((r) => r.error)
-  if (own && !view.value.reads.some((r) => r.lastSuccessAt && !r.error)) notifications.showError(`Could not read ports: ${own.error}`)
+  if (banner.value) notifications.showError(`Could not read the switch: ${banner.value.title}`)
+  else if (own && !view.value.reads.some((r) => r.lastSuccessAt && !r.error)) notifications.showError(`Could not read ports: ${own.error}`)
   else notifications.showSuccess('Ports updated')
 }
 onSocket('ports:updated', onPortsUpdated)
@@ -456,7 +504,13 @@ onUnmounted(() => {
   offSocket('ports:collected', onCollected)
 })
 
-watch(() => props.device.id, load)
+watch(() => props.device.id, () => {
+  fixing = false
+  load()
+})
+watch(() => [props.device.id, props.device.apiCredentialId, props.device.ipAddress], ([id], [before]) => {
+  if (id === before && fixing) readAfterFix()
+})
 onMounted(load)
 
 </script>

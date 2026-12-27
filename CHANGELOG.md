@@ -2,6 +2,11 @@
 
 All notable changes to NetHelper. Versions follow [Semantic Versioning](https://semver.org/); pre-1.0 releases may change behavior between minor versions.
 
+## [Unreleased]
+
+### Changed
+- **The Ports tab says when NetHelper can't sign in to the switch, and how to fix it.** A banner names the problem: no device credential linked, no IP address, or a username, password or enable secret the switch refused. Its buttons link a credential or edit the one in use, and the switch is read again once that is saved. When only its cloud still reports the connected devices, the banner and the chip say so, instead of a green **Read**. **Read now** also names only what is missing.
+
 ## [0.9.3] — 2026-12-27
 
 Everything from the four 0.9.3 betas and what came after them, summed up for an install coming from 0.9.2; the beta sections in [`CHANGELOG.md`](https://github.com/bryanbuck/nethelper/blob/master/CHANGELOG.md) keep the detail. In short: reports, service checks, metrics for your monitoring tool, and a panel that says what an alert means and what to do next. It is still pre-1.0, so behavior may change between minor versions; automations remain experimental, and Cisco Meraki and the MCP server are previews. What has been tested on real equipment: [`docs/SUPPORT.md`](docs/SUPPORT.md).

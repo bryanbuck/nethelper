@@ -208,7 +208,7 @@ A switch ages a quiet MAC out of its table after about 5 minutes, so one miss pr
 
 **Precedence.** Presence: the switch's own MAC table when it was read, else the cloud's view (Mist by `when` within the window, Central and Meraki by status). Identity (hostname, profile, user): the clouds, shown as their claim ("Aruba Central classifies this as …"). Vendor: the MAC's registered prefix (`utils/oui.js`, the bundled IEEE table), the cloud's manufacturer only for an unknown prefix; a random MAC has none.
 
-**Failures.** A failed read changes no sighting. Each source files its error under its own `PortReadState` row. A source that wasn't tried (no IP or credential) is a note, not a failure: `client-sources.js` `clientSourcePlan()` says per switch what can be read, and Read now refuses (400) a switch with nothing to read.
+**Failures.** A failed read changes no sighting. Each source files its error under its own `PortReadState` row. A source that wasn't tried (no IP or credential) is a note, not a failure: `client-sources.js` `clientSourcePlan()` says per switch what can be read, and Read now refuses (400) a switch with nothing to read. When the reason is the switch's IP address or credential, `accessProblem()` (same file) says so to the Ports tab's banner: a setting is missing, or the newest direct read was refused. Refusals are recognized from the stored error text (`utils/credential-errors.js`, which also words them for the AOS-CX, NETCONF and SSH clients).
 
 ## 8h. Watched devices: a second device class
 

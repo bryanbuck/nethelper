@@ -278,7 +278,7 @@
     <DeviceLivePanel v-else-if="device && tab === 'live'" :device="device" @update="applyDevicePatch" />
 
     <!-- Port Identity: what is connected to each port, and the user's port notes -->
-    <DevicePortsPanel v-else-if="device && tab === 'ports'" :device="device" />
+    <DevicePortsPanel v-else-if="device && tab === 'ports'" :device="device" @edit-device="editDialog = true" />
 
     <!-- LLDP/CDP neighbors (Network Map data for this device) -->
     <DeviceNeighborsPanel v-else-if="device && tab === 'neighbors'" :device="device" />

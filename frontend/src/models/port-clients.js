@@ -196,7 +196,8 @@ export function intervalItemsFor(currentMs, limits = null) {
  * @param platformLabel  the platform's display name
  * @returns {{ canRead: boolean, message: string|null, notes: string[] }}
  *   message: why nothing can be read (null when something can);
- *   notes: one line per source that isn't configured
+ *   notes: one line per source that can't be read; one that only lacks its IP
+ *   address or credential (`missing`) is left to accessProblemBanner()
  */
 export function readAvailability(sources, platformLabel = null) {
   if (!sources) return { canRead: true, message: null, notes: [] }
@@ -209,12 +210,80 @@ export function readAvailability(sources, platformLabel = null) {
   }
   // Two direct transports of one switch (Junos: NETCONF, then SSH) need the same thing: say it once.
   const notes = [...new Set((sources.sources || [])
-    .filter((s) => !s.ready && s.note)
+    .filter((s) => !s.ready && s.note && !s.missing)
     .map((s) => `${READ_SOURCE_NAMES[s.source] || s.source}: ${s.note}`))]
   const canRead = (sources.sources || []).some((s) => s.ready)
   return {
     canRead,
-    message: canRead ? null : `Connected devices can't be read yet (${notes.join('; ')}).`,
+    message: canRead ? null : `Connected devices can't be read yet${notes.length ? ` (${notes.join('; ')})` : ''}.`,
     notes
+  }
+}
+
+const REFUSED = {
+  rejected: {
+    title: 'The switch rejected its device credential',
+    what: 'refused the username or password',
+    fix: 'Check its username and password, or link another one.'
+  },
+  'enable-refused': {
+    title: 'The switch refused the enable secret',
+    what: "refused the credential's enable secret",
+    fix: 'Check its enable secret, or link another one.'
+  },
+  incomplete: {
+    title: 'The device credential is incomplete',
+    what: "couldn't be signed in to: the credential needs both a username and a password",
+    fix: 'Add what is missing, or link another one.'
+  }
+}
+
+/**
+ * The Ports tab's banner about the switch's IP address or credential, from
+ * view.accessProblem (backend client-sources.js accessProblem()), or null.
+ * The credential named is the one linked now, so the text doesn't claim it is
+ * the one the last read used.
+ * @returns {null|{ type, title, lines: string[], actions: { action, label }[] }}
+ *   action: 'edit-device' | 'edit-credential'
+ */
+export function accessProblemBanner(problem, { canEdit = false, now = Date.now() } = {}) {
+  if (!problem) return null
+  const { code, missing = [], credential, at, cloudCovers } = problem
+  const type = !cloudCovers ? 'error' : (code === 'missing' ? 'info' : 'warning')
+  const effect = cloudCovers
+    ? 'Connected devices below come from its cloud only.'
+    : 'Until this is fixed, connected devices here are not updated.'
+
+  if (code === 'missing') {
+    const noIp = missing.includes('ip')
+    const noCredential = missing.includes('credential')
+    const fix = [noIp && 'set its IP address', noCredential && 'link a device credential'].filter(Boolean).join(' and ')
+    return {
+      type,
+      title: noIp && noCredential
+        ? 'This switch has no IP address and no device credential'
+        : (noIp ? 'This switch has no IP address' : 'No device credential linked'),
+      lines: [
+        `NetHelper can't sign in to this switch, so its own MAC, ARP and PoE tables aren't read. ${effect}`,
+        canEdit ? `To fix it, ${fix}.` : `Ask an operator or admin to ${fix}.`
+      ],
+      actions: canEdit ? [{ action: 'edit-device', label: noCredential && !noIp ? 'Link credential' : 'Edit device' }] : []
+    }
+  }
+
+  const text = REFUSED[code]
+  if (!text) return null
+  const others = (credential?.deviceCount || 1) - 1
+  const lines = [`At the last read${at ? `, ${timeAgo(at, now)},` : ''} the switch ${text.what}. ${effect}`]
+  if (credential) {
+    lines.push(`Linked credential: ${credential.name}${others > 0 ? `, also used by ${others} other device${others === 1 ? '' : 's'}` : ''}. ${canEdit ? text.fix : 'Ask an operator or admin to check it.'}`)
+  }
+  return {
+    type,
+    title: text.title,
+    lines,
+    actions: canEdit
+      ? [...(credential ? [{ action: 'edit-credential', label: 'Edit credential' }] : []), { action: 'edit-device', label: 'Link another' }]
+      : []
   }
 }

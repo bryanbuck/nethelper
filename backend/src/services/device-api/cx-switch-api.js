@@ -4,6 +4,7 @@ const WebSocket = require('ws');
 const BaseDeviceAPI = require('./base-device-api');
 const cxLive = require('./cx-live');
 const cxStp = require('./cx-stp');
+const { rejectedMessage } = require('../../utils/credential-errors');
 const { normalizePortName } = require('../topology/neighbor');
 const cxTopology = require('../topology/parsers/aos-cx');
 const { parseCxVlans } = require('../topology/parsers/aos-cx-vlans');
@@ -105,7 +106,7 @@ class CXSwitchAPI extends BaseDeviceAPI {
         // can be told apart from a bad password.
         const reply = typeof response.data === 'string' ? response.data.trim().slice(0, 200) : '';
         const error = new Error(response.status === 401
-          ? `The switch rejected the username or password (HTTP 401${reply ? `: ${reply}` : ''})`
+          ? rejectedMessage('The switch', `HTTP 401${reply ? `: ${reply}` : ''}`)
           : `Login failed with status ${response.status}: ${reply || response.statusText}`);
         error.code = response.status === 401 ? 'AUTH_REJECTED' : undefined;
         throw error;

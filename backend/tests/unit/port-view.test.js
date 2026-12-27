@@ -13,6 +13,7 @@ const mockPrisma = {
   deviceLink: { findMany: jest.fn(async () => []) },
   deviceTopologyState: { findUnique: jest.fn(async () => null) },
   cloudAlarm: { findMany: jest.fn(async () => []) },
+  apiCredential: { findUnique: jest.fn(async () => null) },
   $queryRaw: jest.fn(async () => []),
 };
 mockPrisma.$transaction = jest.fn(async (arg) => (typeof arg === 'function' ? arg(mockPrisma) : Promise.all(arg)));
@@ -68,6 +69,59 @@ describe('sourcePlan', () => {
     expect((await portView.sourcePlan(cloudSwitch)).sources[0].ready).toBe(true);
     await portView.sourcePlan({ ...cloudSwitch, managementMode: 'direct', platform: 'ios-xe' });
     expect(mockForDevice).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('accessProblem', () => {
+  const cx = {
+    id: 'd3', name: 'Sw-A', type: 'switch', vendor: 'aruba', platform: 'aos-cx', managementMode: 'cloud', ipAddress: '192.0.2.3', apiCredentialId: 'cred-1',
+  };
+  const REJECTED = 'The switch rejected the username or password (HTTP 401: Login failed.)';
+  const row = (source, over = {}) => ({
+    source, readAt: ago(5), lastSuccessAt: ago(5), createdAt: ago(1000), error: null, portSummary: {}, ...over,
+  });
+  const problemOf = async (device, states) => {
+    mockPrisma.device.findUnique.mockResolvedValue(device);
+    mockPrisma.portReadState.findMany.mockResolvedValue(states);
+    mockForDevice.mockResolvedValue({ label: 'Aruba Central', supports: () => true });
+    return (await portView.getPorts(device.id, { now: NOW })).accessProblem;
+  };
+  beforeEach(() => {
+    mockPrisma.apiCredential.findUnique.mockResolvedValue({ id: 'cred-1', name: 'Switches', _count: { devices: 4 } });
+  });
+
+  it('is null while the switch reads, or fails for another reason', async () => {
+    expect(await problemOf(cx, [row('device-rest')])).toBeNull();
+    expect(await problemOf(cx, [row('device-rest', { error: 'timeout of 30000ms exceeded' }), row('cloud')])).toBeNull();
+    expect(mockPrisma.apiCredential.findUnique).not.toHaveBeenCalled();
+  });
+
+  it('names a missing credential or IP, over an old rejection', async () => {
+    const states = [row('device-rest', { error: REJECTED }), row('cloud')];
+    expect(await problemOf({ ...cx, apiCredentialId: null }, states))
+      .toEqual({ code: 'missing', missing: ['credential'], at: null, cloudCovers: true, credential: null });
+    expect(await problemOf({ ...cx, ipAddress: null }, states)).toMatchObject({ code: 'missing', missing: ['ip'] });
+    expect(await problemOf({ ...cx, managementMode: 'direct', apiCredentialId: null }, [])).toMatchObject({ code: 'missing', cloudCovers: false });
+  });
+
+  it('names a rejected credential without its username or secrets', async () => {
+    const states = [row('device-rest', { error: REJECTED, lastSuccessAt: null }), row('cloud')];
+    expect(await problemOf(cx, states)).toEqual({
+      code: 'rejected', missing: [], at: ago(5), cloudCovers: true, credential: { id: 'cred-1', name: 'Switches', deviceCount: 4 },
+    });
+    expect(Object.keys(mockPrisma.apiCredential.findUnique.mock.calls[0][0].select).sort()).toEqual(['_count', 'id', 'name']);
+    expect((await problemOf(cx, [states[0], row('cloud', { error: 'HTTP 500' })])).cloudCovers).toBe(false);
+  });
+
+  it('only the newest direct read counts (Junos: NETCONF back on after an SSH rejection)', async () => {
+    const junos = { ...cx, vendor: 'juniper', platform: 'junos', managementMode: 'direct' };
+    const ssh = row('ssh', { readAt: ago(60), error: 'SSH connection failed: the device rejected the username or password (x)' });
+    expect(await problemOf(junos, [ssh, row('device-rest')])).toBeNull();
+    expect(await problemOf(junos, [ssh, row('device-rest', { readAt: ago(90) })])).toMatchObject({ code: 'rejected' });
+  });
+
+  it('a switch only its cloud reads has none', async () => {
+    expect(await problemOf({ ...cx, platform: 'aos-s', apiCredentialId: null }, [row('cloud')])).toBeNull();
   });
 });
 

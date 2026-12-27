@@ -86,7 +86,7 @@ test('read now refuses a switch NetHelper has no reader for, or one with nothing
   });
   res = await api('post', `/${D1}/ports/read`);
   expect(res.status).toBe(400);
-  expect(res.body.error).toBe("This switch can't be read: needs an IP address and a linked device credential");
+  expect(res.body.error).toBe("This switch can't be read: needs a linked device credential");
 
   load.mockResolvedValueOnce({
     id: D1, type: 'switch', vendor: 'aruba', platform: 'aos-cx', managementMode: 'direct', ipAddress: null, apiCredentialId: null,

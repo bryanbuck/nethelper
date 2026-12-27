@@ -1,5 +1,6 @@
 const { Client } = require('ssh2');
 const { detectPlatform } = require('../utils/device-platform');
+const { rejectedMessage, enableRefusedMessage, incompleteMessage } = require('../utils/credential-errors');
 const { debugLog, Services } = require('../utils/debug-logger');
 const aosSTopology = require('./topology/parsers/aos-s');
 const junosTopology = require('./topology/parsers/junos');
@@ -271,7 +272,7 @@ function driveShell(stream, queue, done, { settleMs = 300, nudgeMs = 8000, eleva
     if (elevating) {
       const clean = cleanTerminal(buffer);
       const refused = (detail) => {
-        const error = new Error(`The device refused the enable secret${detail ? ` ("${detail}")` : ''}`);
+        const error = new Error(enableRefusedMessage(detail));
         error.code = 'ENABLE_REFUSED';
         finish(error);
       };
@@ -380,7 +381,7 @@ class SshDeviceService {
         return reject(new Error(`Device ${device?.name || '(unknown)'} has no IP address configured`));
       }
       if (!credentials?.username || !credentials?.password) {
-        return reject(new Error('SSH requires a username and password credential'));
+        return reject(new Error(incompleteMessage('SSH')));
       }
 
       const conn = new Client();
@@ -430,7 +431,7 @@ class SshDeviceService {
       conn.on('error', (err) => {
         clearTimeout(overallTimer);
         finish(new Error(err.level === 'client-authentication'
-          ? `SSH connection failed: the device rejected the username or password (${err.message})`
+          ? rejectedMessage('SSH connection failed: the device', err.message)
           : `SSH connection failed: ${err.message}`));
       });
 
