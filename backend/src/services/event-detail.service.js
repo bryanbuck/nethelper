@@ -12,7 +12,7 @@
  * went offline at the same moment, or the state of the switch port a device
  * hangs off, are shown as facts beside it, never as its cause.
  *
- * Ids are the feed's: `event:<uuid>`, `backup:<uuid>`, `check:<uuid>`,
+ * Ids are the feed's: `event:<uuid>`, `backup:<uuid>`, `baseline:<uuid>`, `check:<uuid>`,
  * `alert:<uuid>[:opened|resolved]`, `cloud-alarm:<uuid>[:raised|cleared]`.
  * Without a phase, an alert or alarm shows its beginning (the Alerts page).
  * A block that can't be read is left out and logged; the rest still answer.
@@ -61,6 +61,10 @@ async function load(prisma, { kind, id, phase }) {
   if (kind === 'backup') {
     const row = await prisma.configBackup.findUnique({ where: { id }, select: activity.SELECT.backup });
     return row && { row, item: activity.configItem(row) };
+  }
+  if (kind === 'baseline') {
+    const row = await prisma.configBaseline.findUnique({ where: { id }, select: activity.SELECT.baseline });
+    return row && { row, item: activity.baselineItem(row) };
   }
   if (kind === 'check') {
     const row = await prisma.checkEvent.findUnique({ where: { id }, select: activity.SELECT.check });
@@ -152,6 +156,7 @@ const PROBLEM_OF = {
 
 /** { type, days, count, times }: the same thing on the same subject lately, this one included. */
 async function repeats(prisma, { row, item }, now = Date.now()) {
+  if (item.kind === 'baseline') return null; // a decision, not a symptom
   const kept = Number(process.env.DEVICE_EVENT_RETENTION_DAYS) || REPEAT_DAYS;
   const days = item.kind === 'event' ? Math.min(REPEAT_DAYS, kept) : REPEAT_DAYS;
   const since = new Date(now - days * DAY_MS);

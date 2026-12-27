@@ -94,8 +94,8 @@ There's no self-signup. The first admin is created on the server ([`INSTALL.md`]
 
 | Role | Can |
 |---|---|
-| Viewer | See inventory, status, Port Identity, discovery results, and backup history (not backup contents) |
-| Operator | Also add and edit devices and their credentials, run discovery, backups and connection tests, view and diff backup contents |
+| Viewer | See inventory, status, Port Identity, discovery results, backup history and config drift (not backup contents or which lines differ) |
+| Operator | Also add and edit devices and their credentials, run discovery, backups and connection tests, view and diff backup contents, accept a backup as a device's baseline |
 | Admin | Also manage users, cloud integrations, the Git mirror, notifications and app backups; delete devices, backups and scans |
 
 Deleting a user keeps everything they set up (integrations, credentials, the Git mirror config, automations); ownership moves to the admin who deleted them.

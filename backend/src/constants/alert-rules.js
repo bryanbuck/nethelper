@@ -158,6 +158,12 @@ const ALERT_RULES = {
     severity: 'warning',
     settleSeconds: 0,
   },
+  'config.drifted': {
+    label: 'Config differs from its baseline',
+    description: 'A config backup differs from the configuration approved as the device\'s baseline. Clears when a backup matches again, or when a new baseline is accepted. Devices without a baseline never raise it.',
+    severity: 'warning',
+    settleSeconds: 0,
+  },
   'sync.failed': {
     label: 'Cloud sync failed',
     description: 'A device sync from a cloud integration fails after its retries.',

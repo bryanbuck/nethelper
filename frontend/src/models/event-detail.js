@@ -11,6 +11,7 @@ import { eventInfo } from '@/models/device-events'
 import { checkStatusInfo } from '@/models/checks'
 import { DeviceStatusInfo, displayStatus, effectiveStatus, isNetworkGear } from '@/models/Device'
 import { cloudProviderLabel, liveStateMode } from '@/models/vendors'
+import { driftLink } from '@/models/alerts'
 
 const ms = (value) => new Date(value).getTime()
 const plural = (n, one, many = `${one}s`) => `${n} ${n === 1 ? one : many}`
@@ -253,6 +254,12 @@ export const EVENT_ACTIONS = {
     icon: 'mdi-content-save-cog-outline',
     when: () => true,
     to: () => ({ path: '/devices/backups' })
+  },
+  drift: {
+    label: 'Config drift',
+    icon: 'mdi-file-compare',
+    when: ({ device }) => Boolean(device),
+    to: ({ device }) => driftLink(device.id)
   },
   integrations: {
     label: 'Cloud integrations',

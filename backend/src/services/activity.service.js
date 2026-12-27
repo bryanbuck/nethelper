@@ -7,6 +7,8 @@
  *   asked for, port/PoE/live-monitor changes (raw and chatty).
  * - ConfigBackup: successful backups that found a change. A device's first
  *   capture also has hasChanges set and is left out (nothing changed).
+ * - ConfigBaseline: a backup approved as its device's baseline (category
+ *   `config`). Drift itself shows as its alert.
  * - Alert: opened and resolved, for rules about one device. The ping and
  *   cloud offline rules are left out: their status events already say it.
  * - CheckEvent: service check status changes (category `check`, off by
@@ -165,6 +167,7 @@ const SELECT = {
     device: { select: { type: true } },
   },
   backup: { id: true, deviceId: true, deviceName: true, trigger: true, createdAt: true, warning: true },
+  baseline: { id: true, deviceId: true, backupId: true, backupAt: true, note: true, acceptedAt: true, acceptedByName: true },
   alert: {
     id: true, rule: true, severity: true, status: true, deviceId: true, port: true,
     title: true, message: true, firstSeenAt: true, resolvedAt: true, resolvedBy: true,
@@ -202,6 +205,19 @@ const configItem = (b) => ({
   backupId: b.id,
   trigger: b.trigger,
   ...(b.warning && { warning: b.warning }),
+});
+
+const baselineItem = (b) => ({
+  id: `baseline:${b.id}`,
+  kind: 'baseline',
+  category: 'config',
+  type: 'config.baseline-accepted',
+  at: b.acceptedAt,
+  deviceId: b.deviceId,
+  backupId: b.backupId,
+  backupAt: b.backupAt,
+  acceptedBy: b.acceptedByName,
+  note: b.note,
 });
 
 /** @param {'opened'|'resolved'} phase */
@@ -323,6 +339,21 @@ async function configItems(prisma, opts, deviceWhere, timeWhere) {
       .filter((b) => firstAt.get(b.deviceId) !== new Date(b.createdAt).getTime())
       .map(configItem),
   };
+}
+
+async function baselineItems(prisma, opts, deviceWhere, timeWhere) {
+  if (!opts.categories.includes('config')) return { rows: [], full: false };
+  const rows = await prisma.configBaseline.findMany({
+    where: {
+      ...deviceWhere,
+      ...(timeWhere && { acceptedAt: timeWhere }),
+      ...textWhere(opts, (text) => [{ note: text }, { acceptedByName: text }]),
+    },
+    orderBy: { acceptedAt: 'desc' },
+    take: opts.limit,
+    select: SELECT.baseline,
+  });
+  return { full: rows.length === opts.limit, rows: rows.map(baselineItem) };
 }
 
 async function alertItems(prisma, opts, deviceWhere, timeWhere) {
@@ -451,6 +482,7 @@ async function list(options) {
   const sources = await Promise.all([
     eventItems(prisma, opts, deviceWhere, timeWhere),
     configItems(prisma, opts, deviceWhere, timeWhere),
+    baselineItems(prisma, opts, deviceWhere, timeWhere),
     alertItems(prisma, opts, deviceWhere, timeWhere),
     cloudAlarmItems(prisma, opts, alarmWhere, timeWhere),
     checkItems(prisma, opts, deviceWhere, timeWhere),
@@ -488,6 +520,6 @@ async function list(options) {
 
 module.exports = {
   list, collapse, parseOptions, ActivityError,
-  SELECT, eventItem, configItem, alertItem, checkItem, cloudAlarmItem,
+  SELECT, eventItem, configItem, baselineItem, alertItem, checkItem, cloudAlarmItem,
   CATEGORIES, DEFAULT_CATEGORIES, FEED_EXCLUDED_ALERT_RULES, FLAP_WINDOW_MS,
 };

@@ -22,6 +22,7 @@
 const { isNetworkGear } = require('../utils/device-platform');
 const { getPrisma } = require('../config/database');
 const deviceIdentity = require('./device-identity.service');
+const configDriftService = require('./config-drift.service');
 const alertService = require('./alert.service');
 const { normalizeMac } = require('../utils/device-key');
 const { mergePortNotes } = require('./ports/port-note-merge');
@@ -424,6 +425,7 @@ class DeviceMergeService {
       // deviceSerial and file paths stay: they say where each backup's files
       // and Git commits live.
       await tx.configBackup.updateMany({ where: { deviceId: { in: ids } }, data: { deviceId: targetId } });
+      await configDriftService.mergeDevices(tx, ids, targetId);
       await tx.discoveredDevice.updateMany({ where: { existingDeviceId: { in: ids } }, data: { existingDeviceId: targetId } });
       // Link history moves; the sources' DeviceLink and DeviceTopologyState rows
       // cascade away with them and are rebuilt on the target's next collection
@@ -483,6 +485,8 @@ class DeviceMergeService {
     // Unwritten hourly ping tallies of the sources go to the target.
     pingRollup.moveDevices(ids, targetId);
     statusRecorder.forgetMerged(ids, targetId);
+    // Its baseline or newest backup may be a merged device's.
+    await configDriftService.evaluateSafely(targetId);
     // Its status may now come from a check (or no longer).
     await require('./checks/device-status').syncDevice(targetId); // eslint-disable-line global-require
 

@@ -267,6 +267,8 @@ model Device {
   portReadStates  PortReadState[]
   serviceChecks   ServiceCheck[]
   checkEvents     CheckEvent[]
+  configBaselines ConfigBaseline[]
+  configDrift     ConfigDriftState?
 
   @@index([apiCredentialId])
   @@index([cloudIntegrationId])
@@ -740,6 +742,7 @@ model ConfigBackup {
   // above mirror the primary artifact (CLI when there is one), so older
   // readers and pre-artifact rows keep working.
   artifacts ConfigBackupArtifact[]
+  baselines ConfigBaseline[]
 
   @@index([deviceId, createdAt])
   @@index([createdAt])
@@ -762,6 +765,45 @@ model ConfigBackupArtifact {
   createdAt DateTime     @default(now())
 
   @@unique([backupId, kind])
+}
+
+// An approved configuration (config drift, ROADMAP item 10): one row per
+// acceptance, so the rows are also the history of who approved what. The
+// current one has no replacedAt; a partial unique index in the migration
+// allows one per device. Its backup is kept by retention and can't be deleted.
+model ConfigBaseline {
+  id             String        @id @default(uuid())
+  device         Device        @relation(fields: [deviceId], references: [id], onDelete: Cascade)
+  deviceId       String
+  backup         ConfigBackup? @relation(fields: [backupId], references: [id], onDelete: SetNull)
+  backupId       String? // null once a replaced baseline's backup is pruned
+  backupAt       DateTime // when that backup was taken
+  kind           String // the artifact compared: 'cli' | 'structured'
+  note           String?
+  acceptedById   String? // plain columns: the record outlives the user
+  acceptedByName String?
+  acceptedAt     DateTime      @default(now())
+  replacedAt     DateTime? // replaced by a newer one, or removed
+
+  @@index([deviceId, acceptedAt])
+  @@index([backupId])
+  @@index([acceptedAt])
+}
+
+// The last comparison of a device's backups with its baseline. Never holds
+// config text. Unknown is worked out when read (config-drift.service.js).
+model ConfigDriftState {
+  device       Device    @relation(fields: [deviceId], references: [id], onDelete: Cascade)
+  deviceId     String    @id
+  baselineId   String // a row for a baseline that is no longer current counts for nothing
+  state        String // 'matches' | 'drifted'
+  reason       String? // why the newest backup was not the one compared: 'kind-missing' | 'unreadable'
+  backupId     String // the backup compared (not a relation: it may be pruned)
+  backupAt     DateTime
+  checkedAt    DateTime
+  driftSince   DateTime? // the first backup that differed
+  linesAdded   Int? // null when the two are too different to count in time
+  linesRemoved Int?
 }
 
 // Configuration held by a cloud plane above the device: a Mist org or site,

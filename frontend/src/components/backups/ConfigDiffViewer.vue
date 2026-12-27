@@ -55,14 +55,16 @@ const props = defineProps({
   }
 })
 
-// Classify each line of a unified diff for coloring. We skip the file-header
-// lines (---/+++) since they duplicate the metadata shown around the viewer.
+// Classify each line of a unified diff for coloring. We skip the file header
+// (everything before the first hunk): it repeats the metadata shown around the
+// viewer. By position, not by prefix: a removed "-----BEGIN CERTIFICATE" line
+// starts with dashes too.
 const parsedLines = computed(() => {
   if (!props.patch) return []
 
-  return props.patch
-    .split('\n')
-    .filter(line => !line.startsWith('---') && !line.startsWith('+++') && !line.startsWith('==='))
+  const lines = props.patch.replace(/\n$/, '').split('\n')
+  const firstHunk = lines.findIndex(line => line.startsWith('@@'))
+  return (firstHunk < 0 ? [] : lines.slice(firstHunk))
     .map(line => {
       if (line.startsWith('@@')) {
         return { kind: 'hunk', marker: '', text: line }

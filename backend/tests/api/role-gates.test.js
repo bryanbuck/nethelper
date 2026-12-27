@@ -37,6 +37,7 @@ const RESTRICTED_READS = [
   'GET /backups/:backupId/content',
   'GET /backups/:backupId/download',
   'GET /backups/:backupId/diff/:otherId',
+  'GET /backups/drift/:deviceId/diff',
   'GET /backups/scopes/:scopeBackupId/content',
   'GET /backups/scopes/:scopeBackupId/download',
   'GET /backups/scopes/:scopeBackupId/diff/:otherId',

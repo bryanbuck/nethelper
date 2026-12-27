@@ -66,6 +66,10 @@ jest.mock('../../src/services/cloud-providers/cloud-provider-factory', () => ({ 
 jest.mock('../../src/services/scope-backup.service', () => ({
   runScopeBackups: jest.fn(async () => ({ total: 2, succeeded: 2, failed: 0, unsupported: [] })),
 }));
+jest.mock('../../src/services/config-drift.service', () => ({
+  evaluateSafely: jest.fn(),
+  baselineBackupIds: jest.fn(async () => new Set()),
+}));
 jest.mock('../../src/services/git-backup.service', () => ({
   commitDeviceConfig: jest.fn(async () => ({ commitSha: null })),
   pushIfConfigured: jest.fn(async () => ({ pushed: false })),
@@ -77,6 +81,7 @@ const sshDeviceService = require('../../src/services/ssh-device.service');
 const JunosAPI = require('../../src/services/device-api/junos-api');
 const CloudProviderFactory = require('../../src/services/cloud-providers/cloud-provider-factory');
 const gitBackupService = require('../../src/services/git-backup.service');
+const configDriftService = require('../../src/services/config-drift.service');
 const scopeBackupService = require('../../src/services/scope-backup.service');
 const configBackupService = require('../../src/services/config-backup.service');
 
@@ -635,6 +640,40 @@ describe('pruneRetention', () => {
 
     expect(fs.existsSync(cfg)).toBe(false);
     expect(fs.existsSync(json)).toBe(false);
+  });
+
+  test('keeps the approved baseline, and does not count it', async () => {
+    seedBackups('d1', [0, 1, 2, 400]);
+    configDriftService.baselineBackupIds.mockResolvedValueOnce(new Set(['d1-3']));
+
+    await configBackupService.pruneRetention(['d1'], { retentionMaxCount: 2, retentionDays: 90 });
+
+    expect(mockDb.backups.map((b) => b.id).sort()).toEqual(['d1-0', 'd1-1', 'd1-3', 'd1-failed']);
+    expect(fs.existsSync(path.join(storageDir, 'd1-3.cfg'))).toBe(true);
+  });
+
+  test('a baseline is not deleted by hand either', async () => {
+    seedBackups('d1', [0, 1]);
+    configDriftService.baselineBackupIds.mockResolvedValue(new Set(['d1-1']));
+
+    await expect(configBackupService.deleteBackup('d1-1')).rejects.toMatchObject({ statusCode: 409 });
+    await configBackupService.deleteBackup('d1-0');
+
+    expect(mockDb.backups.map((b) => b.id).sort()).toEqual(['d1-1', 'd1-failed']);
+    expect(fs.existsSync(path.join(storageDir, 'd1-1.cfg'))).toBe(true);
+    configDriftService.baselineBackupIds.mockResolvedValue(new Set());
+  });
+
+  test('a successful backup is compared with the baseline; a failed one is not', async () => {
+    const device = addDevice({ platform: 'aos-s' });
+    sshDeviceService.getRunningConfig.mockResolvedValueOnce('hostname "A"');
+    configDriftService.evaluateSafely.mockClear();
+    expect(await configBackupService.backupDeviceOutcome(device)).toBe('success');
+    expect(configDriftService.evaluateSafely).toHaveBeenCalledWith(device.id);
+
+    sshDeviceService.getRunningConfig.mockRejectedValueOnce(new Error('timeout'));
+    expect(await configBackupService.backupDeviceOutcome(device)).toBe('failed');
+    expect(configDriftService.evaluateSafely).toHaveBeenCalledTimes(1);
   });
 
   test('drops backups older than retentionDays', async () => {

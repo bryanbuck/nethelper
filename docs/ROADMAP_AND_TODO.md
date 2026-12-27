@@ -15,6 +15,7 @@ Checks that need real equipment, a real host or a browser. Each names the item t
 - [ ] **VLAN overlay on hardware** (item 3a): view `/map` with the VLAN overlay and check ports against `show vlan`; check the Mist EX's ports and whether a Mist trunk lists every allowed VLAN; remove a VLAN from a CX trunk and check the link turns dashed with the right port. The overlay flags Lab-Core 4 ↔ Lab-Edge1 1/1/2 (untagged 110 vs 1): intended?
 - [ ] **VXLAN overlay in the browser** (item 3a): Overlay → VXLAN on `/map` (tunnel, panel, VNI picker, desktop and phone); remove a `vtep-peer` and check the tunnel turns "one side only". With EVPN gear: capture `tunnel_endpoints` with `origin: evpn` and an L3 VNI.
 - [ ] **3D map and Trace path in the browser** (item 3a): a host-to-host ride found by name/IP/MAC (same VLAN, routed on Sw-CoreA, the Sw-CoreA → Sw-Mgmt gap), 2D edge counts and the Ports `?vlan=` link, the blocked link's collar in 3D and its link panel, by eye. Done 2026-12-11 with a loop cable Lab-Core 3 ↔ Lab-Edge0 1/1/2: STP blocked Lab-Core 3 (Alternate), the link dashed in 2D with its label, Trace path going around it and naming the block when only it connects (checked on the live graph), BPDU protection on the port opening the alert and its removal resolving it. Also 2026-12-11: the 3D toggle, the VLAN 110 tier and the Lab-Edge0 ↔ Lab-Edge1 tunnel (VNI 110) once Lab-Edge0's underlay was recabled, and a VLAN 110 ride over it (headless and on the live graph).
+- [ ] **Config drift on the lab** (item 10; ran on a copy of the dev database with a real Sw-Studio backup, 2026-12-27): change a port description on Sw-Studio and run a backup (the alert opens), undo it (it clears), change it again and accept it (it clears at once and names who did); JNEX-01 with NETCONF off keeps its last result.
 - [ ] **Junos SSH CLI fallback** (item 5c): connection test, polls and a backup with NETCONF disabled (Port Identity over the fallback already ran).
 - [ ] **Ping monitor under a real outage** (item 22): make a few hundred devices silent at once and check System Status → Ping monitor shows the rules tightening, sweeps stay under the interval, and the silent ones go offline after 3 sweeps.
 - [ ] **Port Identity aging** (item 19): over a few days, a quiet client going unconfirmed and back, and a device moved by hand showing as moved (settings, notes, roles and **Where is…** passed 2026-11-30).
@@ -47,7 +48,7 @@ Checks that need real equipment, a real host or a browser. Each names the item t
 | 1.0.0 or later | Scale-out (several backend instances) | 12 |
 | 1.0.0 | Automation engine GA | 3b |
 
-**Branches in flight** (after every release, rebase each onto `master` and rerun both tiers' CI; when one merges, its migrations must sort after every migration already on `master`, so re-date any that don't and fix their rows in databases that applied them): `feat/ai-analyze` (item 25 phases 2–4, AI automation steps; for 0.9.5; four migrations dated 2026-12-10 to 12-11).
+**Branches in flight** (after every release, rebase each onto `master` and rerun both tiers' CI; when one merges, its migrations must sort after every migration already on `master`, so re-date any that don't and fix their rows in databases that applied them): `feat/ai-analyze` (item 25 phases 2–4, AI automation steps; for 0.9.5; four migrations dated 2026-12-10 to 12-11, to re-date after `20261227120000_config_drift`).
 
 **Deferred past 0.9.0** (decided 2026-11-09):
 - ⏳ Tokens are kept in `localStorage`, so an XSS would expose them (the CSP is the guard). Consider an httpOnly, SameSite refresh-token cookie; logout still revokes only the refresh token.
@@ -147,13 +148,16 @@ Not started. The web app has a phone layout since `v0.9.0-beta.6` (the canvas pa
 Flat device groups shipped in `v0.9.0-beta.4`. ⏳ Tags, hierarchical groups (region > site > building), group-based access control.
 
 ### 10. Compliance and drift engine
-Not started. **Target 0.9.4** (2026-12-27; no longer waits for restore, item 20, which is tabled: offering "restore the baseline" on a violation comes with it, if ever). Read-only.
-- Rule model: required/forbidden lines for CLI text (volatile lines ignored), path/value checks for JSON; rule sets apply by group, vendor or platform; never log matched secret text.
-- Baselines: a chosen backup or a golden template; drift is the diff; acknowledging a deliberate change moves the baseline.
-- Outputs: compliant / violating / unknown per device (never a guess without a backup), a fleet view, a `config.noncompliant` alert, Activity entries, notifications, an automation condition; CSV/JSON reports.
-- Evaluation on each changed backup and on a schedule; never contacts devices.
-- Audit log: `AuditLog` exists but nothing writes it; widen coverage, add a viewer and export.
-- Open: a rule language for both CLI and JSON that isn't a scripting language; where templates live (database or Git mirror); whether Meraki-style snapshots are in scope.
+🔨 Phase 1 (drift from an approved configuration) built and merged 2026-12-27. **Target 0.9.4** (no longer waits for restore, item 20, which is tabled: "restore the baseline" comes with it, if ever). As built: `MULTI_VENDOR_ROADMAP.md` §8b. Decided 2026-12-27: drift first (`0.9.4-beta.1`), rules second (`0.9.4-beta.2`); baselines are chosen by hand, with a bulk action, never set automatically; operators and admins may accept one.
+
+**Phase 1: what is open**
+- ⏳ The lab checks under "Waiting on the maintainer".
+- Left out on purpose: baselines for cloud scopes (Mist sites, Central groups), golden templates, a dashboard tile, a report, `/metrics`, an MCP tool, and a list of ignored lines the user can edit (when someone needs it).
+
+**Phase 2: compliance rules** (design after phase 1 is in use)
+- Required and forbidden lines in CLI text, in rule sets applied by group, vendor or platform; the result per device is compliant, violating or unknown, with a `config.noncompliant` alert. Matched text that holds a secret is never logged or shown to viewers.
+- Later: path and value checks for JSON-only devices (Meraki), golden templates, a report with CSV export, compliance as an automation condition, an `AuditLog` viewer with export.
+- Open: a rule language for CLI and JSON that isn't a scripting language; where templates live (database or Git mirror).
 
 ### 11. Themes
 ✅ Light, Dark and Classic in `v0.9.0-beta.1`, foreground contrast tested at 4.5:1 since 2026-10-25. ⏳ A per-user (server-side) theme only if asked.

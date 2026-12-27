@@ -235,4 +235,4 @@ function scrubConfig({ content, format, platform }) {
   throw unsupported(`No secret rules for config format ${format || 'unknown'}`);
 }
 
-module.exports = { scrubConfig, scrubText, CLI_PLATFORMS };
+module.exports = { scrubConfig, scrubText, unwrapAosS, CLI_PLATFORMS };

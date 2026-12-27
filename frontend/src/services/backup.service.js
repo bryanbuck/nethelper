@@ -262,6 +262,61 @@ class BackupService {
       throw handleApiError(error, 'running backup schedule')
     }
   }
+
+  // Config drift: each device against its approved baseline
+
+  /** @returns {Promise<Object>} { devices, counts, leftOut, recentDays } */
+  async getDrift() {
+    try {
+      return (await api.get('/backups/drift')).data.data
+    } catch (error) {
+      throw handleApiError(error, 'fetching config drift')
+    }
+  }
+
+  /** One device's state and who approved what; `applicable` false when it has no config of its own. */
+  async getDeviceDrift(deviceId) {
+    try {
+      return (await api.get(`/backups/drift/${deviceId}`)).data.data
+    } catch (error) {
+      throw handleApiError(error, 'fetching config drift')
+    }
+  }
+
+  /** The baseline against the backup last compared (operator+). */
+  async getDriftDiff(deviceId) {
+    try {
+      return (await api.get(`/backups/drift/${deviceId}/diff`)).data.data
+    } catch (error) {
+      throw handleApiError(error, 'comparing with the baseline')
+    }
+  }
+
+  /** Approve a backup as its device's baseline. */
+  async acceptBaseline(backupId, note) {
+    try {
+      return (await api.post('/backups/baselines', { backupId, note: note || null })).data.data
+    } catch (error) {
+      throw handleApiError(error, 'accepting the baseline')
+    }
+  }
+
+  /** @returns {Promise<Object>} { accepted, skipped: [{ deviceName, reason }] } */
+  async acceptBaselines(backupIds, note) {
+    try {
+      return (await api.post('/backups/baselines/bulk', { backupIds, note: note || null })).data.data
+    } catch (error) {
+      throw handleApiError(error, 'accepting the baselines')
+    }
+  }
+
+  async removeBaseline(deviceId) {
+    try {
+      return (await api.delete(`/backups/baselines/${deviceId}`)).data.data
+    } catch (error) {
+      throw handleApiError(error, 'removing the baseline')
+    }
+  }
 }
 
 export default new BackupService()

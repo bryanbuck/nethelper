@@ -5,14 +5,14 @@
  */
 
 import { eventInfo } from '@/models/device-events'
-import { ALERT_RULE_LABELS, severityMeta, alertLink } from '@/models/alerts'
+import { ALERT_RULE_LABELS, severityMeta, alertLink, driftLink } from '@/models/alerts'
 import { cloudProviderLabel } from '@/models/vendors'
 import { checkStatusInfo, checkTypeLabel } from '@/models/checks'
 
 export const ACTIVITY_CATEGORIES = [
   { value: 'status', title: 'Status', icon: 'mdi-lan-check', hint: 'Ping and cloud status changes' },
   { value: 'restart', title: 'Restarts', icon: 'mdi-restart', hint: 'Devices that restarted' },
-  { value: 'config', title: 'Config changes', icon: 'mdi-file-compare', hint: 'Backups that found a changed config' },
+  { value: 'config', title: 'Config changes', icon: 'mdi-file-compare', hint: 'Backups that found a changed config, and accepted baselines' },
   { value: 'alert', title: 'Alerts', icon: 'mdi-bell-outline', hint: 'Device alerts opened and cleared' },
   { value: 'cloud-alarm', title: 'Cloud alarms', icon: 'mdi-cloud-alert-outline', hint: 'Alarms raised by Mist and Aruba Central' },
   { value: 'watched', title: 'Watched devices', icon: 'mdi-eye-outline', hint: 'Status, address and port changes of watched devices' },
@@ -55,6 +55,16 @@ export function activityInfo(item) {
       label: 'Config changed',
       detail: [`Found by a ${BACKUP_TRIGGERS[item.trigger] || 'backup'}`, item.warning].filter(Boolean).join(' · '),
       link: deviceLink && { ...deviceLink, query: { tab: 'history' } },
+    }
+  }
+
+  if (item.kind === 'baseline') {
+    return {
+      icon: 'mdi-check-decagram-outline',
+      color: 'success',
+      label: `Baseline accepted${item.acceptedBy ? ` by ${item.acceptedBy}` : ''}`,
+      detail: [`Backup of ${new Date(item.backupAt).toLocaleString()}`, item.note].filter(Boolean).join(' · '),
+      link: deviceLink && driftLink(item.deviceId),
     }
   }
 
