@@ -4,7 +4,7 @@
 # (ping monitor), git + openssh-client (config-backup Git mirror),
 # postgresql-client (pg_dump/pg_restore/psql for application backups).
 
-FROM node:22-bookworm-slim AS deps
+FROM node:24-bookworm-slim AS deps
 WORKDIR /app
 # Prisma's engines need OpenSSL at generate time as well as at runtime.
 RUN apt-get update \
@@ -15,7 +15,7 @@ RUN npm ci --omit=dev --no-audit --no-fund
 COPY prisma ./prisma
 RUN npx --no-install prisma generate
 
-FROM node:22-bookworm-slim
+FROM node:24-bookworm-slim
 RUN apt-get update \
  && apt-get install -y --no-install-recommends \
       tini openssl ca-certificates \

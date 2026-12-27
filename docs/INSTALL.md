@@ -27,7 +27,7 @@ Either way, the browser talks to one origin: nginx serves the SPA and proxies `/
 ### Software
 
 - **Docker Compose**: Docker Engine 24+ with Compose v2 (2.24+ for the host-network override). Installs PostgreSQL 15 and Redis 7 in containers itself. [Installing Docker](#install-docker).
-- **Bare metal**: Node.js 22+, PostgreSQL 15+ (and `postgresql-client` of the server's major version or newer), Redis 7+, nginx, `nmap`, `iproute2`, `iputils-ping`, `git`, `openssh-client`, `tar`. [Packages](#bare-metal-systemd--nginx).
+- **Bare metal**: Node.js 24 (22 works until its support ends on 2027-04-30), PostgreSQL 15+ (and `postgresql-client` of the server's major version or newer), Redis 7+, nginx, `nmap`, `iproute2`, `iputils-ping`, `git`, `openssh-client`, `tar`. [Packages](#bare-metal-systemd--nginx).
 - **Browser**: a current Firefox, Chrome, Edge or Safari.
 
 ### Network
@@ -268,10 +268,10 @@ Tested layout (adjust the unit file if yours differs):
 | `/etc/nethelper/backend.env` | Configuration and secrets (mode 0640, owner `root:nethelper`) |
 | `/var/lib/nethelper` | Config backups, the Git mirror and application backups; also the service user's home |
 
-1. **Packages.** Install Node.js 22+ at `/usr/bin/node`. Node 20 is end-of-life and some dependencies require 22, so where the distro ships 20 (Debian 12 and 13, Ubuntu 24.04), use NodeSource:
+1. **Packages.** Install Node.js 24 at `/usr/bin/node`. Node 20 is end-of-life and doesn't work, and Node 22 gets no security fixes after 2027-04-30, so where the distro ships an older one, use NodeSource:
 
    ```sh
-   curl -fsSL https://deb.nodesource.com/setup_22.x | bash -
+   curl -fsSL https://deb.nodesource.com/setup_24.x | bash -
    apt install nodejs
    ```
 

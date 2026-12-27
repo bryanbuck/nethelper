@@ -11,7 +11,7 @@
 #                rotates it. LOG_FILES=true in backend.env also writes files
 #                to /var/log/nethelper (create it, owned by nethelper).
 #   user         nethelper                  (system user, no login shell)
-#   node         /usr/bin/node              (Node 22+; adjust if installed elsewhere)
+#   node         /usr/bin/node              (Node 24, or 22; adjust if installed elsewhere)
 #
 # Install:  cp nethelper-backend.service /etc/systemd/system/
 #           systemctl daemon-reload && systemctl enable --now nethelper-backend

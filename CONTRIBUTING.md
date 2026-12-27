@@ -4,7 +4,7 @@ Thanks for helping. This page covers the workflow. Read it, and the code convent
 
 ## Setup
 
-"Developing" in [`README.md`](README.md#developing) gets both tiers running (Node 22, PostgreSQL 15+, Redis 7+). Tests need neither the database nor Redis: Prisma, Redis, and every device transport are mocked.
+"Developing" in [`README.md`](README.md#developing) gets both tiers running (Node 24, PostgreSQL 15+, Redis 7+). Tests need neither the database nor Redis: Prisma, Redis, and every device transport are mocked.
 
 ## Workflow
 
