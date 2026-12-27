@@ -15,9 +15,12 @@ const { isCxRestCapable, detectPlatform, isNetworkGear } = require('../utils/dev
 const { WATCHED_TYPE } = require('../constants/watched-devices');
 const { CapabilityError } = require('./cloud-providers/errors');
 const { resolveTransport, sshConfigBackupApplies } = require('../utils/transport-router');
-const { ARTIFACT_KINDS, describeFormat, kindForFormat, junosDeniedHierarchies } = require('../utils/config-format');
+const {
+  ARTIFACT_KINDS, describeFormat, kindForFormat, junosDeniedHierarchies, artifactsOf,
+} = require('../utils/config-format');
 const { unifiedDiff } = require('../utils/config-diff');
 const gitBackupService = require('./git-backup.service');
+const configDriftService = require('./config-drift.service');
 const alertService = require('./alert.service');
 const runStats = require('./run-stats');
 const scopeBackupService = require('./scope-backup.service');
@@ -262,7 +265,7 @@ class ConfigBackupService {
         include: { artifacts: true },
       });
       const previousByKind = Object.fromEntries(
-        (previous ? this.artifactsOf(previous) : []).map((a) => [a.kind, a.checksum])
+        (previous ? artifactsOf(previous) : []).map((a) => [a.kind, a.checksum])
       );
       const hasChanges = !previous || captured.some((a) => previousByKind[a.kind] !== a.checksum);
 
@@ -313,6 +316,11 @@ class ConfigBackupService {
           },
         },
       });
+
+      // Compare it with the approved baseline, if there is one. Best-effort like
+      // the Git mirror, and before the event below, so a page that refetches on
+      // it reads the new result.
+      await configDriftService.evaluateSafely(device.id);
 
       this.emit('backup:completed', {
         backupId: updated.id,
@@ -613,7 +621,8 @@ class ConfigBackupService {
    * retentionMaxCount successful backups per device and drop anything older
    * than retentionDays. Zero disables the respective limit. A device's newest
    * successful backup is always kept, whatever its age: when backups have been
-   * failing for longer than retentionDays, it is the only copy left.
+   * failing for longer than retentionDays, it is the only copy left. So is
+   * the backup approved as its baseline, which doesn't count towards the limit.
    *
    * This prunes NetHelper's own rows and flat files only. The Git mirror's
    * history is deliberately left intact — keeping every version cheaply is the
@@ -625,12 +634,15 @@ class ConfigBackupService {
     const { retentionDays, retentionMaxCount } = schedule;
     if (!retentionDays && !retentionMaxCount) return;
 
+    const baselines = await configDriftService.baselineBackupIds(deviceIds);
     for (const deviceId of deviceIds) {
-      const backups = await prisma.configBackup.findMany({
+      const rows = await prisma.configBackup.findMany({
         where: { deviceId, status: 'success' },
         orderBy: { createdAt: 'desc' },
         select: { id: true, filePath: true, createdAt: true, artifacts: { select: { filePath: true } } },
       });
+
+      const backups = rows.filter((b) => !baselines.has(b.id));
 
       const cutoff = retentionDays
         ? new Date(Date.now() - retentionDays * 24 * 60 * 60 * 1000)
@@ -673,11 +685,15 @@ class ConfigBackupService {
         include: {
           schedule: { select: { id: true, name: true } },
           artifacts: { select: { kind: true, format: true, sizeBytes: true } },
+          baselines: { where: { replacedAt: null }, select: { id: true } },
         },
       }),
       prisma.configBackup.count({ where }),
     ]);
-    return { backups, total };
+    return {
+      backups: backups.map(({ baselines, ...backup }) => ({ ...backup, isBaseline: baselines.length > 0 })),
+      total,
+    };
   }
 
   async getBackup(backupId) {
@@ -698,31 +714,12 @@ class ConfigBackupService {
   }
 
   /**
-   * The artifacts a backup holds, CLI first. Rows from before artifacts
-   * existed have none, so their single file stands in as one artifact.
-   */
-  artifactsOf(backup) {
-    const rows = backup.artifacts && backup.artifacts.length
-      ? backup.artifacts
-      : (backup.filePath && backup.checksum
-        ? [{
-          kind: kindForFormat(backup.format),
-          format: backup.format || 'cli-text',
-          filePath: backup.filePath,
-          checksum: backup.checksum,
-          sizeBytes: backup.sizeBytes,
-        }]
-        : []);
-    return [...rows].sort((a, b) => ARTIFACT_KINDS.indexOf(a.kind) - ARTIFACT_KINDS.indexOf(b.kind));
-  }
-
-  /**
    * One artifact's content. `kind` is 'cli' | 'structured'; omitted, the
    * primary (ConfigBackup.filePath, CLI when there is one).
    */
   async getBackupContent(backupId, kind) {
     const backup = await this.getBackup(backupId);
-    const artifacts = backup.status === 'success' ? this.artifactsOf(backup) : [];
+    const artifacts = backup.status === 'success' ? artifactsOf(backup) : [];
     if (artifacts.length === 0) {
       throw badRequest('Backup has no stored configuration');
     }
@@ -743,7 +740,7 @@ class ConfigBackupService {
    */
   async diffBackups(fromId, toId, kind) {
     const [fromBackup, toBackup] = await Promise.all([this.getBackup(fromId), this.getBackup(toId)]);
-    const kindsOf = (b) => (b.status === 'success' ? this.artifactsOf(b).map((a) => a.kind) : []);
+    const kindsOf = (b) => (b.status === 'success' ? artifactsOf(b).map((a) => a.kind) : []);
     const fromKinds = kindsOf(fromBackup);
     const toKinds = kindsOf(toBackup);
     const common = ARTIFACT_KINDS.filter((k) => fromKinds.includes(k) && toKinds.includes(k));
@@ -790,6 +787,11 @@ class ConfigBackupService {
   async deleteBackup(backupId) {
     const prisma = getPrisma();
     const backup = await this.getBackup(backupId);
+    if ((await configDriftService.baselineBackupIds([backup.deviceId])).has(backupId)) {
+      const error = new Error('This backup is the approved baseline of its device. Accept another backup, or remove the baseline, before deleting it.');
+      error.statusCode = 409;
+      throw error;
+    }
     await this.unlinkFiles(backup);
     await prisma.configBackup.delete({ where: { id: backupId } });
   }

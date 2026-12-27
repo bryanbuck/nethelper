@@ -35,12 +35,16 @@ export const ALERT_RULE_LABELS = {
   'port.expected-client': 'Expected device missing from its port',
   'live.monitor-down': 'Live monitor lost',
   'backup.failed': 'Backup failed',
+  'config.drifted': 'Config differs from its baseline',
   'sync.failed': 'Cloud sync failed',
   'app-backup.failed': 'App backup failed',
   'app-backup.overdue': 'App backup overdue',
   'app-backup.upload-failed': 'App backup not copied',
   'automation.raised': 'Raised by automation'
 }
+
+/** A device's drift, open on the Config Backups page's Drift tab. */
+export const driftLink = (deviceId) => ({ path: '/devices/backups', query: { tab: 'drift', device: deviceId } })
 
 export const severityMeta = (severity) =>
   ALERT_SEVERITIES.find((s) => s.value === severity) || ALERT_SEVERITIES[2]
@@ -58,6 +62,7 @@ export function alertLink(alert) {
     if (alert.rule?.startsWith('port.')) {
       return { path: `/devices/${alert.deviceId}`, query: { tab: 'ports', ...(alert.port && { port: alert.port }) } }
     }
+    if (alert.rule === 'config.drifted') return driftLink(alert.deviceId)
     return { path: `/devices/${alert.deviceId}` }
   }
   if (alert.rule === 'backup.failed') return { path: '/devices/backups' }

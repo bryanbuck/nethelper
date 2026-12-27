@@ -704,6 +704,9 @@
             @patch="applyDevicePatch"
           />
         </v-col>
+
+        <!-- Its config against the approved baseline (its own column; hidden until it has one) -->
+        <DeviceDriftCard :device-id="device.id" :can-edit="canEdit" />
       </v-row>
 
       <!-- Ping availability, response time and loss per month (hourly ping history) -->
@@ -777,6 +780,7 @@ import DeviceExternalLinks from '@/components/devices/DeviceExternalLinks.vue'
 import DeviceRecentRunsCard from '@/components/devices/DeviceRecentRunsCard.vue'
 import DeviceMonthlyAvailabilityCard from '@/components/devices/DeviceMonthlyAvailabilityCard.vue'
 import DeviceImagesCard from '@/components/devices/DeviceImagesCard.vue'
+import DeviceDriftCard from '@/components/devices/DeviceDriftCard.vue'
 import { imagesCardShown, runningVersion } from '@/models/firmware-images'
 import { lastSeenSummary } from '@/models/device-seen'
 import DeviceMergeDialog from '@/components/devices/DeviceMergeDialog.vue'

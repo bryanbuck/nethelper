@@ -4,10 +4,17 @@ All notable changes to NetHelper. Versions follow [Semantic Versioning](https://
 
 ## [Unreleased]
 
+### Added
+- **Config drift: does a device still run the configuration you approved?** Accept a config backup as a device's **baseline**, one device at a time or many at once, with a note. Every later backup is compared with it: the new **Drift** tab on Config Backups, and a card on the page of each device with a baseline, show **Matches**, **Drifted** (since when, how many lines, and which) or **Unknown** (no recent backup to compare). A drifted device opens an alert, which clears when a backup matches again or you accept the change. Who approved what is kept, and shows in Activity. Software version lines and other text that changes by itself are ignored; defaults that a firmware upgrade adds are not, so accept a new baseline after an upgrade. It is optional: nothing is compared, and nothing alerts, until you set a baseline. Viewers see the states, not the configuration. NetHelper only reads: it never puts a configuration back.
+
 ### Changed
+- **Backup retention keeps a device's baseline**, whatever its age, besides its newest backup. A baseline can't be deleted until you accept another or remove it.
 - **The Ports tab says when NetHelper can't sign in to the switch, and how to fix it.** A banner names the problem: no device credential linked, no IP address, or a username, password or enable secret the switch refused. Its buttons link a credential or edit the one in use, and the switch is read again once that is saved. When only its cloud still reports the connected devices, the banner and the chip say so, instead of a green **Read**. **Read now** also names only what is missing.
 - **NetHelper runs on Node.js 24.** The Docker images bring it with them. On bare metal nothing breaks if you stay on Node 22 for now, but it gets no security fixes after 2027-04-30, and a later release will require 24.
 - **Updated libraries**, among them the SSH library (ssh2 2.0) and the web app's state library (Pinia 4).
+
+### Fixed
+- **Comparing two configurations** left out removed lines that begin with dashes, such as the first line of a certificate.
 
 ### Upgrading
 - **Bare metal**: to move to Node 24, run `curl -fsSL https://deb.nodesource.com/setup_24.x | bash -` and `apt install nodejs` as root, then `systemctl restart nethelper-backend`. Before or after the NetHelper upgrade, either works.

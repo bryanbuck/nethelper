@@ -37,6 +37,25 @@ function describeFormat(format) {
 
 const kindForFormat = (format) => describeFormat(format).kind;
 
+/**
+ * The artifacts a ConfigBackup row holds, CLI first. Rows from before
+ * artifacts existed have none, so their single file stands in as one.
+ */
+function artifactsOf(backup) {
+  const rows = backup.artifacts && backup.artifacts.length
+    ? backup.artifacts
+    : (backup.filePath && backup.checksum
+      ? [{
+        kind: kindForFormat(backup.format),
+        format: backup.format || 'cli-text',
+        filePath: backup.filePath,
+        checksum: backup.checksum,
+        sizeBytes: backup.sizeBytes,
+      }]
+      : []);
+  return [...rows].sort((a, b) => ARTIFACT_KINDS.indexOf(a.kind) - ARTIFACT_KINDS.indexOf(b.kind));
+}
+
 // Junos answers a config read its login class may not see with a placeholder
 // per hierarchy (`set system /* ACCESS-DENIED */;`, or `system { /*
 // ACCESS-DENIED */ }` in text format) instead of an error. Seen live on an
@@ -128,4 +147,5 @@ module.exports = {
   GIT_CONFIG_NAMES,
   describeFormat,
   kindForFormat,
+  artifactsOf,
 };

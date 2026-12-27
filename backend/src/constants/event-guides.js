@@ -9,7 +9,7 @@
  *
  * guideFor() looks for, in order:
  *   1. GUIDES by exact key: `event:<type>`, `alert:<rule>`, `check:<status>`,
- *      `config`, or `<provider>:<alarm type slug>`;
+ *      `config`, `baseline`, or `<provider>:<alarm type slug>`;
  *   2. for a cloud alarm, the first FAMILIES entry whose pattern matches its
  *      type and name;
  *   3. the general guide of its kind.
@@ -30,7 +30,7 @@
 const BLOCKS = ['port', 'connection', 'elsewhere', 'config', 'backup', 'checks', 'integration'];
 
 // Next steps, mirrored by frontend models/event-detail.js EVENT_ACTIONS (parity-tested).
-const ACTIONS = ['address-lookup', 'compare', 'port', 'live', 'history', 'map', 'checks', 'backups', 'integrations', 'system', 'app-backup', 'alert-rules', 'automation'];
+const ACTIONS = ['address-lookup', 'compare', 'port', 'live', 'history', 'map', 'checks', 'backups', 'integrations', 'system', 'app-backup', 'alert-rules', 'automation', 'drift'];
 
 const FAMILIES = [
   {
@@ -597,6 +597,27 @@ const GUIDES = {
     blocks: ['backup', 'integration'],
     actions: ['backups', 'integrations'],
   },
+  'alert:config.drifted': {
+    family: 'config',
+    title: 'Configuration differs from its approved baseline',
+    meaning: 'The device\'s newest backup is not the configuration that was approved as its baseline. Someone or something changed it since, and nobody has approved the change here.',
+    checks: [
+      'Open Config drift to see which lines differ and since when.',
+      'If the change is right, accept the new backup as the baseline: the alert clears at once.',
+      'If it is not, put it back on the device. The alert clears at the next backup that matches.',
+      'After a firmware upgrade, lines the new version added by itself show up too. Accept a new baseline once you have looked them over.',
+    ],
+    blocks: ['config', 'backup'],
+    actions: ['drift', 'compare', 'history'],
+  },
+  baseline: {
+    family: 'config',
+    title: 'Baseline accepted',
+    meaning: 'Someone approved this configuration backup as the device\'s baseline. Later backups are compared with it.',
+    checks: ['Nothing to do. Config drift shows who approved which backups of this device, and whether it still matches.'],
+    blocks: ['backup'],
+    actions: ['drift', 'history'],
+  },
   'alert:sync.failed': {
     family: 'config',
     title: 'Cloud sync failed',
@@ -883,6 +904,7 @@ function guideKey(item) {
   if (item.kind === 'alert') return `alert:${item.rule}`;
   if (item.kind === 'check') return `check:${item.status}`;
   if (item.kind === 'config') return 'config';
+  if (item.kind === 'baseline') return 'baseline';
   return `event:${item.type}`;
 }
 

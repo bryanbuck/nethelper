@@ -21,6 +21,7 @@
 
       <v-tabs v-model="activeTab" color="primary" class="mb-4">
         <v-tab value="backups" prepend-icon="mdi-history">Backups</v-tab>
+        <v-tab value="drift" prepend-icon="mdi-check-decagram-outline">Drift</v-tab>
         <v-tab value="scopes" prepend-icon="mdi-cloud-outline">Cloud Scopes</v-tab>
         <v-tab value="schedules" prepend-icon="mdi-calendar-clock">Schedules</v-tab>
       </v-tabs>
@@ -143,6 +144,9 @@
                   >
                     {{ item.commitSha.slice(0, 7) }}
                   </v-chip>
+                  <v-chip v-if="item.isBaseline" class="ml-1" size="x-small" variant="tonal" color="primary" prepend-icon="mdi-check-decagram-outline" title="The approved configuration of this device. Kept by retention.">
+                    Baseline
+                  </v-chip>
                 </template>
                 <span v-else>—</span>
               </template>
@@ -156,6 +160,19 @@
               </template>
 
               <template #[`item.actions`]="{ item }">
+                <v-tooltip v-if="canManage" text="Accept as baseline" location="top">
+                  <template #activator="{ props }">
+                    <v-btn
+                      v-bind="props"
+                      icon="mdi-check-decagram-outline"
+                      size="small"
+                      variant="text"
+                      aria-label="Accept as baseline"
+                      :disabled="item.status !== 'success' || item.isBaseline"
+                      @click="acceptDialog.open({ deviceName: item.deviceName, backup: item })"
+                    />
+                  </template>
+                </v-tooltip>
                 <v-tooltip v-if="canManage" text="View" location="top">
                   <template #activator="{ props }">
                     <v-btn
@@ -213,6 +230,16 @@
               </template>
             </v-data-table-server>
           </v-card>
+        </v-window-item>
+
+        <!-- ============ DRIFT TAB ============ -->
+        <v-window-item value="drift">
+          <DriftPanel
+            :state-filter="driftStateFilter"
+            :device-id="driftDeviceId"
+            @update:state-filter="setQuery({ state: $event || undefined })"
+            @closed="setQuery({ device: undefined })"
+          />
         </v-window-item>
 
         <!-- ============ CLOUD SCOPES TAB ============ -->
@@ -566,6 +593,7 @@
 
     <!-- Compare dialog -->
     <BackupCompareDialog ref="compareDialog" @error="notify($event, 'error')" />
+    <BaselineAcceptDialog ref="acceptDialog" @accepted="reloadBackups" />
 
     <!-- Schedule create/edit dialog -->
     <v-dialog v-model="showScheduleDialog" max-width="720" :fullscreen="$vuetify.display.xs" persistent scrollable>
@@ -642,7 +670,7 @@
                   v-model.number="scheduleForm.retentionDays"
                   label="Retention (days)"
                   type="number"
-                  hint="0 = keep forever. Each device's newest backup is always kept."
+                  hint="0 = keep forever. Each device's newest backup and its baseline are always kept."
                   persistent-hint
                 />
               </v-col>
@@ -704,13 +732,17 @@
 
 <script setup>
 import { ref, computed, onMounted } from 'vue'
+import { useRoute, useRouter } from 'vue-router'
 import { useAuthStore } from '@/stores/auth'
 import { useBackupsStore } from '@/stores/backups'
 import { useDevicesStore } from '@/stores/devices'
 import { useWebSocket } from '@/composables/useWebSocket'
 import BackupCompareDialog from '@/components/backups/BackupCompareDialog.vue'
+import BaselineAcceptDialog from '@/components/backups/BaselineAcceptDialog.vue'
+import DriftPanel from '@/components/backups/DriftPanel.vue'
 import ActionButton from '@/components/common/ActionButton.vue'
 import { CloudProviderInfo, cloudProviderLabel } from '@/models/vendors'
+import { DRIFT_STATES } from '@/models/config-drift'
 import { usePhoneColumns } from '@/composables/usePhoneColumns'
 
 const authStore = useAuthStore()
@@ -718,7 +750,22 @@ const backupsStore = useBackupsStore()
 const devicesStore = useDevicesStore()
 const { connected, connecting } = useWebSocket()
 
-const activeTab = ref('backups')
+// The tab, and the Drift tab's filter and open device, are in the URL: alerts link there.
+const route = useRoute()
+const router = useRouter()
+const TABS = ['backups', 'drift', 'scopes', 'schedules']
+function setQuery(changes) {
+  router.replace({ query: { ...route.query, ...changes } })
+}
+const activeTab = computed({
+  get: () => (TABS.includes(route.query.tab) ? route.query.tab : 'backups'),
+  set: (tab) => {
+    if (tab !== activeTab.value) router.replace({ query: tab === 'backups' ? {} : { tab } })
+  }
+})
+const driftStateFilter = computed(() => (DRIFT_STATES.some((s) => s.value === route.query.state) ? route.query.state : null))
+const driftDeviceId = computed(() => (typeof route.query.device === 'string' ? route.query.device : null))
+const acceptDialog = ref(null)
 const page = ref(1)
 const itemsPerPage = ref(25)
 const statusFilter = ref(null)

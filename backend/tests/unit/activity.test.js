@@ -7,6 +7,7 @@ const mockPrisma = {
   device: { findMany: jest.fn() },
   deviceEvent: { findMany: jest.fn() },
   configBackup: { findMany: jest.fn(), groupBy: jest.fn() },
+  configBaseline: { findMany: jest.fn() },
   alert: { findMany: jest.fn() },
   cloudAlarm: { findMany: jest.fn() },
   checkEvent: { findMany: jest.fn() },
@@ -25,6 +26,7 @@ beforeEach(() => {
   mockPrisma.deviceEvent.findMany.mockResolvedValue([]);
   mockPrisma.configBackup.findMany.mockResolvedValue([]);
   mockPrisma.configBackup.groupBy.mockResolvedValue([]);
+  mockPrisma.configBaseline.findMany.mockResolvedValue([]);
   mockPrisma.alert.findMany.mockResolvedValue([]);
   mockPrisma.cloudAlarm.findMany.mockResolvedValue([]);
   mockPrisma.checkEvent.findMany.mockResolvedValue([]);
@@ -125,6 +127,18 @@ describe('list', () => {
     mockPrisma.configBackup.groupBy.mockResolvedValue([{ deviceId: 'd1', _min: { createdAt: t('09:00') } }]);
     const { items } = await list({ categories: ['config'] });
     expect(items).toEqual([]);
+  });
+
+  test('an accepted baseline is an item among the config changes', async () => {
+    mockPrisma.configBaseline.findMany.mockResolvedValue([
+      { id: 'bl1', deviceId: 'd1', backupId: 'b1', backupAt: t('08:00'), note: 'After the upgrade', acceptedAt: t('09:00'), acceptedByName: 'Ana' },
+    ]);
+    const { items } = await list({ categories: ['config'] });
+    expect(items).toEqual([expect.objectContaining({
+      id: 'baseline:bl1', kind: 'baseline', category: 'config', type: 'config.baseline-accepted', acceptedBy: 'Ana', note: 'After the upgrade',
+    })]);
+    await list({ categories: ['status'] });
+    expect(mockPrisma.configBaseline.findMany).toHaveBeenCalledTimes(1);
   });
 
   test('ping/cloud offline alerts and merge resolutions are left out', async () => {

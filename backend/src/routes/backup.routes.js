@@ -1,8 +1,9 @@
 const express = require('express');
 const router = express.Router();
 const backupController = require('../controllers/backup.controller');
+const driftController = require('../controllers/config-drift.controller');
 const { authenticate, authorize } = require('../middleware/auth.middleware');
-const { validateBackup } = require('../middleware/validation.middleware');
+const { validateBackup, validateDrift } = require('../middleware/validation.middleware');
 
 // All routes require authentication
 router.use(authenticate);
@@ -30,6 +31,15 @@ router.get('/scopes/:scopeBackupId/content', authorize('admin', 'operator'), val
 router.get('/scopes/:scopeBackupId/download', authorize('admin', 'operator'), validateBackup.scopeBackupId, backupController.downloadScopeBackup);
 router.get('/scopes/:scopeBackupId/diff/:otherId', authorize('admin', 'operator'), validateBackup.scopeDiff, backupController.diffScopeBackups);
 router.delete('/scopes/:scopeBackupId', authorize('admin'), validateBackup.scopeBackupId, backupController.deleteScopeBackup);
+
+// Config drift: each device against its approved baseline. States and counts
+// for every role; the diff is config text. Must precede /:backupId routes.
+router.get('/drift', driftController.list);
+router.get('/drift/:deviceId', validateDrift.deviceId, driftController.get);
+router.get('/drift/:deviceId/diff', authorize('admin', 'operator'), validateDrift.deviceId, driftController.diff);
+router.post('/baselines', authorize('admin', 'operator'), validateDrift.accept, driftController.accept);
+router.post('/baselines/bulk', authorize('admin', 'operator'), validateDrift.acceptMany, driftController.acceptMany);
+router.delete('/baselines/:deviceId', authorize('admin', 'operator'), validateDrift.deviceId, driftController.remove);
 
 // Single backup record / content / download / diff
 router.get('/:backupId', validateBackup.backupId, backupController.getBackup);

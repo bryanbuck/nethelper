@@ -9,10 +9,10 @@
 const ACTIVITY_CATEGORIES = ['status', 'restart', 'config', 'alert', 'cloud-alarm', 'watched', 'check', 'port'];
 const DEFAULT_ACTIVITY_CATEGORIES = ['status', 'restart', 'config', 'alert', 'cloud-alarm'];
 
-// A feed item's id: `event:<uuid>`, `backup:<uuid>`, `check:<uuid>`,
+// A feed item's id: `event:<uuid>`, `backup:<uuid>`, `baseline:<uuid>`, `check:<uuid>`,
 // `alert:<uuid>[:opened|resolved]`, `cloud-alarm:<uuid>[:raised|cleared]`.
 const UUID = '[0-9a-fA-F]{8}(?:-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}';
-const ID = new RegExp(`^(?:(event|backup|check):(${UUID})|(alert):(${UUID})(?::(opened|resolved))?|(cloud-alarm):(${UUID})(?::(raised|cleared))?)$`);
+const ID = new RegExp(`^(?:(event|backup|baseline|check):(${UUID})|(alert):(${UUID})(?::(opened|resolved))?|(cloud-alarm):(${UUID})(?::(raised|cleared))?)$`);
 
 /** { kind, id, phase } of a feed item's id, or null when it isn't one. */
 function parseActivityId(value) {

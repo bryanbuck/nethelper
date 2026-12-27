@@ -144,7 +144,10 @@ defineTool({
         .map((a) => [a.id, a.data]))
       : new Map();
     return {
-      items: page.items.map(({ id: _id, deviceId: _deviceId, ...item }) => scopeData({
+      // Who approved a baseline, and their note, stay in NetHelper.
+      items: page.items.map(({
+        id: _id, deviceId: _deviceId, acceptedBy: _acceptedBy, note: _note, ...item
+      }) => scopeData({
         ...item,
         ...(item.kind === 'alert' && alertText({ ...item, data: alertData.get(item.alertId) }, { access, scope })),
         device: item.device ? { id: item.device.id, name: item.device.name, ...(item.device.deleted && { deleted: true }) } : null,

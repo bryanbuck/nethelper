@@ -406,6 +406,29 @@ const validateDiscovery = {
 };
 
 // Config backup validation rules
+const MAX_BULK_BASELINES = 1000;
+const baselineNote = body('note').optional({ values: 'null' }).isString().trim()
+  .isLength({ max: 500 }).withMessage('The note can be up to 500 characters');
+
+// Config drift and baselines (routes/backup.routes.js).
+const validateDrift = {
+  deviceId: [
+    param('deviceId').isUUID().withMessage('Invalid device ID'),
+    handleValidationErrors,
+  ],
+  accept: [
+    body('backupId').isUUID().withMessage('Invalid backup ID'),
+    baselineNote,
+    handleValidationErrors,
+  ],
+  acceptMany: [
+    body('backupIds').isArray({ min: 1, max: MAX_BULK_BASELINES }).withMessage(`Choose 1 to ${MAX_BULK_BASELINES} backups`),
+    body('backupIds.*').isUUID().withMessage('Backup IDs must be UUIDs'),
+    baselineNote,
+    handleValidationErrors,
+  ],
+};
+
 const validateBackup = {
   list: [
     query('deviceId').optional().isUUID(),
@@ -639,6 +662,7 @@ module.exports = {
   validateApiCredential,
   validateDiscovery,
   validateBackup,
+  validateDrift,
   validateTopology,
   validateAlerts,
   validateActivity,
