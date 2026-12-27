@@ -637,6 +637,27 @@ const GUIDES = {
     blocks: [],
     actions: ['system'],
   },
+  'alert:ai.budget-low': {
+    title: 'AI token budget nearly spent',
+    meaning: 'AI has used most of the daily or monthly token budget. Once it is all spent, AI features stop until the budget resets or is raised.',
+    checks: ['See on System Status what uses the tokens.', 'Give an automation that runs often a longer interval or a narrower trigger.', 'Raise the budget in Settings → AI if this much use is expected.'],
+    blocks: [],
+    actions: ['system'],
+  },
+  'alert:ai.budget-exhausted': {
+    title: 'AI token budget spent',
+    meaning: 'The daily or monthly token budget is used up, so AI steps in automations and AI questions fail until it resets or is raised.',
+    checks: ['See on System Status what used the tokens: one automation running far more often than meant is worth fixing first.', 'Raise the budget in Settings → AI, or wait: it resets at the start of the day or month, UTC.'],
+    blocks: [],
+    actions: ['system'],
+  },
+  'alert:ai.provider-failed': {
+    title: 'AI provider call failed',
+    meaning: 'NetHelper could not get an answer from the AI model: the provider refused the key, could not be reached, or took too long.',
+    checks: ['Press Test in Settings → AI: it says whether the key and the model work.', 'Check that the NetHelper server can reach the provider, through any proxy or firewall.', 'For a model you host yourself, check that it is running and answers in time.'],
+    blocks: [],
+    actions: ['system'],
+  },
   'alert:system.disk-low': {
     title: 'Low disk space',
     meaning: 'A disk NetHelper writes to is nearly full. When it is, backups fail first.',
