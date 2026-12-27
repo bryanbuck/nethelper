@@ -267,7 +267,7 @@ class PortClientService {
   async readDevice(device, run) {
     const needsCredential = resolveTransport(device, 'clients').some((t) => t !== 'cloud');
     const credentials = needsCredential ? await settingsService.getDeviceCredentialsForUse(device.id) : null;
-    const plan = clientSourcePlan(device, { hasCredential: !!credentials });
+    const plan = clientSourcePlan(device, { hasCredential: !!credentials || !!device.apiCredentialId });
     if (!plan.supported) {
       throw new ReadSkip(`No client source for platform "${plan.platform || 'unknown'}" yet`, 'unsupported');
     }

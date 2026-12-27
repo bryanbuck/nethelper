@@ -11,14 +11,18 @@ import { vi } from 'vitest'
 import portsService from '@/services/ports.service'
 import deviceService from '@/services/device.service'
 import { useAuthStore } from '@/stores/auth'
+import { useSettingsStore } from '@/stores/settings'
+import ApiCredentialFormDialog from '@/components/settings/ApiCredentialFormDialog.vue'
 import {
   FRESHNESS, GONE_REASONS, SOURCES, PORT_KINDS, NOTE_KINDS, NOTE_KIND_ITEMS,
-  clientTitle, profileText, freshnessText, portKey, readAvailability, poeChip, collectionOffText, intervalItemsFor,
+  clientTitle, profileText, freshnessText, portKey, readAvailability, accessProblemBanner, poeChip, collectionOffText, intervalItemsFor,
   stpChip, cloudAlarmChips, STP_REASONS
 } from '@/models/port-clients'
 
 // Vuetify's data table and slide groups observe their size; jsdom has no ResizeObserver.
 globalThis.ResizeObserver ??= class { observe () {} unobserve () {} disconnect () {} }
+// Its dialogs position against the visual viewport, which jsdom lacks too.
+globalThis.visualViewport ??= Object.assign(new EventTarget(), { width: 1024, height: 768, offsetLeft: 0, offsetTop: 0, scale: 1 })
 
 const require = createRequire(import.meta.url)
 const backend = require('../../../backend/src/services/ports/client-aging.js')
@@ -77,22 +81,60 @@ describe('readAvailability', () => {
     expect(a.canRead).toBe(false)
     expect(a.message).toMatch(/can't read connected devices from Meraki switches yet/)
   })
-  test('two direct transports that need the same thing say it once', () => {
-    const note = 'needs an IP address and a linked device credential'
+  test('two direct transports with the same reason say it once', () => {
+    const note = 'no client-table reader for platform "x" yet'
     const a = readAvailability({ supported: true, sources: [{ source: 'device-rest', ready: false, note }, { source: 'ssh', ready: false, note }] })
     expect(a.notes).toEqual([`the switch: ${note}`])
     expect(a.message).toBe(`Connected devices can't be read yet (the switch: ${note}).`)
   })
-  test('names what an unconfigured source needs; readable while another source is ready', () => {
-    const notReady = { source: 'device-rest', ready: false, note: 'needs an IP address and a linked device credential' }
-    expect(readAvailability({ supported: true, sources: [notReady] })).toEqual({
-      canRead: false,
-      message: "Connected devices can't be read yet (the switch: needs an IP address and a linked device credential).",
-      notes: ['the switch: needs an IP address and a linked device credential']
+  test('a source that only lacks its IP or credential is left to the banner', () => {
+    const notReady = { source: 'device-rest', ready: false, note: 'needs a linked device credential', missing: ['credential'] }
+    expect(readAvailability({ supported: true, sources: [notReady] }))
+      .toEqual({ canRead: false, message: "Connected devices can't be read yet.", notes: [] })
+    expect(readAvailability({ supported: true, sources: [notReady, { source: 'cloud', ready: true, note: null }] }))
+      .toEqual({ canRead: true, message: null, notes: [] })
+  })
+})
+
+const MISSING = { code: 'missing', missing: ['credential'], at: null, cloudCovers: true, credential: null }
+const REJECTED = {
+  code: 'rejected', missing: [], at: new Date().toISOString(), cloudCovers: true, credential: { id: 'cred-1', name: 'Switches', deviceCount: 4 }
+}
+
+describe('accessProblemBanner', () => {
+  const banner = (problem, canEdit = true) => accessProblemBanner(problem, { canEdit })
+
+  test('nothing wrong, or a server that does not say: no banner', () => {
+    expect(banner(null)).toBeNull()
+    expect(banner(undefined)).toBeNull()
+  })
+  test('names what is missing', () => {
+    expect(banner(MISSING)).toMatchObject({
+      type: 'info', title: 'No device credential linked', actions: [{ action: 'edit-device', label: 'Link credential' }]
     })
-    const withCloud = readAvailability({ supported: true, sources: [notReady, { source: 'cloud', ready: true, note: null }] })
-    expect(withCloud).toMatchObject({ canRead: true, message: null })
-    expect(withCloud.notes).toHaveLength(1)
+    expect(banner({ ...MISSING, missing: ['ip'] })).toMatchObject({ title: 'This switch has no IP address', actions: [{ label: 'Edit device' }] })
+    expect(banner({ ...MISSING, missing: ['ip', 'credential'] }).title).toBe('This switch has no IP address and no device credential')
+  })
+  test('red when nothing reads the switch; says when the cloud still does', () => {
+    expect(banner(MISSING).lines.join(' ')).toContain('come from its cloud only')
+    const alone = banner({ ...MISSING, cloudCovers: false })
+    expect(alone.type).toBe('error')
+    expect(alone.lines.join(' ')).not.toContain('cloud')
+  })
+  test('a refused credential is named, with how many other devices share it', () => {
+    const b = banner(REJECTED)
+    expect(b).toMatchObject({ type: 'warning', title: 'The switch rejected its device credential' })
+    expect(b.lines.join(' ')).toMatch(/refused the username or password.*Linked credential: Switches, also used by 3 other devices/)
+    expect(b.actions.map((a) => a.action)).toEqual(['edit-credential', 'edit-device'])
+    expect(banner({ ...REJECTED, code: 'enable-refused' }).title).toContain('enable secret')
+    expect(banner({ ...REJECTED, code: 'incomplete' }).title).toContain('incomplete')
+    expect(banner({ ...REJECTED, credential: { id: 'c', name: 'X', deviceCount: 1 } }).lines.join(' ')).not.toContain('also used')
+  })
+  test('a viewer is told who can fix it, without buttons', () => {
+    for (const problem of [MISSING, REJECTED]) {
+      expect(banner(problem, false).actions).toEqual([])
+      expect(banner(problem, false).lines.join(' ')).toContain('Ask an operator or admin')
+    }
   })
 })
 
@@ -245,17 +287,65 @@ describe('DevicePortsPanel', () => {
     expect(wrapper.text()).not.toContain('Read now')
   })
 
-  test('a source that is not configured is named next to the read that worked', async () => {
-    vi.spyOn(portsService, 'getPorts').mockResolvedValue({
-      ...VIEW,
-      reads: [{ source: 'cloud', readAt: new Date().toISOString(), lastSuccessAt: new Date().toISOString(), error: null }],
-      sources: { supported: true, sources: [{ source: 'device-rest', ready: false, note: 'needs an IP address and a linked device credential' }, { source: 'cloud', ready: true, note: null }] }
-    })
+  const cloudRead = { source: 'cloud', readAt: new Date().toISOString(), lastSuccessAt: new Date().toISOString(), error: null }
+  const switchError = { source: 'device-rest', readAt: new Date().toISOString(), lastSuccessAt: null, error: 'The switch rejected the username or password (HTTP 401)' }
+  const ready = [{ source: 'device-rest', ready: true, note: null }, { source: 'cloud', ready: true, note: null }]
+  const button = (wrapper, label) => wrapper.findAll('button').find((b) => b.text() === label)
+
+  test('no credential: a banner with the fix, no green Read chip, and a read once it is linked', async () => {
+    const missing = { ...VIEW, reads: [cloudRead], accessProblem: MISSING, sources: { supported: true, sources: ready } }
+    vi.spyOn(portsService, 'getPorts').mockResolvedValue(missing)
+    const read = vi.spyOn(portsService, 'readNow').mockResolvedValue({})
     const wrapper = mountPanel()
     await flushPromises()
+    expect(wrapper.text()).toContain('No device credential linked')
+    expect(wrapper.text()).toContain('Cloud only')
     expect(wrapper.text()).toContain('Read from its cloud')
-    expect(wrapper.text()).toContain('the switch: needs an IP address and a linked device credential')
-    expect(wrapper.text()).toContain('Read now')
+
+    // A change that didn't start from the banner reads nothing.
+    await wrapper.setProps({ device: { id: 'd1', name: 'Sw-Studio', type: 'switch', ipAddress: '192.0.2.9' } })
+    await flushPromises()
+    expect(read).not.toHaveBeenCalled()
+
+    await button(wrapper, 'Link credential').trigger('click')
+    expect(wrapper.emitted('edit-device')).toHaveLength(1)
+    portsService.getPorts.mockResolvedValue({ ...missing, accessProblem: null })
+    await wrapper.setProps({ device: { id: 'd1', name: 'Sw-Studio', type: 'switch', ipAddress: '192.0.2.9', apiCredentialId: 'cred-1' } })
+    await flushPromises()
+    expect(read).toHaveBeenCalledWith('d1')
+    expect(wrapper.text()).not.toContain('No device credential linked')
+  })
+
+  test('a rejected credential opens its form; saving it reads again, unless collection is off', async () => {
+    const view = { ...VIEW, reads: [cloudRead, switchError], accessProblem: REJECTED, sources: { supported: true, sources: ready } }
+    vi.spyOn(portsService, 'getPorts').mockResolvedValue(view)
+    const read = vi.spyOn(portsService, 'readNow').mockResolvedValue({})
+    const wrapper = mountPanel()
+    useSettingsStore().apiCredentials = [{ id: 'cred-1', name: 'Switches', type: 'switch', username: 'nethelper' }]
+    await flushPromises()
+    expect(wrapper.text()).toContain('The switch rejected its device credential')
+    expect(wrapper.text()).not.toContain('HTTP 401')
+
+    await button(wrapper, 'Edit credential').trigger('click')
+    await flushPromises()
+    const form = wrapper.findComponent(ApiCredentialFormDialog)
+    expect(form.props()).toMatchObject({ modelValue: true, credential: { id: 'cred-1' } })
+    form.vm.$emit('saved', { id: 'cred-1' })
+    await flushPromises()
+    expect(read).toHaveBeenCalledTimes(1)
+
+    portsService.getPorts.mockResolvedValue({ ...view, collection: { enabled: false, reason: 'settings' } })
+    form.vm.$emit('saved', { id: 'cred-1' })
+    await flushPromises()
+    expect(read).toHaveBeenCalledTimes(1)
+  })
+
+  test('a viewer sees the banner without its buttons', async () => {
+    vi.spyOn(portsService, 'getPorts').mockResolvedValue({ ...VIEW, reads: [cloudRead], accessProblem: MISSING })
+    const wrapper = mountPanel('viewer')
+    await flushPromises()
+    expect(wrapper.text()).toContain('Ask an operator or admin to link a device credential')
+    expect(button(wrapper, 'Link credential')).toBeUndefined()
   })
 
   test('a cloud-managed switch with an SSH reader offers the SSH opt-in to operators, and saves it', async () => {

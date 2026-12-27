@@ -20,7 +20,7 @@ const portClientService = require('./port-client.service');
 const { alarmPorts } = require('./alarm-ports');
 const { mergePortSummaries } = require('./stp');
 const expectedAlerts = require('./expected-alerts');
-const { clientSourcePlan } = require('./client-sources');
+const { clientSourcePlan, accessProblem } = require('./client-sources');
 const CloudProviderFactory = require('../cloud-providers/cloud-provider-factory');
 const watchedDevices = require('../watched-device.service');
 const logger = require('../../utils/logger');
@@ -119,6 +119,24 @@ class PortViewService {
       hasCredential: !!device.apiCredentialId,
       cloudClients: await this.cloudClientSupport(device),
     });
+  }
+
+  /**
+   * `accessProblem()` for the Ports tab's banner, or null. When the switch
+   * refused its credential, names the one linked now (id, name, how many
+   * devices use it; never its username or secrets).
+   */
+  async accessProblem(device, plan, states) {
+    const problem = accessProblem(plan, states);
+    if (!problem) return null;
+    const linked = problem.code !== 'missing' && await getPrisma().apiCredential.findUnique({
+      where: { id: device.apiCredentialId },
+      select: { id: true, name: true, _count: { select: { devices: true } } },
+    });
+    return {
+      ...problem,
+      credential: linked ? { id: linked.id, name: linked.name, deviceCount: linked._count.devices } : null,
+    };
   }
 
   /** `{ supported, label }` for a cloud-managed device's provider, or null when unknown. */
@@ -234,11 +252,13 @@ class PortViewService {
       };
     });
 
+    const sources = await this.sourcePlan(device);
     return {
       device: {
         id: device.id, name: device.name, type: device.type, vendor: device.vendor, platform: device.platform, managementMode: device.managementMode,
       },
-      sources: await this.sourcePlan(device),
+      sources,
+      accessProblem: await this.accessProblem(device, sources, states),
       intervalMs: portClientService.intervalMs,
       collection: { ...portClientService.collection },
       lastSuccessAt,

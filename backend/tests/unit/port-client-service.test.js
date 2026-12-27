@@ -557,7 +557,7 @@ describe('clientSourcePlan', () => {
     expect(clientSourcePlan({ ...directAosS, vendor: 'cisco', platform: 'ios-xe' }, ready).sources).toEqual([{ source: 'ssh', ready: true, note: null }]);
     expect(clientSourcePlan(directJunos, ready).sources.map((x) => [x.source, x.ready])).toEqual([['device-rest', true], ['ssh', true]]);
     expect(clientSourcePlan(directAosS).sources).toEqual([
-      { source: 'ssh', ready: false, note: 'needs an IP address and a linked device credential' },
+      { source: 'ssh', ready: false, note: 'needs a linked device credential', missing: ['credential'] },
     ]);
   });
 
@@ -576,7 +576,7 @@ describe('clientSourcePlan', () => {
     expect(on.sshOptIn).toEqual({ available: true, enabled: true });
     expect(on.sources.map((x) => [x.source, x.ready])).toEqual([['ssh', true], ['cloud', true]]);
     expect(clientSourcePlan({ ...cloudAosS, sshClientReads: true }).sources[0])
-      .toEqual({ source: 'ssh', ready: false, note: 'needs an IP address and a linked device credential' });
+      .toEqual({ source: 'ssh', ready: false, note: 'needs a linked device credential', missing: ['credential'] });
     expect(clientSourcePlan({ ...directJunos, managementMode: 'cloud' }).sshOptIn).toEqual({ available: true, enabled: false });
     expect(clientSourcePlan(studio).sshOptIn).toBeNull();
     expect(clientSourcePlan(directAosS).sshOptIn).toBeNull();
@@ -593,15 +593,22 @@ describe('clientSourcePlan', () => {
     expect(plan).toEqual({
       supported: true,
       platform: 'aos-cx',
-      sources: [{ source: 'device-rest', ready: false, note: 'needs an IP address and a linked device credential' }],
+      sources: [{ source: 'device-rest', ready: false, note: 'needs a linked device credential', missing: ['credential'] }],
       sshOptIn: null,
     });
     expect(clientSourcePlan({ ...studio, managementMode: 'direct' }, { hasCredential: true }).sources[0].ready).toBe(true);
   });
 
-  it('a cloud-managed switch also has its cloud; one without an IP has only the cloud', () => {
+  it('a cloud-managed switch also has its cloud; without an IP its own tables are named as missing', () => {
     expect(clientSourcePlan(studio, { hasCredential: true }).sources.map((x) => x.source)).toEqual(['device-rest', 'cloud']);
-    expect(clientSourcePlan({ ...studio, ipAddress: null }).sources).toEqual([{ source: 'cloud', ready: true, note: null }]);
+    expect(clientSourcePlan({ ...studio, ipAddress: null }, { hasCredential: true }).sources).toEqual([
+      { source: 'device-rest', ready: false, note: 'needs an IP address', missing: ['ip'] },
+      { source: 'cloud', ready: true, note: null },
+    ]);
+    expect(clientSourcePlan({ ...studio, ipAddress: null }).sources[0].missing).toEqual(['ip', 'credential']);
+    // Only its cloud ever reads it: nothing is missing.
+    expect(clientSourcePlan({ ...directAosS, managementMode: 'cloud', ipAddress: null }).sources)
+      .toEqual([{ source: 'cloud', ready: true, note: null }]);
   });
 });
 

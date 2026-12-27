@@ -1,5 +1,6 @@
 const { Client } = require('ssh2');
 const { debugLog, Services } = require('../../utils/debug-logger');
+const { rejectedMessage, incompleteMessage } = require('../../utils/credential-errors');
 
 const logger = debugLog.createLogger(Services.DEVICE);
 
@@ -82,7 +83,7 @@ class NetconfClient {
     return new Promise((resolve, reject) => {
       if (!this.host) return reject(new Error('NETCONF requires an IP address'));
       if (!this.username || !this.password) {
-        return reject(new Error('NETCONF requires a username and password credential'));
+        return reject(new Error(incompleteMessage('NETCONF')));
       }
 
       const conn = new Client();
@@ -153,7 +154,7 @@ class NetconfClient {
           return fail(unavailable);
         }
         fail(new Error(err.level === 'client-authentication'
-          ? `NETCONF connection failed: the device rejected the username or password (${err.message})`
+          ? rejectedMessage('NETCONF connection failed: the device', err.message)
           : `NETCONF connection failed: ${err.message}`));
       });
 
