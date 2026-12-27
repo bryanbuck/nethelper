@@ -6,6 +6,11 @@ All notable changes to NetHelper. Versions follow [Semantic Versioning](https://
 
 ### Changed
 - **The Ports tab says when NetHelper can't sign in to the switch, and how to fix it.** A banner names the problem: no device credential linked, no IP address, or a username, password or enable secret the switch refused. Its buttons link a credential or edit the one in use, and the switch is read again once that is saved. When only its cloud still reports the connected devices, the banner and the chip say so, instead of a green **Read**. **Read now** also names only what is missing.
+- **NetHelper runs on Node.js 24.** The Docker images bring it with them. On bare metal nothing breaks if you stay on Node 22 for now, but it gets no security fixes after 2027-04-30, and a later release will require 24.
+- **Updated libraries**, among them the SSH library (ssh2 2.0) and the web app's state library (Pinia 4).
+
+### Upgrading
+- **Bare metal**: to move to Node 24, run `curl -fsSL https://deb.nodesource.com/setup_24.x | bash -` and `apt install nodejs` as root, then `systemctl restart nethelper-backend`. Before or after the NetHelper upgrade, either works.
 
 ## [0.9.3] — 2026-12-27
 

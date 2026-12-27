@@ -67,7 +67,7 @@ deploy/     Installer, Docker Compose, systemd, nginx
 docs/       Install and operations guides, architecture, roadmap, configuration, support matrix
 ```
 
-Needs Node 22+ (`.nvmrc`), PostgreSQL 15+ and Redis 7+ running locally, and on the backend host `nmap`, `iproute2`, `iputils-ping`, `git`, `openssh-client`, `postgresql-client` and `tar` (discovery, ping, the Git mirror and app backups; the rest of the app runs without them).
+Needs Node 24 (`.nvmrc`; 22 still works), PostgreSQL 15+ and Redis 7+ running locally, and on the backend host `nmap`, `iproute2`, `iputils-ping`, `git`, `openssh-client`, `postgresql-client` and `tar` (discovery, ping, the Git mirror and app backups; the rest of the app runs without them).
 
 A database user that may create databases (`npm run db:migrate` runs `prisma migrate dev`, which needs a scratch "shadow" database):
 

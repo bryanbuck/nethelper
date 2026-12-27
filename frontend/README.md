@@ -6,7 +6,7 @@ Vue 3 SPA for NetHelper: device inventory and status, discovery, configuration b
 
 ## Development
 
-Needs Node 22+ and a running backend ("Developing" in the [README](../README.md#developing)).
+Needs Node 24 and a running backend ("Developing" in the [README](../README.md#developing)).
 
 ```sh
 npm ci

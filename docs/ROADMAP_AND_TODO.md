@@ -35,23 +35,25 @@ Checks that need real equipment, a real host or a browser. Each names the item t
 
 **Released**: `0.9.0` (2026-11-10), the first without a pre-release suffix; the 0.9.0 betas ran from 2026-10-20 (the repository went public with beta.6, 2026-10-29). Then `v0.9.1-beta.1` (2026-11-11) to `v0.9.1-beta.5` (2026-12-04), and `0.9.1` (2026-12-09); after 0.9.1-beta.5 the maintainer dropped the click-through and the Docker checks as release gates (few users, pre-1.0: reports from users instead). Then `0.9.2-beta.1` (2026-12-10): spanning-tree state on every switch platform with an STP alert rule (item 3a), and the MCP server as a preview (item 25, phases 0 and 1). Then `0.9.2-beta.2` (2026-12-13): the Network Map's VLAN edge, VLANs inferred from the switch port, a 3D view and host-to-host Trace path around STP-blocked links (item 3a); an alert for a pinned device missing from its port (item 19); config backup over SSH for a cloud-managed AOS-S (item 4–5c). Then `0.9.2` (2026-12-20), with no beta.3 (decided 2026-12-16): the two betas, plus multi-value Devices filters (Vendor, Cloud, Connection, Monitoring), History zoom down to 4 hours, the watched-device follow-ups (item 21) and Discovery's auto-detect leaving out container bridges (item 4–5c). Then `0.9.3-beta.1` (2026-12-21): metrics for monitoring tools, hourly ping history and System Status trends (item 27), and service checks with hourly history, bulk actions, sign-in and RADIUS checks (item 26). Then `0.9.3-beta.2` (2026-12-22): where each Discovery MAC came from (item 4–5c), the Unknown status for devices nothing has observed, stopped-schedule alerts for cron schedules, and fixes to unrunnable cron schedules, device merges and service checks. Then `0.9.3-beta.3` (2026-12-23): Reports with a daily status history (item 28), the dashboard's 30-day status trend, View settings and clearer status on the Network Map (item 3a), and slimmer page headings and toolbars. Then `0.9.3-beta.4` (2026-12-24): the detail panel for events and alerts (item 14), the Internet and other clouds on the Network Map (item 3a), a Problems report (item 28), acknowledging offline devices, and the fixes from a review of the release. Then `0.9.3` (2026-12-27), with no beta.5: the four betas, plus notifications held while their destination can't be reached, NetHelper noticing its own network loss (items 2 and 22), quieter logs, Activity's group and text filters, and what the lab checks of 2026-12-26 found.
 
-**Next: `0.9.4`**: item 25 phases 2–4 (AI analysis and automation steps, on `feat/ai-analyze`). The lab checks before 0.9.3 passed on 2026-12-26: Discovery's MAC sources, service checks, metrics, reports, the month's end, and a filled 0.9.2 database upgraded and restored.
+**Next: `0.9.4`**: the compliance and drift engine (item 10), after a round of dependency updates (Node 24, ssh2 2, Pinia 4). **Then `0.9.5`**: item 25 phases 2–4 (AI analysis and automation steps, on `feat/ai-analyze`). Swapped 2026-12-27. The lab checks before 0.9.3 passed on 2026-12-26: Discovery's MAC sources, service checks, metrics, reports, the month's end, and a filled 0.9.2 database upgraded and restored.
 
 **Major-feature targets** (decided 2026-11-12; the version is the earliest, not a promise):
 
 | Version | Feature | Item |
 |---|---|---|
 | Tabled | Config restore and rollback (direct AOS-CX and Junos first): tabled 2026-12-21 while NetHelper stays read-only | 20 |
-| 0.9.4 or later | Compliance and drift engine | 10 |
+| 0.9.4 | Compliance and drift engine | 10 |
+| 0.9.5 | AI analysis and automation steps | 25 |
 | 1.0.0 or later | Scale-out (several backend instances) | 12 |
 | 1.0.0 | Automation engine GA | 3b |
 
-**Branches in flight** (after every release, rebase each onto `master` and rerun both tiers' CI; when one merges, its migrations must sort after every migration already on `master`, so re-date any that don't and fix their rows in databases that applied them): `feat/ai-analyze` (item 25 phases 2–4, AI automation steps; held for a later release; four migrations dated 2026-12-10 to 12-11).
+**Branches in flight** (after every release, rebase each onto `master` and rerun both tiers' CI; when one merges, its migrations must sort after every migration already on `master`, so re-date any that don't and fix their rows in databases that applied them): `feat/ai-analyze` (item 25 phases 2–4, AI automation steps; for 0.9.5; four migrations dated 2026-12-10 to 12-11).
 
 **Deferred past 0.9.0** (decided 2026-11-09):
 - ⏳ Tokens are kept in `localStorage`, so an XSS would expose them (the CSP is the guard). Consider an httpOnly, SameSite refresh-token cookie; logout still revokes only the refresh token.
 - ⏳ arm64 images (the release publishes amd64 only; `install.sh --build` builds on arm64, untested).
-- ⏳ Major upgrades that fail CI as bumps: Prisma 7, Vuetify 4, ESLint 10, Express 5. Pinia 4 passes CI but has no breaking-change notes and a new npm releaser: check against the running UI first.
+- ⏳ Major upgrades that fail CI as bumps: Prisma 7 (needs a driver adapter; ships as an ES module), Vuetify 4 (new text sizes, grid and breakpoints: its own branch and a look at every page; Vuetify 3 gets fixes until 2027-07-27), ESLint 10, Express 5, Sass 2 (Vite only accepts Sass 1).
+- ⏳ Require Node 24 before Node 22's support ends on 2027-04-30 (the images, CI and the install guide moved to 24 on 2026-12-27; `engines` still allows 22).
 - ⏳ E2E covers one flow (sign in, Add Device, test, two backups and their diff, app backup); not cloud integrations, discovery, the map, operator and viewer views, phone layout.
 - Accepted: CodeQL's request-forgery and certificate-validation alerts on `cx-switch-api.js` (see Device trust below), tokens in `localStorage` (above), the first-admin password printed once (by design); a moderate `uuid` advisory inside `bull`; dev-only `minimatch` and `deepmerge` alerts.
 - Considered and not done: a browser first-run setup (a one-time token from the log). It adds auth surface; revisit if the installer isn't enough.
@@ -145,7 +147,7 @@ Not started. The web app has a phone layout since `v0.9.0-beta.6` (the canvas pa
 Flat device groups shipped in `v0.9.0-beta.4`. ⏳ Tags, hierarchical groups (region > site > building), group-based access control.
 
 ### 10. Compliance and drift engine
-Not started. **Target 0.9.4 or later**, after restore so a violation can offer "restore the baseline". Read-only.
+Not started. **Target 0.9.4** (2026-12-27; no longer waits for restore, item 20, which is tabled: offering "restore the baseline" on a violation comes with it, if ever). Read-only.
 - Rule model: required/forbidden lines for CLI text (volatile lines ignored), path/value checks for JSON; rule sets apply by group, vendor or platform; never log matched secret text.
 - Baselines: a chosen backup or a golden template; drift is the diff; acknowledging a deliberate change moves the baseline.
 - Outputs: compliant / violating / unknown per device (never a guess without a backup), a fleet view, a `config.noncompliant` alert, Activity entries, notifications, an automation condition; CSV/JSON reports.
