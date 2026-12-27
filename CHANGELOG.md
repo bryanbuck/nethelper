@@ -2,17 +2,57 @@
 
 All notable changes to NetHelper. Versions follow [Semantic Versioning](https://semver.org/); pre-1.0 releases may change behavior between minor versions.
 
-## [Unreleased]
+## [0.9.3] — 2026-12-27
+
+Everything from the four 0.9.3 betas and what came after them, summed up for an install coming from 0.9.2; the beta sections in [`CHANGELOG.md`](https://github.com/bryanbuck/nethelper/blob/master/CHANGELOG.md) keep the detail. In short: reports, service checks, metrics for your monitoring tool, and a panel that says what an alert means and what to do next. It is still pre-1.0, so behavior may change between minor versions; automations remain experimental, and Cisco Meraki and the MCP server are previews. What has been tested on real equipment: [`docs/SUPPORT.md`](docs/SUPPORT.md).
+
+### Added
+- **Reports.** A new page with five reports over a week, a month, 90 days or a year, by site, group or vendor: a **network summary**, **availability**, **problems** (what keeps going wrong and how long it takes to resolve), **inventory and firmware**, and **config protection**. Every table downloads as CSV, and every report prints cleanly or saves as PDF. When a month ends its summary is saved, and the last 13 are kept to compare. Every role can read them; they hold no config text and no client identities.
+- **Daily status history.** NetHelper records how long each device spends online, in warning and offline each day, for 400 days. At the upgrade, up to a month before it is filled in from the changes already logged, marked as estimated. The dashboard shows the last 30 days: availability, backups up to date, mixed firmware, and device status day by day. **Settings → Data collection** has the time zone in which report days begin.
+- **Service checks: is the service answering, not only the address?** A new **Checks** page tests a TCP port, a web page (also behind a sign-in), a TLS certificate, a DNS, NTP or RADIUS server, or a service greeting such as SSH or SMTP, each on its own interval, with alerts, a latency chart and availability. A check can stand alone or belong to a watched device, and can decide that device's status when it doesn't answer ping. Network gear can't have checks for now.
+- **What an alert or event means and what to do next.** Click a row in Activity, on the dashboard or on the Alerts page and a panel opens beside the list: what it means, what to check, buttons for the next step, and what NetHelper already knows around it, such as the switch port, what went down at the same moment and the last config change. Opening it contacts no device.
+- **The Internet and other clouds on the Network Map.** The map shows where the network leads: WAN uplinks Aruba Central reports, and default routes read from AOS-CX, Cisco IOS and Juniper Mist. Draw your own clouds for an ISP, an MPLS network or a partner. A new **View** button sets how much the map shows.
+- **Metrics for Prometheus, Zabbix and Nagios-style tools** (off until an admin turns it on in **Settings → Monitoring**). `/metrics` in the Prometheus format, `/metrics/inventory` for Zabbix discovery, and `/metrics/check` with a `check_nethelper` plugin, read with an API token of the new **Metrics** class. Tried with Prometheus; not yet with Zabbix. Guide: [`docs/METRICS.md`](docs/METRICS.md). The same tab adds "Open in" links from a device page to your other tools.
+- **Response time history.** Each device's ping results are kept per hour for 90 days: a Response time lane on the History tab, and availability by month on the device's Overview.
+- **System Status trends.** Charts of each cloud integration's API calls and each scheduled job's run time, up to 90 days back. Scheduled automations are listed there too.
+- **Acknowledge offline devices from the Devices page.** They show grey instead of red until they are back, and their open offline alerts are acknowledged with them.
+- **Discovery says where each MAC came from**, or why a host has none. A host matched in a cloud by its IP now gets its MAC from there.
+- **Marvis alarms name their device, site and VLAN**, and link to the device.
 
 ### Changed
-- **Alerts wait for the mail server or webhook to come back.** When it can't be reached at all (no internet, no DNS, nothing listening), NetHelper used to give up after half a minute, so an outage that took the connection with it was never reported. Now those notifications are held for up to 24 hours and sent as one message once the connection is back, each with the time it happened. Webhook digests have two new fields: `delayed`, and `at` on each alert.
-- **Quieter logs for unreachable switches.** Topology and Port Identity collection log a switch once when it starts failing and once when it works again, instead of on every run.
+- **A direct device NetHelper has never observed reads Unknown**, no longer offline: one with ping turned off, or before its first ping.
+- **Alerts wait for the mail server or webhook to come back.** Notifications that can't be sent because the connection is down are held for up to 24 hours and arrive as one message, each with the time it happened. Webhook digests have two new fields: `delayed`, and `at` on each alert.
+- **Acknowledging an outage covers all of it**: the ping alert and the cloud's alert for the same outage are acknowledged together. The next outage alerts again.
+- **Deleting a cloud integration hands its devices over** as directly managed devices watched by ping. Before, they kept the cloud's last status for good.
+- **Scheduled work stopped** now also covers config backup and automation schedules.
+- **More room for the content**: slimmer page headings and dashboard tiles, the Devices page's status cards in one row, and a Network Map toolbar that stays on one line. Device status is easier to see on the map.
+- **Quieter logs.** An unreachable switch is logged once when it starts failing and once when it is back, and signed-in requests no longer write two lines each, one with the user's email address, at the normal log level.
+- The MAC vendor table is refreshed from the IEEE registry.
 
 ### Fixed
-- **NetHelper losing its own network no longer looks like every device going offline.** When the server has no route to any device (its adapter, cable, virtual switch or IP settings), pings and service checks pause, devices keep their last status, and the time counts as not measured in the reports. One new alert says so: **NetHelper has no network**. It can't be detected when NetHelper runs in Docker's bridge network.
-- **One Central alarm no longer shows up twice.** Aruba Central gives an alert a new id when it clears, so NetHelper stored it a second time and could notify about it again. Alarms already stored twice are merged on upgrade.
-- **Discovery knows its own server.** The NetHelper server's own address now shows its MAC, instead of suggesting that another scan would find it.
-- **Requests no longer fill the log.** Each signed-in request wrote two lines at the normal log level, one with the user's email address. They are debug lines now, without the email.
+- **NetHelper losing its own network no longer looks like every device going offline.** Pings and checks pause, devices keep their last status, reports count the time as not measured, and one alert says so: **NetHelper has no network**. It can't be detected in Docker's bridge network.
+- **A device's newest config backup is never deleted for its age.** Retention by days could remove the only good copy of a device whose backups had been failing for longer than that.
+- **A schedule the job scheduler can't run could keep NetHelper from starting.** Schedules such as `@weekdays` or `H 2 * * *` were accepted but could never run. They are now refused when saved, and a stored one is skipped at startup with a log line naming it.
+- **An automation run cut off by a crash is no longer started again from the beginning**, which could send its notifications or web requests twice.
+- **A device listed in two accounts of one cloud no longer goes offline and back at every sync**, with a false alert each time.
+- **One Central alarm no longer shows up twice.** Aruba Central gives an alert a new id when it clears, so NetHelper stored it a second time and could notify about it again.
+- **A device whose IP address is removed no longer keeps its last ping status** and offline alert.
+- **Merging devices left references to the merged-away rows** in Port Identity, automation triggers and saved map positions.
+- **Dashboard card trends** compared with the page's previous refresh while saying "from last hour". They now say what they show.
+
+### Security
+- Updated `ws` (two denial-of-service fixes, GHSA-8862-65x6-997w and GHSA-25qv-j4h4-x525) and `nodemailer` (email address parsing). Oversized cron expressions are refused (the `cron-parser` memory exhaustion advisory).
+
+### Upgrading from 0.9.2
+- Take a backup first (Settings → App Backup → Run now), then `./install.sh --upgrade` (Docker Compose) or `nethelper-admin upgrade` (bare metal). See [`docs/OPERATIONS.md`](docs/OPERATIONS.md#upgrading).
+- Eleven database migrations, applied automatically when the backend starts. They took seconds on a database with 47 devices.
+- **Settings that were never checked are now checked at startup**: the ping monitor (`PING_MONITOR_*`), `SSH_PORT`, `NETCONF_PORT`, `SSH_CONNECT_TIMEOUT`, `SSH_COMMAND_TIMEOUT`, `DISCOVERY_SCAN_TIMEOUT`, `BACKUP_GIT_TIMEOUT_MS`, `SERVICE_LOG_LEVELS`, `DEBUG_SERVICES` and the legacy `ARUBA_CENTRAL_*`. The backend refuses to start on a value it can't use and names the variable. For example `PING_MONITOR_TIMEOUT` is in seconds (1–30), so `2000` is refused. Defaults are unchanged.
+- **Offline counts may drop**, because direct devices with ping turned off now read Unknown. An automation that relied on `status = offline` to match them no longer does; `status != online` still matches them.
+- **Bare metal**: the upgrade doesn't change your nginx site. To use the metrics endpoints, copy the `/metrics` location block from `deploy/nginx/nethelper.conf` into it and reload nginx. Docker Compose needs nothing.
+- New optional settings, all with defaults (see [`docs/CONFIGURATION.md`](docs/CONFIGURATION.md)): `METRICS_ENABLED`, `METRICS_RATE_LIMIT_MAX`, `METRICS_CHECK_RATE_LIMIT_MAX`, `METRICS_CACHE_SECONDS`, `PING_HISTORY_RETENTION_DAYS`, `SYSTEM_HISTORY_RETENTION_DAYS`, `STATUS_HISTORY_ENABLED`, `STATUS_HISTORY_RETENTION_DAYS`, `CHECKS_ENABLED`, `CHECK_SWEEP_INTERVAL`, `CHECK_CONCURRENCY`, `CHECK_EVENT_RETENTION_DAYS`.
+
+### Upgrading from 0.9.3-beta.4
+- One database migration (Central alarms stored twice are merged). The same commands with `--version 0.9.3`, or without it (a beta install moves to the newest release). New since beta.4: held notifications, NetHelper noticing its own network loss, the quieter logs, the Central alarm fix, and Discovery showing the server's own MAC.
 
 ## [0.9.3-beta.4] — 2026-12-24
 
