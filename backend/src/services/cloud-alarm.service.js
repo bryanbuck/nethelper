@@ -125,9 +125,29 @@ function notify(event, snapshot) {
   }
 }
 
+/** One occurrence of an alarm, whatever id its cloud gives it now; null when the cloud has no key for it. */
+const occurrenceOf = ({ type, raisedAt, data }) => (data?.key ? `${type}|${data.key}|${time(raisedAt)}` : null);
+
+/**
+ * Alarms we hold under another id: Central gives an alert a new id when it
+ * clears, and the cleared copy must not count, or notify, as a second alarm.
+ * @returns {Promise<Array<[string, object]>>} [the alarm's id now, the row held]
+ */
+async function renamedRows(prisma, integrationId, alarms, byExternalId) {
+  const unknown = alarms.filter((a) => !byExternalId.has(a.externalId) && occurrenceOf(a));
+  if (!unknown.length) return [];
+  const held = await prisma.cloudAlarm.findMany({
+    where: { integrationId, raisedAt: { in: unknown.map((a) => a.raisedAt) } },
+    orderBy: { createdAt: 'desc' }, // the first stored wins below
+  });
+  const byOccurrence = new Map(held.map((row) => [occurrenceOf(row), row]));
+  return unknown.map((a) => [a.externalId, byOccurrence.get(occurrenceOf(a))]).filter(([, row]) => row);
+}
+
 /** The columns to write for an alarm we already hold, or null if unchanged. */
 function changes(row, alarm, deviceId) {
   const patch = {};
+  if (row.externalId !== alarm.externalId) patch.externalId = alarm.externalId;
   if (row.status !== alarm.status) patch.status = alarm.status;
   if (time(row.lastSeenAt) !== time(alarm.lastSeenAt)) patch.lastSeenAt = alarm.lastSeenAt;
   if (time(row.clearedAt) !== time(alarm.clearedAt)) patch.clearedAt = alarm.clearedAt;
@@ -172,6 +192,7 @@ async function pollProvider(provider, now = Date.now()) {
     })
     : [];
   const byExternalId = new Map(existing.map((row) => [row.externalId, row]));
+  for (const [externalId, row] of await renamedRows(prisma, integrationId, alarms, byExternalId)) byExternalId.set(externalId, row);
   const deviceNames = new Map(devices.map((d) => [d.id, d.name]));
   const recent = (value) => now - time(value) <= NOTIFY_MAX_AGE_MS;
   const notices = [];

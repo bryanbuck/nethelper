@@ -97,6 +97,8 @@ describe('MistProvider.listAlarms', () => {
 });
 
 describe('ArubaCentralProvider.listAlarms', () => {
+  afterEach(() => jest.restoreAllMocks());
+
   const provider = new ArubaCentralProvider({
     id: 'int-c', provider: 'aruba_central', name: 'Central', baseUrl: 'https://central.example.com',
     credentials: { clientId: 'id', clientSecret: 'secret' },
@@ -106,6 +108,17 @@ describe('ArubaCentralProvider.listAlarms', () => {
     id, key: `k-${id}`, name: 'OSPF Peer Down', category: 'Routing', deviceType: 'Switch', severity: 'Major',
     priority: 'High', status: 'Active', summary: 'OSPF peer 10.0.0.2 on Sw-Core is down', createdAt: '2026-10-21T10:00:00.000Z',
     updatedAt: '', clearedReason: '', siteName: 'HQ', ...extra,
+  });
+
+  test('one alarm under two ids (Central renames it when it clears) comes once, as it stands now', async () => {
+    const both = [alert('old', { key: 'k', createdAt: '2026-10-21T10:00:00.000Z' }),
+      alert('new', { key: 'k', createdAt: '2026-10-21T10:00:00.000Z', status: 'Cleared', updatedAt: '2026-10-21T11:00:00.000Z' }),
+      alert('again', { key: 'k', createdAt: '2026-10-21T12:00:00.000Z' })];
+    for (const items of [both, [...both].reverse()]) {
+      jest.spyOn(provider, 'makeRequest').mockImplementation(async (m, e, { params }) => ({ items: params.filter ? [both[2]] : items, next: null }));
+      const { alarms } = await provider.listAlarms({ since });
+      expect(alarms.map((a) => [a.externalId, a.status]).sort()).toEqual([['again', 'active'], ['new', 'cleared']]);
+    }
   });
 
   test('active set plus a newest-first sweep back to since; offline alerts left out', async () => {

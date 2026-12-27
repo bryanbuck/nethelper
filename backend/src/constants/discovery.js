@@ -9,6 +9,7 @@
 const MAC_SOURCES = Object.freeze([
   'nmap', //           the sweep itself (nmap prints MACs on the local segment when run as root)
   'neighbor-table', // the server's own ARP/neighbor table, read after the sweep
+  'this-server', //    the scanned host is the NetHelper server: its own network interface
   'port-identity', //  the one MAC a switch sees on the host's IP right now
   'cloud', //          a cloud inventory device matched by the host's IP
 ]);

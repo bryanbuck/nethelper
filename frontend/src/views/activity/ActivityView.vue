@@ -27,40 +27,66 @@
               {{ cat.title }}
             </v-chip>
           </v-chip-group>
-          <v-spacer />
-          <v-select
-            v-model="vendor"
-            :items="vendorOptions"
-            label="Vendor"
-            density="compact"
-            variant="outlined"
-            hide-details
-            clearable
-            class="filter-field"
-          />
-          <v-select
-            v-if="showWatchedCategory"
-            v-model="watchedCategory"
-            :items="watchedCategories"
-            label="Watched category"
-            density="compact"
-            variant="outlined"
-            hide-details
-            clearable
-            class="filter-field"
-          />
-          <v-autocomplete
-            v-model="deviceId"
-            :items="deviceOptions"
-            :loading="devicesLoading"
-            label="Device"
-            density="compact"
-            variant="outlined"
-            hide-details
-            clearable
-            class="filter-field"
-            @focus="loadDevices"
-          />
+          <div class="filter-row">
+            <v-text-field
+              v-model="search"
+              label="Search"
+              placeholder="Device, port or alert text"
+              title="Device name or IP address, port, and the text of alerts, cloud alarms and checks"
+              prepend-inner-icon="mdi-magnify"
+              density="compact"
+              variant="outlined"
+              hide-details
+              clearable
+              maxlength="100"
+              class="filter-field filter-search"
+              @update:model-value="onSearch"
+            />
+            <v-select
+              v-model="vendor"
+              :items="vendorOptions"
+              label="Vendor"
+              density="compact"
+              variant="outlined"
+              hide-details
+              clearable
+              class="filter-field"
+            />
+            <v-select
+              v-if="showWatchedCategory"
+              v-model="watchedCategory"
+              :items="watchedCategories"
+              label="Watched category"
+              density="compact"
+              variant="outlined"
+              hide-details
+              clearable
+              class="filter-field"
+            />
+            <v-select
+              v-if="groupOptions.length"
+              v-model="groupId"
+              :items="groupOptions"
+              label="Device group"
+              density="compact"
+              variant="outlined"
+              hide-details
+              clearable
+              class="filter-field"
+            />
+            <v-autocomplete
+              v-model="deviceId"
+              :items="deviceOptions"
+              :loading="devicesLoading"
+              label="Device"
+              density="compact"
+              variant="outlined"
+              hide-details
+              clearable
+              class="filter-field"
+              @focus="loadDevices"
+            />
+          </div>
         </v-card-title>
         <v-divider />
 
@@ -106,9 +132,11 @@
 </template>
 
 <script setup>
-import { ref, computed, watch } from 'vue'
+import { ref, computed, watch, onUnmounted } from 'vue'
+import { debounce } from 'lodash-es'
 import { useRoute, useRouter } from 'vue-router'
 import { useDevicesStore } from '@/stores/devices'
+import { useGroupsStore } from '@/stores/groups'
 import { useActivityFeed } from '@/composables/useActivityFeed'
 import { ACTIVITY_CATEGORIES, DEFAULT_ACTIVITY_CATEGORIES, dayLabel } from '@/models/activity'
 import { vendorOptions } from '@/models/vendors'
@@ -120,6 +148,7 @@ import { useEventDetail } from '@/composables/useEventDetail'
 const route = useRoute()
 const router = useRouter()
 const devicesStore = useDevicesStore()
+const groupsStore = useGroupsStore()
 
 const KNOWN = ACTIVITY_CATEGORIES.map((c) => c.value)
 const fromQuery = String(route.query.categories || '').split(',').filter((c) => KNOWN.includes(c))
@@ -139,14 +168,27 @@ watch(categories, (value) => {
   if (!value.includes('watched')) watchedCategory.value = null
 }, { deep: true })
 
-const { items, nextBefore, loading, loadingMore, error, load, loadMore } = useActivityFeed({ categories, deviceId, vendor, watchedCategory })
+const groupId = ref(route.query.groupId || null)
+const groupOptions = computed(() => groupsStore.sorted.map((g) => ({ title: g.name, value: g.id })))
+groupsStore.ensureGroups().then(() => {
+  // A link can name a group that was deleted since; without this the feed stays empty.
+  if (groupId.value && !groupsStore.byId.has(groupId.value)) groupId.value = null
+}).catch(() => { /* the store records the error; the filter stays hidden */ })
+
+// `search` is what is typed, `q` what the feed is asked for.
+const q = ref(String(route.query.q || '').trim().slice(0, 100) || null)
+const search = ref(q.value)
+const onSearch = debounce(() => { q.value = search.value?.trim() || null }, 300)
+onUnmounted(() => onSearch.cancel())
+
+const { items, nextBefore, loading, loadingMore, error, load, loadMore } = useActivityFeed({ categories, deviceId, vendor, watchedCategory, groupId, q })
 
 // The detail panel (?item=)
 const { openId, open, close } = useEventDetail()
 const itemIds = computed(() => items.value.map((i) => i.id))
 
 // Filters live in the URL, so a filtered feed can be linked and survives a reload.
-watch([categories, deviceId, vendor, watchedCategory], () => {
+watch([categories, deviceId, vendor, watchedCategory, groupId, q], () => {
   const isDefault = categories.value.length === DEFAULT_ACTIVITY_CATEGORIES.length &&
     DEFAULT_ACTIVITY_CATEGORIES.every((c) => categories.value.includes(c))
   router.replace({
@@ -156,6 +198,8 @@ watch([categories, deviceId, vendor, watchedCategory], () => {
       deviceId: deviceId.value || undefined,
       vendor: vendor.value || undefined,
       watchedCategory: watchedCategory.value || undefined,
+      groupId: groupId.value || undefined,
+      q: q.value || undefined,
     },
   })
 }, { deep: true })
@@ -192,9 +236,30 @@ if (deviceId.value) loadDevices()
 </script>
 
 <style scoped>
+.filter-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  width: 100%;
+}
+
 .filter-field {
-  min-width: 180px;
-  max-width: 240px;
+  flex: 1 1 180px;
+  max-width: 280px;
+}
+
+/* Two to a row on a phone, the search box on its own. */
+@media (max-width: 599px) {
+  .filter-field {
+    flex-basis: calc(50% - 4px) !important;
+    width: auto !important;
+    min-width: 0 !important;
+    max-width: none;
+  }
+
+  .filter-field.filter-search {
+    flex-basis: 100% !important;
+  }
 }
 
 .day-heading {

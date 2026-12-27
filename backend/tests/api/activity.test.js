@@ -34,3 +34,12 @@ test('400 for an id that isn\'t one, 404 when it is no longer stored, 401 signed
   expect((await get(`event:${ID}`)).status).toBe(404);
   expect((await request(app).get(`/api/v1/activity/event:${ID}`)).status).toBe(401);
 });
+
+test('the list takes a group and text, and refuses a bad group or overlong text', async () => {
+  const spy = jest.spyOn(require('../../src/services/activity.service'), 'list').mockResolvedValue({ items: [], nextBefore: null, categories: [] });
+  const list = (query) => request(app).get('/api/v1/activity').query(query).set('Authorization', `Bearer ${token}`);
+  expect((await list({ groupId: ID, q: 'core' })).status).toBe(200);
+  expect(spy).toHaveBeenCalledWith(expect.objectContaining({ groupId: ID, q: 'core' }));
+  expect((await list({ groupId: 'nope' })).status).toBe(400);
+  expect((await list({ q: 'x'.repeat(101) })).status).toBe(400);
+});

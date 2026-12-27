@@ -2,8 +2,8 @@
 # public listings MA-L (oui.csv), MA-M (mam.csv) and MA-S (oui36.csv): https://standards-oui.ieee.org/
 # IEEE does not assert copyright in the public listing or restrict its distribution; it asks users to
 # obtain it from IEEE and update it regularly. Regenerate with `npm run oui:update` (scripts/update-oui.js).
-# downloaded: 2026-12-24
-# entries: 54242 (MA-L 40229, MA-M 6680, MA-S 7336)
+# downloaded: 2026-12-27
+# entries: 54253 (MA-L 40236, MA-M 6683, MA-S 7337)
 000000	Xerox
 000001	Xerox
 000002	Xerox
@@ -15698,6 +15698,7 @@
 141BA0	Apple
 141BBD	Volex
 141BF0	Intellimedia Systems
+141D51	Olanix
 141F78	Samsung
 141FBA0	Shenzhen Mining Technology
 141FBA1	GloQuad
@@ -16282,6 +16283,7 @@
 1861C7	lemonbeat
 18622C	Sagemcom Broadband
 1862E4	Texas Instruments
+186352	Arista
 186472	Hewlett Packard Enterprise
 186571	Top Victory Electronics (Taiwan)
 186590	Apple
@@ -18315,6 +18317,7 @@
 28221E	Huawei
 282246	Beijing Sinoix Communication
 282373	Digita
+282399	Zyxel Communications
 2823E2	Feitian Technologies
 2823F5	China Mobile (Hangzhou) Information Technology
 2824C9	Amazon
@@ -24599,6 +24602,7 @@
 549359	Shenzhen Twowing Technologies
 549478	Silvershore Technology Partners
 5496CB	AMPAK Technology
+549729	MOZ-Source
 549963	Apple
 549A110	Shenzhen Excera Technology
 549A111	SpearX
@@ -32710,6 +32714,8 @@
 745327	Commsen
 7453A8	ACL Airshop
 745427	Shenzhen Fast Technologies
+74546A5	Logic
+74546AC	Bonsai Enterprises Private
 74546B	hangzhou zhiyi communication
 74547D	Cisco SPVTG
 745612	Commscope
@@ -35575,6 +35581,7 @@
 887033	Hangzhou Silan Microelectronic
 88708C	Lenovo
 8870EF	SC Professional Trading
+887170	Arista
 8871B1	Commscope
 8871E5	Amazon
 887384	Toshiba
@@ -36802,6 +36809,7 @@
 8C1F64466	Intamsys Technology
 8C1F6446A	Pharsighted
 8C1F6446B	Persol Excel HR Partners
+8C1F6446C	Motsumi IOT
 8C1F6446D	MB connect line
 8C1F6446E	Optima Engineering
 8C1F6446F	inomatic
@@ -42643,6 +42651,7 @@ A4C74B	Huawei
 A4C788	Xiaomi
 A4C7DE	Cambridge Industries(Group)
 A4C7F6	Extreme Networks
+A4C892	GD Midea Air-Conditioning Equipment
 A4C939	OPPO
 A4CAA0	Huawei
 A4CB8F	Espressif
@@ -45308,6 +45317,7 @@ BC26C7	Cisco
 BC277A	Samsung
 BC282C	e-Smart Systems Pvt
 BC2846	NextBIT Computing Pvt
+BC289B	Vehere Technologies
 BC28D6	Rowley Associates
 BC2978	Prama Hikvision India Private
 BC2A33	Quectel Wireless Solutions
@@ -49715,6 +49725,7 @@ DC3918A	Versa Controls Measurement Technologies Private
 DC3918B	Shenzhen Chuangwei Electronic Appliance Tech
 DC3918C	Yancheng Ruisuan Electronic Technology
 DC3918D	Ioss
+DC3918E	Shanghai Quality Intelligence Technology
 DC396F	AVM Audiovisuelles Marketing und Computersysteme
 DC3979	Cisco
 DC39FD	Extreme Networks

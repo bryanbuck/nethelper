@@ -39,6 +39,8 @@ const SWEEP_LOCAL = [
   'MAC Address: 00:0B:86:AA:BB:01 (Aruba)',
   'Nmap scan report for 10.20.0.3',
   'Nmap scan report for 10.20.0.4',
+  'Host is up.',
+  'Nmap scan report for 10.20.0.15',
 ].join('\n');
 const SWEEP_ROUTED = [
   'Nmap scan report for 10.50.0.7',
@@ -73,7 +75,7 @@ beforeEach(() => {
   delete process.env.HOST_NETWORK;
   stubCommands();
   jest.spyOn(os, 'networkInterfaces').mockReturnValue({
-    eth0: [{ family: 'IPv4', address: '10.20.0.15', cidr: '10.20.0.15/24', internal: false }],
+    eth0: [{ family: 'IPv4', address: '10.20.0.15', cidr: '10.20.0.15/24', mac: '00:50:56:00:00:15', internal: false }],
   });
   watched.macCandidatesByIp.mockResolvedValue(new Map([
     ['10.50.0.7', new Set(['00:11:22:33:44:07'])],
@@ -96,6 +98,11 @@ test('each MAC names its source', async () => {
   expect(rows['10.20.0.2']).toMatchObject({ macAddress: '00:0b:86:aa:bb:01', macSource: 'nmap', macMissing: null });
   expect(rows['10.20.0.3']).toMatchObject({ macAddress: '00:0b:86:aa:bb:03', macSource: 'neighbor-table', macMissing: null });
   expect(rows['10.50.0.7']).toMatchObject({ macAddress: '00:11:22:33:44:07', macSource: 'port-identity', macMissing: null });
+});
+
+test('the server itself takes the MAC of its own interface: its ARP table never lists it', async () => {
+  const rows = await scan();
+  expect(rows['10.20.0.15']).toMatchObject({ macAddress: '00:50:56:00:00:15', macSource: 'this-server', macMissing: null });
 });
 
 test('a routed host matched by IP in a cloud takes the cloud MAC', async () => {

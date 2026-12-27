@@ -477,12 +477,18 @@ class ArubaCentralProvider extends BaseCloudProvider {
       pages({}, (batch) => batch.some((item) => new Date(item.createdAt).getTime() < cutoff)),
     ]);
 
-    const byId = new Map();
+    // Central gives an alert a new id when it clears; `key` and `createdAt` stay.
+    // When one read holds both, the newer says how it stands.
+    const updated = (item) => new Date(item.updatedAt || item.createdAt).getTime() || 0;
+    const byOccurrence = new Map();
     for (const item of [...recent.filter((i) => new Date(i.createdAt).getTime() >= cutoff), ...active]) {
-      if (item?.id) byId.set(item.id, item);
+      if (!item?.id) continue;
+      const occurrence = item.key ? `${item.name}|${item.key}|${item.createdAt}` : item.id;
+      const held = byOccurrence.get(occurrence);
+      if (!held || held.id === item.id || updated(item) >= updated(held)) byOccurrence.set(occurrence, item);
     }
     return {
-      alarms: [...byId.values()].filter((item) => !isOfflineAlert(item)).map((item) => this.normalizeAlarm(item)),
+      alarms: [...byOccurrence.values()].filter((item) => !isOfflineAlert(item)).map((item) => this.normalizeAlarm(item)),
       activeIds: active.filter((item) => !isOfflineAlert(item)).map((item) => item.id),
     };
   }

@@ -128,6 +128,25 @@ describe('pollProvider', () => {
 });
 
 describe('pollAll', () => {
+  test('an alarm its cloud gives a new id when it clears is the one we hold, not a second one', async () => {
+    const raisedAt = new Date(NOW - 3600e3);
+    const now = alarm('new-id', { status: 'cleared', raisedAt, lastSeenAt: new Date(NOW - 60e3), clearedAt: new Date(NOW - 60e3), clearedReason: 'Timer', data: { key: 'k1' } });
+    const held = { ...alarm('old-id', { raisedAt, data: { key: 'k1' } }), id: 'r1', integrationId: 'int-c', deviceId: null };
+    const other = { ...held, id: 'r2', externalId: 'x', data: { key: 'k2' } };
+    // By id: nothing. By raise time: the row held, and another alarm of the same moment.
+    mockPrisma.cloudAlarm.findMany.mockImplementation(async ({ where }) => (where.raisedAt ? [other, held] : []));
+    const result = await service.pollProvider(provider({ alarms: [now], activeIds: [] }), NOW);
+    expect(mockPrisma.cloudAlarm.create).not.toHaveBeenCalled();
+    expect(mockPrisma.cloudAlarm.update).toHaveBeenCalledTimes(1);
+    expect(mockPrisma.cloudAlarm.update.mock.calls[0][0]).toMatchObject({ where: { id: 'r1' }, data: { externalId: 'new-id', status: 'cleared', clearedReason: 'Timer' } });
+    expect(result).toMatchObject({ raised: 0, cleared: 1 });
+
+    // The same alarm raised again later is a new occurrence.
+    mockPrisma.cloudAlarm.update.mockClear();
+    await service.pollProvider(provider({ alarms: [{ ...now, externalId: 'later', raisedAt: new Date(NOW - 30e3) }], activeIds: [] }), NOW);
+    expect(mockPrisma.cloudAlarm.create).toHaveBeenCalledTimes(1);
+  });
+
   test('a stored alarm gains the device, site and details it was stored without, once', async () => {
     const seen = alarm('m1', {
       type: 'ap_offline', macs: ['aa:bb:cc:00:00:01'], siteName: 'Branch', summary: 'VLAN 10 is missing', data: { siteId: 's1', connectedTo: { port: 'ge-0/0/4' } },
