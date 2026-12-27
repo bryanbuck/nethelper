@@ -178,6 +178,47 @@ describe('list', () => {
     expect((await list({ watchedCategory: 'camera', categories: ['alert'] })).categories).toEqual(['alert']);
   });
 
+  test('a device group narrows to its members and drops site-level alarms', async () => {
+    mockPrisma.device.findMany.mockResolvedValueOnce([{ id: 'g1' }]);
+    await list({ groupId: 'grp', vendor: 'juniper' });
+    expect(mockPrisma.device.findMany.mock.calls[0][0].where).toEqual({ vendor: 'juniper', deviceGroups: { some: { id: 'grp' } } });
+    expect(mockPrisma.alert.findMany.mock.calls[0][0].where.deviceId).toEqual({ in: ['g1'] });
+    expect(mockPrisma.cloudAlarm.findMany.mock.calls[0][0].where).toEqual({ deviceId: { in: ['g1'] } });
+  });
+
+  test('a device picked together with a group or vendor must match both', async () => {
+    mockPrisma.device.findMany.mockResolvedValueOnce([]);
+    await list({ deviceId: 'd1', groupId: 'grp' });
+    expect(mockPrisma.device.findMany.mock.calls[0][0].where).toEqual({ id: 'd1', deviceGroups: { some: { id: 'grp' } } });
+    expect(mockPrisma.deviceEvent.findMany.mock.calls[0][0].where.deviceId).toEqual({ in: [] });
+  });
+
+  test('text matches the device or the item\'s own words, on top of the other filters', async () => {
+    const text = { contains: 'core', mode: 'insensitive' };
+    mockPrisma.device.findMany.mockResolvedValueOnce([{ id: 'd9' }]).mockResolvedValueOnce([{ id: 'd1' }]);
+    await list({ vendor: 'juniper', q: ' core ', categories: ['status', 'config', 'alert', 'cloud-alarm', 'check'] });
+    expect(mockPrisma.device.findMany.mock.calls[1][0].where).toEqual({ OR: [{ name: text }, { ipAddress: text }] });
+    const by = (...own) => [{ OR: [{ deviceId: { in: ['d1'] } }, ...own] }];
+    const where = (model) => mockPrisma[model].findMany.mock.calls[0][0].where;
+
+    expect(where('deviceEvent')).toMatchObject({ deviceId: { in: ['d9'] }, AND: by({ port: text }) });
+    expect(where('configBackup')).toMatchObject({ deviceId: { in: ['d9'] }, AND: by({ deviceName: text }) });
+    expect(where('alert').AND).toEqual(by({ title: text }, { message: text }, { port: text }));
+    expect(where('checkEvent').AND).toEqual(by({ check: { name: text } }, { message: text }));
+    // The vendor's own OR on alarms stays beside the text's.
+    expect(where('cloudAlarm')).toMatchObject({ OR: expect.any(Array), AND: by({ name: text }, { summary: text }, { siteName: text }) });
+  });
+
+  test("LIKE's wildcards in the text are taken literally", async () => {
+    await list({ q: 'AP_1%' });
+    expect(mockPrisma.device.findMany.mock.calls[0][0].where.OR[0].name.contains).toBe('AP\\_1\\%');
+  });
+
+  test('blank text is no filter', async () => {
+    await list({ q: '   ' });
+    expect(mockPrisma.deviceEvent.findMany.mock.calls[0][0].where).not.toHaveProperty('AND');
+  });
+
   test('deviceIds (an AI caller\'s scope) narrows every source and drops site-level alarms', async () => {
     mockPrisma.device.findMany.mockResolvedValueOnce([{ id: 'd9' }, { id: 'd2' }]);
     await list({ vendor: 'juniper', deviceIds: ['d1', 'd2'] });

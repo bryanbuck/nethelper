@@ -15,6 +15,7 @@ Everything from the four 0.9.3 betas and what came after them, summed up for an 
 - **Metrics for Prometheus, Zabbix and Nagios-style tools** (off until an admin turns it on in **Settings → Monitoring**). `/metrics` in the Prometheus format, `/metrics/inventory` for Zabbix discovery, and `/metrics/check` with a `check_nethelper` plugin, read with an API token of the new **Metrics** class. Tried with Prometheus; not yet with Zabbix. Guide: [`docs/METRICS.md`](docs/METRICS.md). The same tab adds "Open in" links from a device page to your other tools.
 - **Response time history.** Each device's ping results are kept per hour for 90 days: a Response time lane on the History tab, and availability by month on the device's Overview.
 - **System Status trends.** Charts of each cloud integration's API calls and each scheduled job's run time, up to 90 days back. Scheduled automations are listed there too.
+- **Filter Activity by device group and by text.** The search box matches a device's name or IP address, a port, and the text of alerts, cloud alarms and checks. Both filters are part of the page's link, like the others. `GET /api/v1/activity` takes them as `groupId` and `q`.
 - **Acknowledge offline devices from the Devices page.** They show grey instead of red until they are back, and their open offline alerts are acknowledged with them.
 - **Discovery says where each MAC came from**, or why a host has none. A host matched in a cloud by its IP now gets its MAC from there.
 - **Marvis alarms name their device, site and VLAN**, and link to the device.
@@ -38,6 +39,7 @@ Everything from the four 0.9.3 betas and what came after them, summed up for an 
 - **One Central alarm no longer shows up twice.** Aruba Central gives an alert a new id when it clears, so NetHelper stored it a second time and could notify about it again.
 - **A device whose IP address is removed no longer keeps its last ping status** and offline alert.
 - **Merging devices left references to the merged-away rows** in Port Identity, automation triggers and saved map positions.
+- **Activity filters combine.** Picking a device used to switch the vendor and watched-category filters off without saying so.
 - **Dashboard card trends** compared with the page's previous refresh while saying "from last hour". They now say what they show.
 
 ### Security
@@ -52,7 +54,7 @@ Everything from the four 0.9.3 betas and what came after them, summed up for an 
 - New optional settings, all with defaults (see [`docs/CONFIGURATION.md`](docs/CONFIGURATION.md)): `METRICS_ENABLED`, `METRICS_RATE_LIMIT_MAX`, `METRICS_CHECK_RATE_LIMIT_MAX`, `METRICS_CACHE_SECONDS`, `PING_HISTORY_RETENTION_DAYS`, `SYSTEM_HISTORY_RETENTION_DAYS`, `STATUS_HISTORY_ENABLED`, `STATUS_HISTORY_RETENTION_DAYS`, `CHECKS_ENABLED`, `CHECK_SWEEP_INTERVAL`, `CHECK_CONCURRENCY`, `CHECK_EVENT_RETENTION_DAYS`.
 
 ### Upgrading from 0.9.3-beta.4
-- One database migration (Central alarms stored twice are merged). The same commands with `--version 0.9.3`, or without it (a beta install moves to the newest release). New since beta.4: held notifications, NetHelper noticing its own network loss, the quieter logs, the Central alarm fix, and Discovery showing the server's own MAC.
+- One database migration (Central alarms stored twice are merged). The same commands with `--version 0.9.3`, or without it (a beta install moves to the newest release). New since beta.4: held notifications, NetHelper noticing its own network loss, the quieter logs, the Central alarm fix, Discovery showing the server's own MAC, and Activity's group and text filters.
 
 ## [0.9.3-beta.4] — 2026-12-24
 
