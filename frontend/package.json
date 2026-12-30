@@ -33,7 +33,7 @@
     "vue": "^3.5.48",
     "vue-chartjs": "^5.3.7",
     "vue-router": "^5.7.7",
-    "vuetify": "^3.13.8",
+    "vuetify": "^4.4.2",
     "yup": "^1.7.1"
   },
   "devDependencies": {
